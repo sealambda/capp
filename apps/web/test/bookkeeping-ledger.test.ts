@@ -413,7 +413,7 @@ describe("tenant isolation", () => {
       headers: new Headers({ cookie }),
     });
 
-    expect(await scalar("select count(*) from bk_accounts where organization_id = ?", created?.id ?? "")).toBe(26);
+    expect(await scalar("select count(*) from bk_accounts where organization_id = ?", created?.id ?? "")).toBe(27);
     const { recipes } = await bob.bookkeeping.listRecipes({ orgSlug: "vela-nuova" });
     expect(recipes).toHaveLength(16);
     const prices = await bob.bookkeeping.listPrices({ orgSlug: "vela-nuova" });
@@ -472,7 +472,7 @@ describe("tenant isolation", () => {
       body: { name: "Vela Rotta", slug: "vela-rotta" },
       headers: new Headers({ cookie }),
     });
-    expect(await scalar("select count(*) from bk_accounts where organization_id = ?", retried?.id ?? "")).toBe(26);
+    expect(await scalar("select count(*) from bk_accounts where organization_id = ?", retried?.id ?? "")).toBe(27);
   });
 });
 

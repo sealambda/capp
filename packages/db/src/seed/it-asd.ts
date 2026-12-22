@@ -28,6 +28,7 @@ const BEANCOUNT_NAMES: Record<string, string> = {
   "5040": "Expenses:Attivita:Manutenzione-Barche",
   "5050": "Expenses:Generali:Sede-Utenze",
   "5060": "Expenses:Generali:Commissioni",
+  "5070": "Expenses:Attivita:Servizi-Partner",
   "5090": "Expenses:Generali:Perdite-Crediti",
 };
 
@@ -74,6 +75,7 @@ export const itAsdAccounts: SeedAccount[] = [
   account("5040", "Manutenzione, ormeggi e materiali barche", "expense", "uscite_attivita", institutional),
   account("5050", "Sede, utenze e spese amministrative", "expense", "uscite_generali", institutional),
   account("5060", "Commissioni bancarie e POS", "expense", "uscite_generali", institutional),
+  account("5070", "Servizi di scuole e fornitori partner", "expense", "uscite_attivita", institutional),
   account("5090", "Perdite su crediti", "expense", "uscite_generali", institutional),
 ];
 
