@@ -156,6 +156,7 @@ export const bookkeepingRouter = {
             defaultAccountCode: z.string(),
           }),
         ),
+        cardTypes: z.array(named.extend({ active: z.boolean() })),
         expenseAccounts: z.array(named.extend({ fiscalNature: z.string() })),
         incomeAccounts: z.array(named.extend({ fiscalNature: z.string() })),
         allAccounts: z.array(named.extend({ type: z.string(), fiscalNature: z.string() })),

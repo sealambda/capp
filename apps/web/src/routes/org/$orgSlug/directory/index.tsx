@@ -1,5 +1,4 @@
 import type { AppRouterClient } from "@capp/api";
-import { optionLabel } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
 import { Button, buttonVariants } from "@capp/ui/components/button";
@@ -24,6 +23,7 @@ import {
 import { cell } from "~/components/books.tsx";
 import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
 import { accessLabel, LinkTabs, PartyForm, tagLabel } from "~/components/directory.tsx";
+import { useCardName } from "~/components/membership.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
 
 // The address book: everyone the club deals with, what they owe and are owed. No account codes
@@ -207,7 +207,7 @@ function PartyTable({ orgSlug, search, showAccess }: { orgSlug: string; search: 
         column.display({
           id: "roles",
           header: () => m.dir_col_roles(),
-          cell: ({ row }) => <Roles party={row.original} />,
+          cell: ({ row }) => <Roles orgSlug={orgSlug} party={row.original} />,
         }),
         column.accessor((party) => party.balances.receivableDueCents, {
           id: "owesUs",
@@ -252,13 +252,14 @@ function PartyTable({ orgSlug, search, showAccess }: { orgSlug: string; search: 
   );
 }
 
-function Roles({ party }: { party: Party }) {
+function Roles({ orgSlug, party }: { orgSlug: string; party: Party }) {
+  const cardName = useCardName(orgSlug);
   return (
     <span className="flex flex-wrap gap-1">
       {party.membership &&
         (party.membership.cardTypes ?? [party.membership.cardType]).map((cardType) => (
           <Badge key={cardType} variant={party.membership?.current ? "secondary" : "outline"}>
-            {m.dir_card({ card: optionLabel(cardType), year: party.membership?.seasonYear ?? 0 })}
+            {m.dir_card({ card: cardName(cardType), year: party.membership?.seasonYear ?? 0 })}
           </Badge>
         ))}
       {party.membership?.pendingPayment && <Badge variant="outline">{m.mem_status_pending_payment()}</Badge>}

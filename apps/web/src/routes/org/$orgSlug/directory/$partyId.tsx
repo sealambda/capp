@@ -47,6 +47,7 @@ import {
 } from "~/components/crm.tsx";
 import { accessLabel, InstructorCard, LinkTabs, roleLabel, tagLabel } from "~/components/directory.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
+import { useCardName } from "~/components/membership.tsx";
 import { allocateInOrder } from "~/lib/money.ts";
 import { client, orpc } from "~/lib/orpc.ts";
 
@@ -621,6 +622,7 @@ function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; profile: P
 
 function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profile: Profile; officer: boolean }) {
   const refresh = useRefreshBooks();
+  const cardName = useCardName(orgSlug);
   const [guardianName, setGuardianName] = useState(profile.memberRecord?.guardianName ?? "");
   const [initiative, setInitiative] = useState(profile.memberRecord?.initiative ?? "");
   const [privacyVersion, setPrivacyVersion] = useState(profile.memberRecord?.privacyNoticeVersion ?? "");
@@ -688,7 +690,7 @@ function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profile: Pro
                 key={card.id}
                 title={
                   <span className="flex flex-wrap items-center gap-2">
-                    <span>{m.dir_card({ card: optionLabel(card.cardType), year: card.seasonYear })}</span>
+                    <span>{m.dir_card({ card: cardName(card.cardType), year: card.seasonYear })}</span>
                     <Badge variant={card.status === "active" ? "secondary" : "outline"}>
                       {card.status === "active" ? m.mem_status_active() : m.mem_status_pending_payment()}
                     </Badge>

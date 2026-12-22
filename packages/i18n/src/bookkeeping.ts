@@ -112,7 +112,7 @@ export const fieldLabel = lookup({
   side: m.bk_field_side,
 });
 
-/** The label of a choice (payment method, card type, …), by its stored value. */
+/** The label of a choice (payment method, licence track, …), by its stored value. */
 export const optionLabel = lookup({
   cash: m.bk_option_cash,
   bank_transfer: m.bk_option_bank_transfer,
@@ -120,9 +120,6 @@ export const optionLabel = lookup({
   pos_card: m.bk_option_pos_card,
   satispay: m.bk_option_satispay,
   stripe: m.bk_option_stripe,
-  CLUB: m.bk_option_club,
-  UISP: m.bk_option_uisp,
-  FIV: m.bk_option_fiv,
   institutional: m.bk_option_institutional,
   commercial: m.bk_option_commercial,
   none: m.bk_option_none,
@@ -175,22 +172,16 @@ type Helpers = {
 
 const summaries = new Map<string, (values: Helpers) => string>(
   Object.entries({
-    membership: ({ text, money, flag, options }: Helpers) => {
-      const cardLabel = text("cards")
-        .split(",")
-        .filter(Boolean)
-        .map((code) => optionLabel(code, options))
-        .join(" + ");
-      return (flag("paidNow") ? m.bk_summary_membership_paid : m.bk_summary_membership)(
+    membership: ({ text, money, flag, options }: Helpers) =>
+      (flag("paidNow") ? m.bk_summary_membership_paid : m.bk_summary_membership)(
         {
-          cardType: cardLabel,
+          cardType: text("cards"),
           seasonYear: text("seasonYear"),
           member: text("member"),
           amount: money("chargedCents"),
         },
         options,
-      );
-    },
+      ),
     course_enrollment: ({ text, money, options }: Helpers) =>
       m.bk_summary_course_enrollment(
         { member: text("member"), course: text("course"), amount: money("chargedCents") },

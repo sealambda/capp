@@ -55,7 +55,7 @@ export interface CompileContext {
   /** The open items of those parties. */
   openItems: OpenItemView[];
   /** Organization's membership card definitions (validity periods, grace days, federation flag). */
-  cardTypes?: CardTypeRule[];
+  cardTypes: CardTypeRule[];
   newId: (prefix: string) => string;
 }
 
@@ -123,6 +123,7 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
   const parties = new Map(context.parties.map((entry) => [entry.party.id, entry]));
   const boats = new Map(context.boats.map((boat) => [boat.id, boat]));
   const courses = new Map(context.courses.map((course) => [course.id, course]));
+  const cardTypes = new Map(context.cardTypes.map((card) => [card.code, card]));
   const offers = context.prices.filter((price) => inForce(price, date)).map(asOffer);
   // A price field holds a code: `{price.name}` reads through it, as `{boat.name}` does through an id.
   const records = new Map<string, object>([
@@ -623,12 +624,19 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     }
   }
 
+  function cardType(code: string) {
+    const card = cardTypes.get(code);
+    if (!card?.active) throw new NotFoundError(`Card type ${code} not found`);
+    return card;
+  }
+
   /** Every reference in the input must exist in this organization and be of the right kind. */
   function checkReferences(fields: Record<string, Field>, values: RecipeInput) {
     for (const [name, field] of Object.entries(fields)) {
       const value = values[name];
       if (value === undefined) continue;
       if (field.type === "party") fiscal(String(value));
+      else if (field.type === "cards") (value as string[]).forEach(cardType);
       else if (field.type === "boat" && !boats.has(String(value))) throw new NotFoundError(`Boat ${value} not found`);
       else if (field.type === "course" && !courses.has(String(value))) {
         throw new NotFoundError(`Course ${value} not found`);
@@ -661,22 +669,19 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     if (spec.effect === "membership") {
       const seasonYear = Number(input[spec.seasonYear]);
       const paidNow = Boolean(input.paidNow);
-      const cardDefs = new Map((context.cardTypes ?? []).map((rule) => [rule.code, rule]));
-      return (input[spec.cards] as string[]).map((cardType) => {
-        const rule = cardDefs.get(cardType);
-        const calendarYear = { periodEndMonth: 12, periodEndDay: 31, graceDays: 0 };
-        const validity = computeCardValidity(rule ?? calendarYear, seasonYear, date);
+      return (input[spec.cards] as string[]).map(cardType).map((card) => {
+        const validity = computeCardValidity(card, seasonYear, date);
         return {
           type: "membership",
           id: context.newId("mem"),
           partyId: String(input[spec.party]),
           seasonYear,
-          cardType,
+          cardType: card.code,
           validFrom: validity.validFrom,
           validTo: validity.validTo,
           graceUntil: validity.graceUntil,
           status: paidNow ? "active" : "pending_payment",
-          federationStatus: rule?.federationPartyCode ? "to_issue" : "not_applicable",
+          federationStatus: card.federationPartyCode ? "to_issue" : "not_applicable",
         };
       });
     }
@@ -720,7 +725,7 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     else if (field.type === "course") values[name] = courses.get(String(value))?.name ?? "";
     else if (field.type === "account") values[name] = accountsByCode.get(String(value))?.name ?? "";
     else if (field.type === "payer") values[name] = (value as Payer).name;
-    else if (field.type === "multi_enum") values[name] = (value as string[]).join(",");
+    else if (field.type === "cards") values[name] = (value as string[]).map((code) => cardType(code).name).join(" + ");
     else if (Array.isArray(value)) values[name] = value.length;
     else values[name] = value as string | number | boolean;
   }

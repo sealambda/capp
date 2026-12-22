@@ -48,7 +48,10 @@ const READ_TOOLS = [
     name: "resolve_party",
     description: "Find who a name refers to. Returns exact, ambiguous (ask the user which one) or not_found.",
   },
-  { name: "get_pickers", description: "List boats, courses, expense and income categories and federations." },
+  {
+    name: "get_pickers",
+    description: "List boats, courses, card types, expense and income categories and federations.",
+  },
   {
     name: "list_prices",
     description: "List prices by code and name, with their tags and the dates they are in force.",
@@ -98,6 +101,10 @@ export function createAgentTools(deps: {
             await resolveNames(field.fields, row as Record<string, unknown>, `${at}.${index}`, pickers, unresolved);
           }
         }
+      }
+      if (field.type === "cards" && Array.isArray(value)) {
+        const offered = pickers.cardTypes.filter((card) => card.active);
+        values[name] = value.map((card, index) => pick(`${at}.${index}`, String(card), offered, "code"));
       }
       if (typeof value !== "string") continue;
       if (field.type === "boat") values[name] = pick(at, value, pickers.boats, "id");

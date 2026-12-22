@@ -21,8 +21,8 @@ type FieldKind =
   | { type: "int"; min: number; max: number }
   /** `price` lets the form show each option's price: of that tag, with the option as that condition. */
   | { type: "enum"; options: readonly string[]; price?: { tag: string; condition: string } }
-  /** Multiple choices from `options`, e.g. composable membership cards. */
-  | { type: "multi_enum"; options: readonly string[]; min?: number; price?: { tag: string; condition: string } }
+  /** Codes of the organization's own card types, at least one; `price` as for `enum`. */
+  | { type: "cards"; price: { tag: string; condition: string } }
   /** The code of a price of that tag, in force on the operation's date. */
   | { type: "price"; tag: string }
   | { type: "boolean" }
@@ -288,11 +288,12 @@ function fieldSchema(field: Field): z.ZodType {
       return z.number().int().min(field.min).max(field.max);
     case "enum":
       return z.enum(field.options as [string, ...string[]]);
-    case "multi_enum":
+    case "cards":
       return z
-        .array(z.enum(field.options as [string, ...string[]]))
-        .min(field.min ?? 1)
-        .refine((values) => new Set(values).size === values.length, { message: "Each option may appear only once" });
+        .array(id)
+        .min(1)
+        .max(10)
+        .refine((values) => new Set(values).size === values.length, { message: "Each card may appear only once" });
     case "boolean":
       return z.boolean();
     case "text":

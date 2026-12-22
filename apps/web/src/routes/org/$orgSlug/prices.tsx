@@ -43,6 +43,7 @@ import {
 } from "~/components/bookkeeping.tsx";
 import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
+import { cardDisplayName } from "~/components/membership.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
 
 // Every price, each under its own code. Owners and admins can add (from scratch or from an
@@ -201,6 +202,7 @@ function PricesPage() {
       ) : (
         <PriceTable
           prices={shown}
+          cardTypes={pickers.cardTypes}
           onCopy={canManage ? (price) => setEditing({ mode: "copy", price }) : undefined}
           onEdit={canManage ? (price) => setEditing({ mode: "edit", price }) : undefined}
           onDelete={canManage ? (price) => setDeleting(price) : undefined}
@@ -263,11 +265,13 @@ const column = columnsOf<Price>();
 
 function PriceTable({
   prices,
+  cardTypes,
   onCopy,
   onEdit,
   onDelete,
 }: {
   prices: Price[];
+  cardTypes: { code: string; name: string }[];
   onCopy: ((price: Price) => void) | undefined;
   onEdit: ((price: Price) => void) | undefined;
   onDelete: ((price: Price) => void) | undefined;
@@ -313,7 +317,12 @@ function PriceTable({
         column.display({
           id: "conditions",
           header: () => m.bk_prices_col_conditions(),
-          cell: ({ row }) => priceLabel(row.original.conditions),
+          cell: ({ row: { original } }) => {
+            const { cardType, ...conditions } = original.conditions;
+            return priceLabel(
+              cardType ? { cardType: cardDisplayName(cardType, cardTypes), ...conditions } : conditions,
+            );
+          },
         }),
         column.display({
           id: "tags",
@@ -366,7 +375,7 @@ function PriceTable({
             ]
           : []),
       ]),
-    [onCopy, onEdit, onDelete],
+    [cardTypes, onCopy, onEdit, onDelete],
   );
   return (
     <DataTable

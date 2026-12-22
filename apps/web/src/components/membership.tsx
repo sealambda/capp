@@ -12,10 +12,12 @@ import {
   DialogTitle,
 } from "@capp/ui/components/dialog";
 import { Separator } from "@capp/ui/components/separator";
+import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type CertFileError, triggerFileDownload } from "~/lib/files.ts";
+import { orpc } from "~/lib/orpc.ts";
 
 /** Stable idempotency key per form attempt: retries reuse the same key, so a flaky signal never double-posts. */
 export function useIdempotencyKey() {
@@ -34,6 +36,12 @@ export function useIdempotencyKey() {
 /** Human display name for a card code (`CLUB` → `Club`). */
 export function cardDisplayName(code: string, catalog: readonly { code: string; name: string }[] | undefined): string {
   return catalog?.find((card) => card.code === code)?.name ?? code;
+}
+
+/** Names a card by its code, for screens that hold only the code; retired card types included. */
+export function useCardName(orgSlug: string) {
+  const { data } = useQuery(orpc.bookkeeping.getPickers.queryOptions({ input: { orgSlug } }));
+  return (code: string) => cardDisplayName(code, data?.cardTypes);
 }
 
 export function medStatusLabel(status: string): string {

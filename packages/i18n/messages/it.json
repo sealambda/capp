@@ -237,8 +237,6 @@
   "bk_option_pos_card": "POS",
   "bk_option_satispay": "Satispay",
   "bk_option_stripe": "Carta online",
-  "bk_option_uisp": "UISP",
-  "bk_option_fiv": "FIV",
   "bk_option_institutional": "Per i soci",
   "bk_option_commercial": "Commerciale",
 
@@ -580,7 +578,6 @@
   "bk_field_lines": "Righe prima nota",
   "bk_field_account_code": "Conto",
   "bk_field_side": "Sezione",
-  "bk_option_club": "Club",
   "bk_option_debit": "Dare",
   "bk_option_credit": "Avere",
   "bk_option_none": "Nessuna",

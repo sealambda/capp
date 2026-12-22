@@ -81,7 +81,7 @@ describe("bookkeeping", () => {
     expect(summarizeOperation(outing)).toBe(
       "Outing on June 10, 2026 with Barca 1, instructor Ivo: 3 on board, €150.00 charged, €50.00 collected in cash.",
     );
-    const card = { cards: "CLUB,FIV", seasonYear: 2026, member: "Anna", chargedCents: 2000 };
+    const card = { cards: "Club + FIV", seasonYear: 2026, member: "Anna", chargedCents: 2000 };
     expect(summarizeOperation({ recipeId: "membership", values: { ...card, paidNow: true } }, it)).toBe(
       "Tessera Club + FIV 2026 per Anna: 20,00\u00a0€, già incassata.",
     );

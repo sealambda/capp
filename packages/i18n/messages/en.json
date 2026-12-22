@@ -237,8 +237,6 @@
   "bk_option_pos_card": "Card",
   "bk_option_satispay": "Satispay",
   "bk_option_stripe": "Online card",
-  "bk_option_uisp": "UISP",
-  "bk_option_fiv": "FIV",
   "bk_option_institutional": "For members",
   "bk_option_commercial": "Commercial",
 
@@ -580,7 +578,6 @@
   "bk_field_lines": "Journal lines",
   "bk_field_account_code": "Account",
   "bk_field_side": "Side",
-  "bk_option_club": "Club",
   "bk_option_debit": "Debit",
   "bk_option_credit": "Credit",
   "bk_option_none": "None",

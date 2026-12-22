@@ -121,19 +121,13 @@ const reimbursementPrice = lookupPrice("rimborso-uscita", {}, ref("reimbursement
 const membership: Recipe = {
   recipeId: "membership",
   version: 1,
-  module: "jurisdiction:it-asd",
   category: "member_ops",
   fields: {
     member: party,
     date,
     seasonYear: { type: "int", min: 2000, max: 2100 },
     // Cards of one season are bought together or added later.
-    cards: {
-      type: "multi_enum",
-      options: ["CLUB", "UISP", "FIV"],
-      min: 1,
-      price: { tag: "tessera", condition: "cardType" },
-    },
+    cards: { type: "cards", price: { tag: "tessera", condition: "cardType" } },
     paidNow: { type: "boolean" },
     paymentMethod: method(PAYMENT_METHODS, is("paidNow", true)),
     payer: { type: "payer", optional: true, when: is("paidNow", true) },

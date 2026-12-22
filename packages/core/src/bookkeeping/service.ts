@@ -153,7 +153,7 @@ export function createBookkeepingService(deps: {
   fleet: FleetPort;
   courses: CoursesPort;
   profile: OrgProfilePort;
-  cardTypes?: { listCardTypes(activeOnly?: boolean): Promise<CardTypeRule[]> };
+  cardTypes: { listCardTypes(activeOnly?: boolean): Promise<CardTypeRule[]> };
   newId: (prefix: string) => string;
   now?: () => number;
 }) {
@@ -222,7 +222,7 @@ export function createBookkeepingService(deps: {
       Promise.all([...references.boatIds].map((id) => fleet.getBoat(id))),
       Promise.all([...references.courseIds].map((id) => catalog.getCourse(id))),
       partyIds.length > 0 ? repo.listOpenItems({ partyIds }) : [],
-      deps.cardTypes ? deps.cardTypes.listCardTypes(false) : Promise.resolve([]),
+      deps.cardTypes.listCardTypes(),
     ]);
     // Some price shares name their party by code (the federations): resolve the ones in play.
     const tags = new Set(priceTags(recipe.steps));
@@ -416,8 +416,9 @@ export function createBookkeepingService(deps: {
     async getPickers() {
       authorize(actor, "directory:read", organization);
       const profile = await deps.profile.getProfile();
-      const [boats, courses, accounts, federations, self] = await Promise.all([
+      const [boats, cardTypes, courses, accounts, federations, self] = await Promise.all([
         fleet.listBoats(),
+        deps.cardTypes.listCardTypes(),
         catalog.listCourses(),
         repo.listAccounts(),
         directory.searchParties({ query: "", filterTag: "federation", activeMemberOn: today(profile), limit: 50 }),
@@ -462,6 +463,8 @@ export function createBookkeepingService(deps: {
       return {
         boats: inUse(boats),
         courses: coursesInUse,
+        /** The retired ones too: cards of theirs are still around, and need a name. */
+        cardTypes: cardTypes.map(({ code, name, active }) => ({ code, name, active })),
         expenseAccounts: accountsOf("expense"),
         incomeAccounts: accountsOf("income"),
         allAccounts,

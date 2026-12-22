@@ -144,6 +144,13 @@ test("membership: composable cards split federation shares, and paying on the sp
     "UISP",
     "FIV",
   ]);
+  expect(compiled.summary.values.cards).toBe("Club + UISP + FIV");
+});
+
+test("membership: a card the club does not sell, or no longer does, is refused", () => {
+  const card = { member: "pty_anna", date, seasonYear: 2026, paidNow: false };
+  expect(() => createLedger().post("membership", { ...card, cards: ["PLATINUM"] })).toThrow(/PLATINUM not found/);
+  expect(() => createLedger().post("membership", { ...card, cards: ["CLUB", "GOLD"] })).toThrow(/GOLD not found/);
 });
 
 test("member_payment: settles the oldest charges first and keeps the rest as credit", () => {
@@ -545,7 +552,7 @@ test("input schemas are derived from the fields: conditions, lists and uniquenes
   // Paying now needs a method.
   expect(parse("membership", { ...membership, paidNow: true })).toBe(false);
   expect(parse("membership", { ...membership, paidNow: true, paymentMethod: "cash" })).toBe(true);
-  expect(parse("membership", { ...membership, cards: ["GOLD"] })).toBe(false);
+  expect(parse("membership", { ...membership, cards: ["FIV", "FIV"] })).toBe(false);
   expect(parse("membership", { ...membership, cards: [] })).toBe(false);
   expect(parse("membership", { ...membership, date: "10/06/2026" })).toBe(false);
 

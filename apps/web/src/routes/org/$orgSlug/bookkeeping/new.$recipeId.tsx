@@ -133,7 +133,7 @@ const askFor = (field: Field) => {
       return m.bk_missing_amount();
     case "party":
       return m.bk_missing_person();
-    case "multi_enum":
+    case "cards":
     case "allocations":
     case "open_items":
       return m.bk_missing_some();
@@ -680,12 +680,12 @@ function FieldInput({
             );
             break;
           }
-          case "multi_enum": {
+          case "cards": {
             const selected = Array.isArray(value) ? (value as string[]) : [];
             const { price } = field;
-            const priceOf = (option: string) =>
-              price && choosePrice(prices, { tag: price.tag, facts: { [price.condition]: option } });
-            const totalCents = selected.reduce((sum, option) => sum + (priceOf(option)?.grossAmountCents ?? 0), 0);
+            const priceOf = (code: string) =>
+              choosePrice(prices, { tag: price.tag, facts: { [price.condition]: code } });
+            const totalCents = selected.reduce((sum, code) => sum + (priceOf(code)?.grossAmountCents ?? 0), 0);
             control = (
               <FieldRow data-invalid={invalid || undefined}>
                 <FieldLabel id={id}>{label}</FieldLabel>
@@ -697,11 +697,12 @@ function FieldInput({
                   value={selected}
                   onValueChange={(next) => set(next)}
                 >
-                  {field.options.map((option) => {
-                    const offer = priceOf(option);
+                  {pickers.cardTypes.flatMap(({ code, name: card, active }) => {
+                    if (!active) return [];
+                    const offer = priceOf(code);
                     return (
-                      <ToggleGroupItem key={option} value={option} className={chip} aria-invalid={invalid || undefined}>
-                        {optionLabel(option)}
+                      <ToggleGroupItem key={code} value={code} className={chip} aria-invalid={invalid || undefined}>
+                        {card}
                         {offer && (
                           <span className="font-normal text-muted-foreground">
                             {formatCents(offer.grossAmountCents)}
@@ -711,7 +712,7 @@ function FieldInput({
                     );
                   })}
                 </ToggleGroup>
-                {price && totalCents > 0 && (
+                {totalCents > 0 && (
                   <FieldDescription>{m.bk_cards_total({ amount: formatCents(totalCents) })}</FieldDescription>
                 )}
               </FieldRow>

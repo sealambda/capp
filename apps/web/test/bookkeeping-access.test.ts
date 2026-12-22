@@ -404,6 +404,58 @@ describe("AI agent tools", () => {
     await expect(call(alice, "delete_everything", {})).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  test("a card of the club's own is sold at its own price and dates, by its name, until it is retired", async () => {
+    await env.DB.prepare(
+      `insert into mem_card_types (id, organization_id, code, name, period_end_month, period_end_day, created_at)
+       values ('crd_acme_open', 'org_acme', 'OPEN', 'Palestra Open', 6, 30, 0)`,
+    ).run();
+    await alice.bookkeeping.createPrice({
+      ...acme,
+      from: "TESSERA-CLUB-2026",
+      code: "TESSERA-OPEN-2026",
+      name: "Palestra Open 2026",
+      grossAmountCents: 45_000,
+      validFrom: "2026-01-01",
+      conditions: { cardType: "OPEN" },
+    });
+    expect((await alice.bookkeeping.getPickers(acme)).cardTypes).toContainEqual({
+      code: "OPEN",
+      name: "Palestra Open",
+      active: true,
+    });
+    const args = async (cards: string[]) => ({
+      member: await actors.person(`Tessera ${key().slice(0, 8)}`),
+      date: "2026-03-01",
+      seasonYear: 2026,
+      cards,
+      paidNow: false,
+    });
+
+    const draft = await call(alice, "record_membership", await args(["palestra open", "CLUB"]));
+    if (draft.status !== "recorded") throw new Error(draft.status);
+    expect(draft.operation.summary.values.cards).toBe("Palestra Open + Club");
+    const { operation } = await alice.bookkeeping.approveDraft(mutation(draft.operation.id));
+    expect(await postings(operation.id)).toEqual([
+      ["1200", 45_000],
+      ["4010", -45_000],
+      ["1200", 2000],
+      ["4010", -2000],
+    ]);
+    expect(
+      await scalar(
+        "select valid_to from dir_memberships where card_type = 'OPEN' and source_operation_id = ?",
+        operation.id,
+      ),
+    ).toBe("2026-06-30");
+
+    expect(await call(alice, "record_membership", await args(["Platinum"]))).toMatchObject({
+      status: "needs_disambiguation",
+      unresolved: [{ field: "cards.0", query: "Platinum" }],
+    });
+    await alice.memberships.updateCardType({ ...acme, code: "OPEN", active: false });
+    await expect(submit(alice, "membership", await args(["OPEN"]))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   test("two people called Marco: the agent is asked which one, and nothing is recorded", async () => {
     const rossi = await actors.member("Marco Rossi");
     const bianchi = await actors.person("Marco Bianchi");
