@@ -254,6 +254,31 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
   });
 });
 
+test("someone added to a course roster is charged from it later, once, at the price agreed with them", async ({
+  page,
+  suffix,
+}) => {
+  const name = `Roster ${suffix}`;
+  await signInAs(page, sara, "/org/acme/courses");
+  const course = page.getByRole("main").getByRole("listitem").filter({ hasText: "Patente nautica ottobre 2026" });
+  await course.getByRole("button", { name: "Roster & details" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Add participant" }).click();
+  await dialog.getByRole("searchbox", { name: "Member" }).fill(name);
+  await dialog.getByRole("button", { name: `Add “${name}”` }).click();
+  await dialog.getByLabel("Special price").fill("300");
+  await dialog.getByRole("button", { name: "Add participant" }).click();
+
+  const line = dialog.getByRole("listitem").filter({ hasText: name });
+  await expect(line.getByText("Not charged")).toBeVisible();
+  await line.getByRole("button", { name: "Charge" }).click();
+  await expect(line.getByRole("link", { name: "Charged" })).toBeVisible();
+  await expect(line.getByRole("button", { name: "Charge" })).toHaveCount(0);
+
+  await openStatement(page, name);
+  await expect(page.getByRole("main").getByText("€300.00").first()).toBeVisible();
+});
+
 test("member portal: medical cert upload, officer approval, self-service renewal and cancellation", async ({
   page,
   suffix,
