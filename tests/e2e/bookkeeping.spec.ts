@@ -399,6 +399,35 @@ test("a partner school is owed its part of a course, and less when a student dro
   await expect(owed).toContainText("€150.00");
 });
 
+test("a course with a price of its own is charged at that price, not at its template's", async ({ page, suffix }) => {
+  const main = page.getByRole("main");
+  await openBooksAs(page, alice);
+  const templates = await (await page.request.get("/api/rest/orgs/acme/courses/templates")).json();
+  const template = templates.find((row: { code: string }) => row.code === "VELA-BASE");
+  const name = `Vela base ${suffix}`;
+  const created = await page.request.post("/api/rest/orgs/acme/courses", {
+    headers: { origin: new URL(page.url()).origin },
+    // What the "start a course" form saves: the template's price code, and the amount typed over it.
+    data: {
+      code: `VB-${suffix}`.toUpperCase(),
+      name,
+      templateId: template.id,
+      defaultPriceCode: template.defaultPriceCode,
+      defaultPriceCents: 19_900,
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+
+  await page.goto("/org/acme/bookkeeping/new/course_enrollment");
+  await hydrated(page);
+  await main.getByLabel("Member").fill(`Zoe ${suffix}`);
+  await main.getByRole("button", { name: `Add “Zoe ${suffix}”` }).click();
+  await main.getByRole("button", { name }).click();
+  await expect(main.getByRole("status").getByText(`enrolled in ${name}: €199.00`)).toBeVisible();
+  await page.getByRole("button", { name: "Record" }).click();
+  await expect(main.getByText(`enrolled in ${name}: €199.00`)).toBeVisible();
+});
+
 test("the secretary invites a new instructor to the dashboard from the directory", async ({ page, suffix }) => {
   const elena = `Elena ${suffix}`;
   const main = page.getByRole("main");

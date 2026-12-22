@@ -1,4 +1,4 @@
-import { choosePrice, inForce } from "@capp/api/schemas";
+import { inForce } from "@capp/api/schemas";
 import { formatCents, summarizeOperation } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
@@ -21,17 +21,7 @@ import {
 import { submit, useAppForm } from "~/components/form.tsx";
 import { FieldList } from "~/components/recipe-fields.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
-import {
-  clean,
-  itemsField,
-  missing,
-  type Pickers,
-  type Price,
-  type Recipe,
-  type Shared,
-  tickedCents,
-  type Values,
-} from "~/lib/recipe-input.ts";
+import { clean, itemsField, missing, type Recipe, type Shared, tickedCents, type Values } from "~/lib/recipe-input.ts";
 
 /**
  * The form of a recipe. What a field holds is whatever its recipe says, so fields are bound by
@@ -41,15 +31,11 @@ function useRecordForm({
   recipe,
   initial,
   hasAmount,
-  pickers,
-  prices,
   onSubmit,
 }: {
   recipe: Recipe;
   initial: Values;
   hasAmount: boolean;
-  pickers: Pickers;
-  prices: Price[];
   onSubmit: (values: Values) => Promise<void>;
 }) {
   // What was ticked before the change at hand: the amount follows the ticks while it still equals it.
@@ -76,29 +62,9 @@ function useRecordForm({
           if ((field.type === "allocations" || field.type === "open_items") && field.party === fieldApi.name)
             put(other, undefined);
         }
-        // Selecting a course prefills its template/instance default price and clears track if not Patente.
-        if (recipe.recipeId === "course_enrollment" && fieldApi.name === "course") {
-          const course = pickers.courses.find((candidate) => candidate.id === next.course);
-          if (course) {
-            if (course.templateKind !== "patente") {
-              put("track", undefined);
-              if (course.defaultPriceCode) put("price", course.defaultPriceCode);
-            } else {
-              put("price", undefined);
-            }
-          }
-        }
-        // Selecting a Patente track auto-picks its matching patente price code.
-        if (recipe.recipeId === "course_enrollment" && fieldApi.name === "track") {
-          const date = typeof next.date === "string" && next.date ? next.date : today();
-          const track = typeof next.track === "string" ? next.track : undefined;
-          const match = track
-            ? choosePrice(
-                prices.filter((price) => inForce(price, date)),
-                { tag: "patente", facts: { track } },
-              )
-            : undefined;
-          put("price", match?.code);
+        // A track and a price are picked for one course. Left empty, the server charges what the course costs.
+        if (fieldApi.name === "course") {
+          for (const own of ["track", "price"]) if (own in recipe.fields) put(own, undefined);
         }
         // The amount follows what is ticked, until someone types an amount of their own.
         const ticked = tickedCents(next[items]);
@@ -133,8 +99,6 @@ export function RecordForm({
     recipe,
     initial,
     hasAmount: shared.hasAmount,
-    pickers: shared.pickers,
-    prices: shared.prices,
     onSubmit: async (values) => {
       try {
         const { operation, warnings } = await client.bookkeeping.submitOperation({
@@ -191,7 +155,8 @@ export function RecordForm({
     if (autoTierFor.current === pairKey) return;
     const course = shared.pickers.courses.find((candidate) => candidate.id === enrolCourse);
     const stem = course?.defaultPriceCode?.replace(/-G\d+$/, "");
-    if (!stem) return;
+    // A course with an amount of its own has no tiers.
+    if (!stem || course?.defaultPriceCents) return;
     const g1 = prices.find((price) => price.tags.includes("corso") && price.code === `${stem}-G1`);
     const g4 = prices.find((price) => price.tags.includes("corso") && price.code === `${stem}-G4`);
     if (!g1 || !g4) return;

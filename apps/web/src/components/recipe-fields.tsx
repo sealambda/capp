@@ -178,13 +178,14 @@ function FieldInput({
             break;
           case "course": {
             const chosen = pickers.courses.find((course) => course.id === text);
+            const costs =
+              chosen?.defaultPriceCents ??
+              prices.find((price) => price.code === chosen?.defaultPriceCode)?.grossAmountCents;
             control = (
               <>
                 {choice(pickers.courses.map((course) => ({ value: course.id, label: course.name })))}
-                {chosen?.defaultPriceCents && (
-                  <FieldDescription>
-                    {m.bk_course_instance_price_hint({ amount: formatCents(chosen.defaultPriceCents) })}
-                  </FieldDescription>
+                {costs && (
+                  <FieldDescription>{m.bk_course_instance_price_hint({ amount: formatCents(costs) })}</FieldDescription>
                 )}
               </>
             );

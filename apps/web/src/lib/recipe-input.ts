@@ -12,9 +12,9 @@ type Catalog = Awaited<ReturnType<AppRouterClient["bookkeeping"]["listRecipes"]>
 
 export type Recipe = Catalog["recipes"][number];
 
-export type Pickers = Awaited<ReturnType<AppRouterClient["bookkeeping"]["getPickers"]>>;
+type Pickers = Awaited<ReturnType<AppRouterClient["bookkeeping"]["getPickers"]>>;
 
-export type Price = Awaited<ReturnType<AppRouterClient["bookkeeping"]["listPrices"]>>[number];
+type Price = Awaited<ReturnType<AppRouterClient["bookkeeping"]["listPrices"]>>[number];
 
 export type Allocation = { openItemId: string; amountCents: number };
 
