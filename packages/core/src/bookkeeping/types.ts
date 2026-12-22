@@ -73,7 +73,8 @@ export interface PriceRow {
   commercialVatRateBps: number;
   splitsJson: string | null;
 }
-export type PriceSplit = { accountCode: string; partyCode?: string; amountCents: MoneyCents };
+/** The part of a price that is owed onwards. What the club keeps is never stored: it is the rest of what is charged. */
+export type PriceShare = { accountCode: string; partyCode: string; amountCents: MoneyCents };
 
 export interface OperationRow {
   id: string;

@@ -100,8 +100,11 @@ export type Step =
   | {
       step: "charge";
       party: Expr;
-      /** Where amount, accounts and VAT rate come from, unless the three below say otherwise. */
-      price?: PriceLookup;
+      /**
+       * Where amount, accounts, shares and VAT rate come from, unless the three below say otherwise.
+       * Of several lookups, the first that finds a price.
+       */
+      price?: PriceLookup | PriceLookup[];
       /** Defaults to the price; a `coalesce(override, price)` here is how overrides are written. */
       amount?: Expr;
       incomeAccount?: Expr;

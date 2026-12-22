@@ -20,7 +20,15 @@ import type {
   PartyDirectoryPort,
   PartyRef,
 } from "./ports.ts";
-import { buildSplits, PRICE_KINDS, type priceInput, type pricePatch, priceView, sharesMapOf } from "./prices.ts";
+import {
+  buildSplits,
+  PRICE_KINDS,
+  type priceInput,
+  type pricePatch,
+  priceView,
+  sharesMapOf,
+  sharesOf,
+} from "./prices.ts";
 import { ACCOUNT } from "./primitives.ts";
 import { buildReceipt, receiptDocument } from "./receipts.ts";
 import {
@@ -51,7 +59,6 @@ import {
   type OperationSummary,
   type OrgBookkeepingProfile,
   type PriceRow,
-  type PriceSplit,
   parseJson,
   todayInTimeZone,
   type VoidPlan,
@@ -224,14 +231,12 @@ export function createBookkeepingService(deps: {
       partyIds.length > 0 ? repo.listOpenItems({ partyIds }) : [],
       deps.cardTypes ? deps.cardTypes.listCardTypes(false) : Promise.resolve([]),
     ]);
-    // Price splits name their counterparty by code (the federations): resolve the ones in play.
+    // Price shares name their counterparty by code (the federations): resolve the ones in play.
     const tags = new Set(priceTags(recipe.steps));
     const codes = new Set(
       prices
         .filter((price) => parseJson<string[]>(price.tagsJson).some((tag) => tags.has(tag)))
-        .flatMap((price) =>
-          parseJson<PriceSplit[]>(price.splitsJson ?? "[]").flatMap((split) => split.partyCode ?? []),
-        ),
+        .flatMap((price) => sharesOf(price).map((share) => share.partyCode)),
     );
     const byCode = await Promise.all(
       [...codes].map(async (code) => [code, await directory.getPartyByCode(code)] as const),
@@ -938,7 +943,7 @@ export function createBookkeepingService(deps: {
         payableAccountCode: source ? source.payableAccountCode : (preset?.payableAccountCode ?? null),
         commercialAccountCode: source ? source.commercialAccountCode : (preset?.commercialAccountCode ?? null),
         commercialVatRateBps: source ? source.commercialVatRateBps : (preset?.commercialVatRateBps ?? 0),
-        splitsJson: buildSplits(defaultAccountCode, input.grossAmountCents, shares),
+        splitsJson: buildSplits(input.grossAmountCents, shares),
       };
       await repo.insertPrice(price, input.replace && source ? source.code : undefined);
       return priceView(price);
@@ -960,7 +965,7 @@ export function createBookkeepingService(deps: {
       if (patch.shares !== undefined || patch.grossAmountCents !== undefined) {
         const shares = patch.shares ?? sharesMapOf(price);
         await assertSharePartiesExist(shares);
-        splitsJson = buildSplits(price.defaultAccountCode, nextGross, shares);
+        splitsJson = buildSplits(nextGross, shares);
       }
       const changes = {
         ...(patch.name !== undefined ? { name: patch.name } : {}),

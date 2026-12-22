@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { ValidationError } from "../errors.ts";
-import { type MoneyCents, type PriceRow, type PriceSplit, parseJson } from "./types.ts";
+import { type MoneyCents, type PriceRow, type PriceShare, parseJson } from "./types.ts";
 
 // A price stands on its own and is known by its code. Admins can add (from scratch or from an
 // existing price), edit, and delete prices. Recorded operations carry their own price snapshot,
 // so history does not move.
 
-const splitsOf = (price: PriceRow) => (price.splitsJson ? parseJson<PriceSplit[]>(price.splitsJson) : []);
+/** Who a price is shared with. Rows written before 2026-12-22 also list the club's own part, without a party. */
+export const sharesOf = (price: PriceRow): PriceShare[] =>
+  parseJson<(Omit<PriceShare, "partyCode"> & { partyCode?: string })[]>(price.splitsJson ?? "[]").flatMap(
+    ({ partyCode, ...share }) => (partyCode ? [{ ...share, partyCode }] : []),
+  );
 const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
 
 /** Preset account/tag/VAT mappings when creating a price from scratch. */
@@ -104,20 +108,16 @@ export const priceView = (price: PriceRow) => {
     retiredOn,
     tags,
     conditions,
-    shares: splitsOf(price).flatMap(({ partyCode, amountCents }) => (partyCode ? [{ partyCode, amountCents }] : [])),
+    shares: sharesOf(price).map(({ partyCode, amountCents }) => ({ partyCode, amountCents })),
   };
 };
 
 /**
  * Builds `splitsJson` for a price of `gross` cents with federation pass-through `shares`.
  * Zero-valued shares are dropped; remaining shares must be positive and fit within `gross`.
- * The association keeps the remainder on `defaultAccountCode`.
+ * What the association keeps is worked out when the price is charged.
  */
-export function buildSplits(
-  defaultAccountCode: string,
-  gross: MoneyCents,
-  shares: Record<string, MoneyCents>,
-): string | null {
+export function buildSplits(gross: MoneyCents, shares: Record<string, MoneyCents>): string | null {
   if (!Number.isInteger(gross) || gross <= 0) {
     throw new ValidationError("A price must be positive, and its shares must fit within it");
   }
@@ -130,18 +130,14 @@ export function buildSplits(
   if (owed > gross) {
     throw new ValidationError("A price must be positive, and its shares must fit within it");
   }
-  const parts: PriceSplit[] = [
-    ...(gross - owed > 0 ? [{ accountCode: defaultAccountCode, amountCents: gross - owed }] : []),
-    ...active.map(([partyCode, amountCents]) => ({ accountCode: "2040", partyCode, amountCents })),
-  ];
-  return JSON.stringify(parts);
+  return JSON.stringify(
+    active.map(([partyCode, amountCents]): PriceShare => ({ accountCode: "2040", partyCode, amountCents })),
+  );
 }
 
 /** Existing federation shares map on a stored price row. */
 export const sharesMapOf = (price: PriceRow): Record<string, MoneyCents> =>
-  Object.fromEntries(
-    splitsOf(price).flatMap(({ partyCode, amountCents }) => (partyCode ? [[partyCode, amountCents]] : [])),
-  );
+  Object.fromEntries(sharesOf(price).map(({ partyCode, amountCents }) => [partyCode, amountCents]));
 
 const day = z.iso.date();
 const name = z.string().trim().min(1).max(120);

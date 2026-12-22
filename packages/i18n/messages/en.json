@@ -128,6 +128,7 @@
 
   "error_cash_limit": "Cash payments must stay under €1,000. Use a traceable method.",
   "error_membership_required": "This person needs a valid membership card on that date.",
+  "error_amount_below_shares": "The amount is lower than the share of this price owed to a federation.",
   "error_price_not_found": "No price in force on that day fits this.",
   "error_duplicate_membership": "This person already has a card for that season.",
   "error_idempotency_conflict": "This was already sent with different details. Reload and try again.",

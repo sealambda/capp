@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ValidationError } from "../errors.ts";
-import { CashLimitExceededError } from "./errors.ts";
+import { AmountBelowSharesError, CashLimitExceededError } from "./errors.ts";
 import { accounts, legs } from "./fixtures.ts";
 import { createPrimitives } from "./primitives.ts";
 import { parseJson } from "./types.ts";
@@ -50,16 +50,13 @@ test("a commercial charge carves the VAT out of the gross amount", () => {
   ]);
 });
 
-test("a charge with splits credits each one, on the party the split names", () => {
+test("a charge with shares credits each one, on the party it names, and the rest as income", () => {
   const primitives = setup();
   primitives.charge({
     ...charge,
     grossCents: 5000,
     commercial: false,
-    splits: [
-      { accountCode: "4010", partyId: null, amountCents: 3800 },
-      { accountCode: "2040", partyId: "pty_uisp", amountCents: 1200 },
-    ],
+    shares: [{ accountCode: "2040", partyId: "pty_uisp", amountCents: 1200 }],
   });
 
   expect(primitives.ledger.postings.map((posting) => [posting.amountCents, posting.partyId])).toEqual([
@@ -72,9 +69,9 @@ test("a charge with splits credits each one, on the party the split names", () =
       ...charge,
       grossCents: 5000,
       commercial: false,
-      splits: [{ accountCode: "4010", partyId: null, amountCents: 1 }],
+      shares: [{ accountCode: "2040", partyId: "pty_uisp", amountCents: 5001 }],
     }),
-  ).toThrow(ValidationError);
+  ).toThrow(AmountBelowSharesError);
 });
 
 test("a payment goes to the liquid account of its method, net of the provider's fee", () => {

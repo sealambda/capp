@@ -181,6 +181,39 @@ test("a course is charged at the price picked, while it is in force", async () =
   });
 });
 
+test("a share is owed whatever amount is charged, and whether the price is picked or found by its track", async () => {
+  const member = await actors.member("Allieva Patente", 2042);
+  const [course] = await rows<{ id: string }>("select id from crs_courses where code = 'PAT-2026-10'");
+  // Tagged `patente` only: nothing but the track leads to it.
+  await create({
+    kind: "licence_course",
+    code: "PAT-2042-SHARED",
+    name: "Patente 2042",
+    grossAmountCents: 70_000,
+    validFrom: "2042-01-01",
+    tags: ["patente"],
+    conditions: { track: "entro_motore" },
+    shares: { FIV: 20_000 },
+  });
+  const enrolment = { member, course: course?.id, track: "entro_motore", date: "2042-03-01" };
+  const discounted = await actors.post("iscrizione_corso_patente", { ...enrolment, overrideAmount: 50_000 });
+  expect(await postings(discounted.id)).toEqual([
+    ["1200", 50_000],
+    ["4020", -30_000],
+    ["2040", -20_000],
+  ]);
+  await alice.bookkeeping.voidOperation({ ...acme, id: discounted.id, reason: "Errore" });
+  await expect(actors.post("iscrizione_corso_patente", { ...enrolment, overrideAmount: 10_000 })).rejects.toMatchObject(
+    { code: "AMOUNT_BELOW_SHARES", status: 400 },
+  );
+  expect(await postings((await actors.post("iscrizione_corso_patente", enrolment)).id)).toEqual([
+    ["1200", 70_000],
+    ["4020", -50_000],
+    ["2040", -20_000],
+  ]);
+  await alice.bookkeeping.deletePrice({ ...acme, code: "PAT-2042-SHARED" });
+});
+
 test("what does not fit is refused and changes nothing", async () => {
   const count = (await alice.bookkeeping.listPrices(acme)).length;
   const uisp = { from: "TESSERA-UISP-2026", code: "UISP-BAD", name: "x", validFrom: "2041-01-01" };

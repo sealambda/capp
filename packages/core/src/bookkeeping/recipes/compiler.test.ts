@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { NotFoundError, ValidationError } from "../../errors.ts";
 import {
+  AmountBelowSharesError,
   CashLimitExceededError,
   MixedReceivablesError,
   PaymentMethodRequiredError,
@@ -8,7 +9,7 @@ import {
   UnbalancedEntryError,
 } from "../errors.ts";
 import { createLedger, legs } from "../fixtures.ts";
-import { collectReferences, compileOperation } from "./compiler.ts";
+import { collectReferences, compileOperation, priceTags } from "./compiler.ts";
 import { findRecipe, RECIPES } from "./registry.ts";
 import { buildInputSchema } from "./schema.ts";
 
@@ -692,7 +693,14 @@ test("a course is charged at the price picked, of a course, in force on the day"
   for (const price of ["USCITA-2026-1", "NOPE"]) {
     expect(() => ledger.post("iscrizione_corso_patente", { ...enrol, price })).toThrow(PriceNotFoundError);
   }
-  expect(() => ledger.post("iscrizione_corso_patente", enrol)).toThrow(PriceNotFoundError);
+  expect(() => ledger.post("iscrizione_corso_patente", { member: "pty_anna", course: "crs_entro", date })).toThrow(
+    PriceNotFoundError,
+  );
+  // Nothing picked: the course's own price.
+  expect(legs(ledger.post("iscrizione_corso_patente", enrol).postings)).toEqual([
+    ["1200", 25_000],
+    ["4030", -25_000],
+  ]);
   // Patente track lookup resolves the track price automatically.
   const ext = ledger.post("iscrizione_corso_patente", {
     member: "pty_anna",
@@ -707,7 +715,7 @@ test("a course is charged at the price picked, of a course, in force on the day"
   expect(ext.effects).toMatchObject([
     { type: "enrollment", track: "ext_entro_motore_to_oltre_vela", priceCents: 105_000 },
   ]);
-  // Course instance defaultPriceCents fallback works when no price or track is given.
+  // The course's own amount comes before the list price of its default price.
   const course = findRecipe("iscrizione_corso_patente");
   if (!course) throw new Error("missing recipe");
   const ctxWithOverride = {
@@ -724,6 +732,67 @@ test("a course is charged at the price picked, of a course, in force on the day"
   expect(() =>
     compileOperation(course, { ...enrol, price: "VELA-BASE-2026" }, { ...ledger.context(), prices: retired }),
   ).toThrow(PriceNotFoundError);
+});
+
+describe("an enrolment charges one price, shares included", () => {
+  const recipe = findRecipe("iscrizione_corso_patente");
+  if (!recipe) throw new Error("missing recipe");
+  const context = createLedger().context();
+  const shared = (code: string, amountCents: number) =>
+    context.prices.map((price) =>
+      price.code === code
+        ? { ...price, splitsJson: JSON.stringify([{ accountCode: "2040", partyCode: "UISP", amountCents }]) }
+        : price,
+    );
+  const enrol = (input: object, prices = shared("PAT-2026-ENTRO-M", 20_000), courses = context.courses) =>
+    compileOperation(
+      recipe,
+      { member: "pty_anna", course: "crs_entro", date, ...input },
+      { ...context, prices, courses },
+    );
+  const split = (total: number) => [
+    ["1200", total],
+    ["4020", 20_000 - total],
+    ["2040", -20_000],
+  ];
+
+  test("whether the price is picked or follows from the track", () => {
+    expect(legs(enrol({ price: "PAT-2026-ENTRO-M", track: "entro_motore" }).postings)).toEqual(split(70_000));
+    expect(legs(enrol({ track: "entro_motore" }).postings)).toEqual(split(70_000));
+  });
+
+  test("a discount comes out of what the club keeps, down to nothing but never below", () => {
+    const discounted = (overrideAmount: number) => enrol({ track: "entro_motore", overrideAmount });
+    expect(legs(discounted(50_000).postings)).toEqual(split(50_000));
+    expect(discounted(50_000).priceSnapshot).toMatchObject([{ code: "PAT-2026-ENTRO-M", grossAmountCents: 70_000 }]);
+    expect(legs(discounted(20_000).postings)).toEqual([
+      ["1200", 20_000],
+      ["2040", -20_000],
+    ]);
+    expect(() => discounted(19_999)).toThrow(AmountBelowSharesError);
+  });
+
+  test("the price picked wins over the track's: never the amount of one and the shares of the other", () => {
+    const both = enrol({ price: "VELA-BASE-2026", track: "entro_motore" });
+    expect(legs(both.postings)).toEqual([
+      ["1200", 25_000],
+      ["4030", -25_000],
+    ]);
+    expect(both.priceSnapshot.map((price) => price.code)).toEqual(["VELA-BASE-2026"]);
+  });
+
+  test("a course with an amount of its own keeps the shares of its default price", () => {
+    const courses = context.courses.map((course) => ({ ...course, defaultPriceCents: 22_000 }));
+    expect(legs(enrol({ course: "crs_base" }, shared("VELA-BASE-2026", 5000), courses).postings)).toEqual([
+      ["1200", 22_000],
+      ["4030", -17_000],
+      ["2040", -5000],
+    ]);
+  });
+
+  test("the parties of every tag it may draw from are loaded", () => {
+    expect(new Set(priceTags(recipe.steps))).toEqual(new Set(["corso", "patente"]));
+  });
 });
 
 test("uscita_vela v2: zero students allowed (team building) with instructor fee override", () => {

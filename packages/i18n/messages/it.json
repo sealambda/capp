@@ -128,6 +128,7 @@
 
   "error_cash_limit": "I pagamenti in contanti devono restare sotto i 1.000 €. Usa un metodo tracciabile.",
   "error_membership_required": "Serve una tessera valida in quella data.",
+  "error_amount_below_shares": "L'importo è inferiore alla quota di questo prezzo dovuta a un ente affiliante.",
   "error_price_not_found": "Nessun prezzo in vigore quel giorno va bene per questo.",
   "error_duplicate_membership": "Questa persona ha già una tessera per quella stagione.",
   "error_idempotency_conflict": "Questa operazione è già stata inviata con dati diversi. Ricarica e riprova.",

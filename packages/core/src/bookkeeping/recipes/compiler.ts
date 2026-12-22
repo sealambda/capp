@@ -7,7 +7,7 @@ import {
   UnbalancedEntryError,
 } from "../errors.ts";
 import type { ActivityRef, CourseRef, PartyFiscalContext } from "../ports.ts";
-import { asOffer, choosePrice, inForce } from "../prices.ts";
+import { asOffer, choosePrice, inForce, sharesOf } from "../prices.ts";
 import { ACCOUNT, createPrimitives, type Settlement } from "../primitives.ts";
 import {
   type Account,
@@ -23,8 +23,6 @@ import {
   type PaymentMethod,
   type PostingRow,
   type PriceRow,
-  type PriceSplit,
-  parseJson,
   type ReceiptLine,
 } from "../types.ts";
 import {
@@ -46,7 +44,7 @@ export interface CompileContext {
   prices: PriceRow[];
   /** Every party the input refers to, as of the operation's date. */
   parties: PartyFiscalContext[];
-  /** Parties that price splits name by code (`UISP`) → their id. */
+  /** Parties that price shares name by code (`UISP`) → their id. */
   partyIdsByCode: Record<string, string>;
   boats: ActivityRef[];
   courses: CourseRef[];
@@ -93,12 +91,12 @@ export function collectReferences(
   return found;
 }
 
-/** The price tags a recipe looks up, so the service knows which split parties to load. */
+/** The price tags a recipe looks up, so the service knows which parties its shares need. */
 export function priceTags(steps: Step[]): string[] {
   return steps.flatMap((step) => {
     if (step.step === "when") return priceTags(step.then);
     if (step.step === "forEach") return priceTags(step.do);
-    return "price" in step && step.price ? [step.price.tag] : [];
+    return "price" in step && step.price ? [step.price].flat().map((lookup) => lookup.tag) : [];
   });
 }
 
@@ -349,7 +347,9 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
 
         case "charge": {
           const partyId = String(evaluate(step.party, vars));
-          const rule = step.price ? tryPriceRule(step.price, vars) : undefined;
+          const lookups = step.price ? [step.price].flat() : [];
+          let rule: PriceRow | undefined;
+          for (const lookup of lookups) rule ??= tryPriceRule(lookup, vars);
           const grossCents = cents(step.amount, vars) ?? rule?.grossAmountCents;
           const commercial =
             step.routing === "commercial" ||
@@ -358,20 +358,17 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
             (commercial && rule?.commercialAccountCode) || rule?.defaultAccountCode || text(step.incomeAccount, vars);
           if (grossCents === undefined) {
             throw new PriceNotFoundError(
-              `No price or amount resolved for "${step.price?.tag ?? recipe.recipeId}" on ${date}`,
+              `No price or amount resolved for "${lookups[0]?.tag ?? recipe.recipeId}" on ${date}`,
             );
           }
           if (!incomeAccountCode) {
             throw new Error(`Recipe ${recipe.recipeId}: the charge lacks an account`);
           }
-          const splits =
-            !commercial && rule?.splitsJson
-              ? parseJson<PriceSplit[]>(rule.splitsJson).map(({ accountCode, amountCents, partyCode }) => {
-                  const splitPartyId = partyCode ? context.partyIdsByCode[partyCode] : null;
-                  if (splitPartyId === undefined) throw new ValidationError(`Unknown party code "${partyCode}"`);
-                  return { accountCode, amountCents, partyId: splitPartyId };
-                })
-              : undefined;
+          const shares = (rule && !commercial ? sharesOf(rule) : []).map(({ accountCode, amountCents, partyCode }) => {
+            const sharePartyId = context.partyIdsByCode[partyCode];
+            if (!sharePartyId) throw new ValidationError(`Unknown party code "${partyCode}"`);
+            return { accountCode, amountCents, partyId: sharePartyId };
+          });
           const descVars = rule && vars.price === undefined ? { ...vars, price: rule } : vars;
           lastCharge = primitives.charge({
             partyId,
@@ -380,7 +377,7 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
             commercial,
             incomeAccountCode,
             vatRateBps: Number(optional(step.vatRate, vars) ?? rule?.commercialVatRateBps ?? 0),
-            splits,
+            shares,
             dueDate: text(step.dueDate, vars),
             boatId: text(step.boat, vars),
             courseId: text(step.course, vars),

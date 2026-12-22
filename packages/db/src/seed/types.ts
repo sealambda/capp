@@ -8,5 +8,5 @@ export type SeedPrice = Omit<
 > & {
   tags: string[];
   conditions?: Record<string, string>;
-  splits?: { accountCode: string; partyCode?: string; amountCents: number }[];
+  splits?: { accountCode: string; partyCode: string; amountCents: number }[];
 };

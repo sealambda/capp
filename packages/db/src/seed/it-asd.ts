@@ -93,10 +93,7 @@ export const itAsdPrices2026: SeedPrice[] = [
     name: "Tessera UISP 2026",
     conditions: { cardType: "UISP" },
     grossAmountCents: 3000,
-    splits: [
-      { accountCode: "4010", amountCents: 1800 },
-      { accountCode: "2040", partyCode: "UISP", amountCents: 1200 },
-    ],
+    splits: [{ accountCode: "2040", partyCode: "UISP", amountCents: 1200 }],
   },
   {
     ...card,
@@ -104,10 +101,7 @@ export const itAsdPrices2026: SeedPrice[] = [
     name: "Tessera FIV 2026",
     conditions: { cardType: "FIV" },
     grossAmountCents: 3000,
-    splits: [
-      { accountCode: "4010", amountCents: 700 },
-      { accountCode: "2040", partyCode: "FIV", amountCents: 2300 },
-    ],
+    splits: [{ accountCode: "2040", partyCode: "FIV", amountCents: 2300 }],
   },
 ];
 

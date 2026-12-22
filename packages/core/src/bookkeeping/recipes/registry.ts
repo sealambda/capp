@@ -602,6 +602,36 @@ const courseEnrollmentV2 = {
   rules: [{ rule: "active_membership", party: "member", warnOnly: true }],
 } satisfies Recipe;
 
+const courseEnrollmentV3 = {
+  ...courseEnrollmentV2,
+  version: 3,
+  fields: {
+    ...courseEnrollmentV2.fields,
+    includedOutingsCreditCents: { type: "money", optional: true, prominent: true },
+  },
+  steps: [
+    ...courseEnrollmentV2.steps,
+    when(
+      { path: "includedOutingsCreditCents" },
+      {
+        step: "transfer",
+        from: val("1200"),
+        to: ref("course.defaultAccountCode"),
+        amount: ref("includedOutingsCreditCents"),
+        kind: "credit_note",
+        party: ref("member"),
+        course: ref("course"),
+      },
+    ),
+  ],
+} satisfies Recipe;
+
+// The one price of an enrolment: the one picked, else the track's, else the course's own.
+const enrolmentFacts = { role: pricingRole(ref("member")), track: ref("track") };
+const pickedPrice = lookupPrice("corso", enrolmentFacts, ref("price"), true);
+const trackPrice = lookupPrice("patente", { track: ref("track") }, undefined, true);
+const courseDefaultPrice = lookupPrice("corso", enrolmentFacts, ref("course.defaultPriceCode"), true);
+
 /** Later versions of the recipes above. */
 const revisions: Recipe[] = [
   // Netting may settle everything: with nothing left to pay out, no payment method is needed.
@@ -696,28 +726,26 @@ const revisions: Recipe[] = [
   // Flexible course enrollment: supports course instance default price, Patente tracks, override, and warn-only membership check.
   courseEnrollmentV2,
   // First-class included outings credit note (e.g. €200 for 4 included outings), leaving it as member credit to apply to outings.
+  courseEnrollmentV3,
+  // One price says it all: amount, account and shares, whatever amount is charged in the end.
   {
-    ...courseEnrollmentV2,
-    version: 3,
-    fields: {
-      ...courseEnrollmentV2.fields,
-      includedOutingsCreditCents: { type: "money", optional: true, prominent: true },
-    },
-    steps: [
-      ...courseEnrollmentV2.steps,
-      when(
-        { path: "includedOutingsCreditCents" },
-        {
-          step: "transfer",
-          from: val("1200"),
-          to: ref("course.defaultAccountCode"),
-          amount: ref("includedOutingsCreditCents"),
-          kind: "credit_note",
-          party: ref("member"),
-          course: ref("course"),
-        },
-      ),
-    ],
+    ...courseEnrollmentV3,
+    version: 4,
+    steps: courseEnrollmentV3.steps.map((step) =>
+      step.step === "charge"
+        ? {
+            ...step,
+            price: [pickedPrice, trackPrice, courseDefaultPrice],
+            amount: coalesce(
+              ref("overrideAmount"),
+              pickedPrice,
+              trackPrice,
+              ref("course.defaultPriceCents"),
+              courseDefaultPrice,
+            ),
+          }
+        : step,
+    ),
   },
   // Flexible outings: 0..12 students (e.g. bulk team building) and optional instructor fee override.
   {

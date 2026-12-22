@@ -80,32 +80,27 @@ describe("buildSplits", () => {
   const parse = (json: string | null) =>
     JSON.parse(json ?? "[]") as { accountCode: string; partyCode?: string; amountCents: number }[];
 
-  test("leaves each federation its share and the association the rest", () => {
-    expect(parse(buildSplits("4010", 3000, { UISP: 1200 }))).toEqual([
-      { accountCode: "4010", amountCents: 1800 },
-      { accountCode: "2040", partyCode: "UISP", amountCents: 1200 },
-    ]);
-    expect(parse(buildSplits("4010", 3000, { UISP: 3000 }))).toEqual([
+  test("stores each federation's share, not what the association keeps", () => {
+    expect(parse(buildSplits(3000, { UISP: 3000 }))).toEqual([
       { accountCode: "2040", partyCode: "UISP", amountCents: 3000 },
     ]);
-    expect(parse(buildSplits("4010", 3000, { UISP: 1000, FIV: 1500 }))).toEqual([
-      { accountCode: "4010", amountCents: 500 },
+    expect(parse(buildSplits(3000, { UISP: 1000, FIV: 1500 }))).toEqual([
       { accountCode: "2040", partyCode: "UISP", amountCents: 1000 },
       { accountCode: "2040", partyCode: "FIV", amountCents: 1500 },
     ]);
     // Zero shares are dropped; no active shares yields null.
-    expect(buildSplits("4010", 2000, {})).toBeNull();
-    expect(buildSplits("4010", 2000, { UISP: 0 })).toBeNull();
+    expect(buildSplits(2000, {})).toBeNull();
+    expect(buildSplits(2000, { UISP: 0 })).toBeNull();
   });
 
   test("refuses shares that exceed gross or are negative/non-integer", () => {
-    expect(() => buildSplits("4010", 3000, { UISP: 3001 })).toThrow(ValidationError);
-    expect(() => buildSplits("4010", 3000, { UISP: -100 })).toThrow(ValidationError);
-    expect(() => buildSplits("4010", 0, {})).toThrow(ValidationError);
-    expect(() => buildSplits("4010", 10.5, {})).toThrow(ValidationError);
+    expect(() => buildSplits(3000, { UISP: 3001 })).toThrow(ValidationError);
+    expect(() => buildSplits(3000, { UISP: -100 })).toThrow(ValidationError);
+    expect(() => buildSplits(0, {})).toThrow(ValidationError);
+    expect(() => buildSplits(10.5, {})).toThrow(ValidationError);
   });
 
-  test("sharesMapOf extracts federation shares", () => {
+  test("sharesMapOf extracts federation shares, also from a row that lists the association's own part", () => {
     expect(sharesMapOf(uisp)).toEqual({ UISP: 1200 });
     expect(sharesMapOf(price("PLAIN"))).toEqual({});
   });

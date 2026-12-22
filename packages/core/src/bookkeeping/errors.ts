@@ -50,6 +50,12 @@ export class PriceNotFoundError extends DomainError {
   }
 }
 
+export class AmountBelowSharesError extends DomainError {
+  constructor(message = "The amount is less than the part of the price collected for others") {
+    super("AMOUNT_BELOW_SHARES", message);
+  }
+}
+
 export class MixedReceivablesError extends DomainError {
   constructor(message = "One payment settles either membership charges or commercial invoices, not both") {
     super("MIXED_RECEIVABLES", message);

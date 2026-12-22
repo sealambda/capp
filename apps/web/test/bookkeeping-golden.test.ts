@@ -852,7 +852,7 @@ describe("golden scenarios", () => {
       price: "PAT-2026-ENTRO-M",
       date: "2027-04-01",
     });
-    expect(enrolment.recipeVersion).toBe(3);
+    expect(enrolment.recipeVersion).toBe(4);
     await teach(marta, ["2027-04-05", "2027-04-06"]);
     expect((await partyStatement(marta)).summary).toMatchObject({
       receivableDueCents: 70_000,
@@ -1023,7 +1023,7 @@ describe("golden scenarios", () => {
     expect(extract.boats.find((boat) => boat.id === b4)).toMatchObject({ name: "Barca 4", expenseCents: 6000 });
   });
 
-  test("GS-23 course enrolment v3 records first-class included outings credit note", async () => {
+  test("GS-23 course enrolment records first-class included outings credit note", async () => {
     const elenaCredit = await actors.member("Elena Credito", 2027);
     const enrol = await actors.post("iscrizione_corso_patente", {
       member: elenaCredit,
@@ -1033,7 +1033,7 @@ describe("golden scenarios", () => {
       date: "2027-05-01",
       includedOutingsCreditCents: 20_000,
     });
-    expect(enrol.recipeVersion).toBe(3);
+    expect(enrol.recipeVersion).toBe(4);
     expect(await postings(enrol.id)).toEqual([
       ["1200", 135_000],
       ["4020", -135_000],

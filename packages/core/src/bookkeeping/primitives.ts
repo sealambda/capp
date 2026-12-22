@@ -1,5 +1,5 @@
 import { ValidationError } from "../errors.ts";
-import { CashLimitExceededError } from "./errors.ts";
+import { AmountBelowSharesError, CashLimitExceededError } from "./errors.ts";
 import type {
   Account,
   AllocationKind,
@@ -183,8 +183,9 @@ export function createPrimitives(env: {
     ledger: { postings, openItems, allocations },
 
     /**
-     * Someone owes the organization `grossCents`. Institutional: DR 1200, CR the income account
-     * (or the price's splits). Commercial: DR 1210, CR income net of VAT, CR 2030 VAT.
+     * Someone owes the organization `grossCents`. Institutional: DR 1200, CR what is collected
+     * for others (`shares`) and the income account for the rest. Commercial: DR 1210, CR income
+     * net of VAT, CR 2030 VAT.
      * Creates the receivable open item and returns the settlement that pays it in full.
      */
     charge(input: {
@@ -194,7 +195,7 @@ export function createPrimitives(env: {
       commercial: boolean;
       incomeAccountCode: string;
       vatRateBps: number;
-      splits?: { accountCode: string; partyId: string | null; amountCents: MoneyCents }[] | undefined;
+      shares?: { accountCode: string; partyId: string; amountCents: MoneyCents }[] | undefined;
       dueDate?: string | undefined;
       boatId?: string | null | undefined;
       courseId?: string | null | undefined;
@@ -212,18 +213,18 @@ export function createPrimitives(env: {
       };
       const debit = post(stepIndex, control.code, gross, { ...dimensions, nature });
 
-      let legs: { accountCode: string; amountCents: MoneyCents; partyId?: string | null; nature?: FiscalNature }[];
+      let legs: { accountCode: string; amountCents: MoneyCents; partyId?: string; nature?: FiscalNature }[];
       if (input.commercial) {
         const net = input.vatRateBps > 0 ? Math.round((gross * 10000) / (10000 + input.vatRateBps)) : gross;
         legs = [
           { accountCode: input.incomeAccountCode, amountCents: net, nature },
           { accountCode: ACCOUNT.outputVat, amountCents: gross - net, nature },
         ];
-      } else if (input.splits) {
-        if (sum(input.splits) !== gross) throw new ValidationError("The price's splits do not add up to the amount");
-        legs = input.splits;
       } else {
-        legs = [{ accountCode: input.incomeAccountCode, amountCents: gross, nature }];
+        const shares = input.shares ?? [];
+        const kept = gross - sum(shares);
+        if (kept < 0) throw new AmountBelowSharesError();
+        legs = [{ accountCode: input.incomeAccountCode, amountCents: kept, nature }, ...shares];
       }
       const credits = legs.flatMap(
         (leg) =>
