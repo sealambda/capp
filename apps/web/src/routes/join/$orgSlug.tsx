@@ -220,6 +220,7 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
         const transferReference = computeTransferReference({
           seasonYear: offerings.defaultSeasonYear,
           cardCodes: value.selectedCards,
+          cardTypes: offerings.cards,
           displayName,
         });
         const cardNames = value.selectedCards.map((code) => offerings.cards.find((c) => c.code === code)?.name ?? code);

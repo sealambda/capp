@@ -169,6 +169,7 @@ export function createPortalService(deps: {
           ? computeTransferReference({
               seasonYear: cards.find((c) => c.status === "pending_payment")?.seasonYear ?? currentSeasonYear,
               cardCodes: pendingCardCodes,
+              cardTypes,
               displayName: party.displayName,
             })
           : null;
@@ -369,6 +370,7 @@ export function createPortalService(deps: {
         transferReference: computeTransferReference({
           seasonYear: input.seasonYear,
           cardCodes: requested,
+          cardTypes,
           displayName: party.displayName,
         }),
       };

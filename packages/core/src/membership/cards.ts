@@ -196,9 +196,13 @@ export function isMinorOn(birthDate: string, onDate: string): boolean {
 export function computeTransferReference(params: {
   seasonYear: number;
   cardCodes: readonly string[];
+  cardTypes: readonly Pick<CardTypeRule, "code" | "isBase">[];
   displayName: string;
 }): string {
-  const extras = params.cardCodes.filter((c) => c !== "CLUB").join("+");
+  // The base card goes without saying: everyone has it.
+  const extras = params.cardCodes
+    .filter((code) => !params.cardTypes.some((c) => c.isBase && c.code === code))
+    .join("+");
   return [`Tesseramento ${params.seasonYear}`, extras, params.displayName ? `- ${params.displayName.trim()}` : ""]
     .filter(Boolean)
     .join(" ")

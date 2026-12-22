@@ -547,6 +547,7 @@ export function createMembershipRequestsService(deps: {
     const causale = computeTransferReference({
       seasonYear: row.seasonYear,
       cardCodes: requestedCards,
+      cardTypes: await membership.listCardTypes(),
       displayName,
     });
     const msg = deps.emails.requestApproved({

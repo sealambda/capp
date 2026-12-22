@@ -108,12 +108,18 @@ describe("medical certificates", () => {
 
 describe("transfer reference", () => {
   test("builds deterministic causale", () => {
-    expect(
-      computeTransferReference({ seasonYear: 2026, cardCodes: ["CLUB", "UISP"], displayName: "Mario Rossi" }),
-    ).toBe("Tesseramento 2026 UISP - Mario Rossi");
-    expect(computeTransferReference({ seasonYear: 2026, cardCodes: ["CLUB"], displayName: "Mario Rossi" })).toBe(
-      "Tesseramento 2026 - Mario Rossi",
-    );
+    const reference = (cardCodes: string[]) =>
+      computeTransferReference({
+        seasonYear: 2026,
+        cardCodes,
+        cardTypes: [
+          { code: "OPEN", isBase: true },
+          { code: "UISP", isBase: false },
+        ],
+        displayName: "Mario Rossi",
+      });
+    expect(reference(["OPEN", "UISP"])).toBe("Tesseramento 2026 UISP - Mario Rossi");
+    expect(reference(["OPEN"])).toBe("Tesseramento 2026 - Mario Rossi");
   });
 });
 
