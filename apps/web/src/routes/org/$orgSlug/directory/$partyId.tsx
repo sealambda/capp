@@ -162,6 +162,7 @@ function QuickActions({
     statement.summary.receivableDueCents > 0 || profile.kind === "person" ? "incasso_socio" : null,
     profile.tags.includes("instructor") ? "pagamento_istruttore" : null,
     profile.tags.includes("supplier") ? "pagamento_fornitore" : null,
+    profile.tags.includes("supplier") && statement.summary.payableDueCents > 0 ? "storno_fornitore" : null,
     profile.kind === "person" ? "tesseramento" : null,
     profile.tags.includes("customer") || profile.kind === "organization" ? "vendita_commerciale" : null,
   ].filter((recipe): recipe is string => recipe !== null);

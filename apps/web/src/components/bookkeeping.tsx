@@ -314,7 +314,7 @@ export function PartyPicker({
   label: string;
   tag?: string | undefined;
   value: string | undefined;
-  onChange: (partyId: string | undefined) => void;
+  onChange: (partyId: string | undefined, name?: string) => void;
   canAdd?: boolean;
   invalid?: boolean;
 }) {
@@ -342,11 +342,11 @@ export function PartyPicker({
 
   const addKey = useAddKeys();
 
-  function pick(party: { id: string }) {
+  function pick(party: { id: string; displayName: string }) {
     // The name is already known: no need to fetch it again for the "selected" line.
     queryClient.setQueryData(partyOptions(party.id).queryKey, party as never);
     setQuery("");
-    onChange(party.id);
+    onChange(party.id, party.displayName);
   }
   async function add() {
     try {

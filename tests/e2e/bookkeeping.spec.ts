@@ -281,9 +281,20 @@ test("the treasurer reads the year in Italian, and downloads it for the accounta
     await dialog.getByLabel("Importo (€)").fill("260");
     await dialog.getByLabel("In vigore dal").fill("2099-01-01");
     await dialog.getByRole("checkbox", { name: /Ritira Corso vela base 2026/ }).uncheck();
+    // A partner school gets a part of it: added by name, with an amount that has to fit in the price.
+    await dialog.getByRole("button", { name: "Fornitore o scuola partner" }).click();
+    await dialog.getByRole("searchbox", { name: "Fornitore" }).fill(`Scuola ${suffix}`);
+    await dialog.getByRole("button", { name: `Aggiungi “Scuola ${suffix}”` }).click();
+    const part = dialog.getByLabel(`di cui a Scuola ${suffix} (€)`);
+    await part.fill("300");
+    await dialog.getByRole("button", { name: "Nuovo prezzo" }).click();
+    await expect(part).toHaveAttribute("aria-invalid", "true");
+    await part.fill("100");
+    await expect(dialog.getByText(/All'associazione restano: 160,00/)).toBeVisible();
     await dialog.getByRole("button", { name: "Nuovo prezzo" }).click();
     await expect(page.getByText(`Prezzo Corso vela base ${suffix} aggiunto`)).toBeVisible();
     await expect(main.getByRole("rowheader", { name: new RegExp(`VELA-BASE-${suffix}`, "i") })).toBeVisible();
+    await expect(main.getByText(new RegExp(`Scuola ${suffix} 100,00`))).toBeVisible();
   });
 
   await test.step("the books balance, and the cash report matches the money actually held", async () => {
@@ -328,6 +339,64 @@ test("the treasurer reads the year in Italian, and downloads it for the accounta
   });
 
   expect(problems).toEqual([]);
+});
+
+test("a partner school is owed its part of a course, and less when a student drops out", async ({ page, suffix }) => {
+  const main = page.getByRole("main");
+  const [school, student] = [`Scuola ${suffix}`, `Dora ${suffix}`];
+  await openBooksAs(page, alice);
+
+  // The price form and the enrolment form have tests of their own: here they are only the setting.
+  const post = async (path: string, data: object) => {
+    const headers = { origin: new URL(page.url()).origin };
+    const response = await page.request.post(`/api/rest/orgs/acme${path}`, { data, headers });
+    expect(response.status(), await response.text()).toBe(201);
+    return response.json();
+  };
+  const add = async (party: object): Promise<string> =>
+    (await post("/directory/parties", { ...party, idempotencyKey: crypto.randomUUID() })).id;
+  const schoolId = await add({ kind: "organization", displayName: school, tags: ["supplier"] });
+  const member = await add({ kind: "person", displayName: student, tags: [] });
+  const pickers = await page.request.get("/api/rest/orgs/acme/bookkeeping/pickers");
+  const course = (await pickers.json()).courses.find((row: { templateKind: string }) => row.templateKind === "patente");
+  const price = `PAT-${suffix}`.toUpperCase();
+  await post("/bookkeeping/prices", {
+    kind: "licence_course",
+    code: price,
+    name: `Patente ${suffix}`,
+    grossAmountCents: 70_000,
+    validFrom: "2026-01-01",
+    // Not offered to the other tests' enrolments, which take the price of their track.
+    tags: ["corso"],
+    shares: { [schoolId]: 25_000 },
+  });
+  const date = new Date().toISOString().slice(0, 10);
+  await post("/bookkeeping/operations", {
+    recipeId: "iscrizione_corso_patente",
+    idempotencyKey: crypto.randomUUID(),
+    input: { member, course: course.id, price, date },
+  });
+
+  await openStatement(page, school);
+  const owed = main.getByRole("listitem").filter({ hasText: student });
+  await expect(owed).toContainText("€250.00");
+  await main.getByRole("link", { name: "Owe a supplier less" }).click();
+  await expect(page.getByRole("heading", { name: "Owe a supplier less" })).toBeVisible();
+  await hydrated(page);
+
+  // Nothing is ticked by itself: taking everything off is the exception.
+  const bill = main.getByRole("checkbox", { name: new RegExp(student) });
+  await expect(bill).not.toBeChecked();
+  await bill.check();
+  const amount = main.getByLabel(/^Amount/);
+  await expect(amount).toHaveValue("250.00");
+  await amount.fill("100");
+  await main.getByLabel("Reason").fill("Dropped out halfway");
+  await main.getByRole("button", { name: "Record" }).click();
+  await expect(main.getByText(`€100.00 less owed to ${school}: Dropped out halfway.`)).toBeVisible();
+
+  await openStatement(page, school);
+  await expect(owed).toContainText("€150.00");
 });
 
 test("the secretary invites a new instructor to the dashboard from the directory", async ({ page, suffix }) => {

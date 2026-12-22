@@ -19,7 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@capp/ui/components/dropdown-menu";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@capp/ui/components/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@capp/ui/components/field";
 import { Input } from "@capp/ui/components/input";
 import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
 import { cn } from "@capp/ui/lib/utils";
@@ -35,6 +35,7 @@ import {
   MoneyField,
   Nothing,
   PageHeader,
+  PartyPicker,
   RouteError,
   showError,
   today,
@@ -111,11 +112,9 @@ const parseConditions = (text: string): Record<string, string> =>
 const isRetired = (price: Price) => price.retiredOn !== null && price.retiredOn <= today();
 
 const sharesPayload = (shares: ShareDraft[]) =>
-  Object.fromEntries(
-    shares
-      .filter((share) => typeof share.amountCents === "number" && share.amountCents > 0)
-      .map((share) => [share.partyId, share.amountCents ?? 0]),
-  );
+  Object.fromEntries(shares.map((share) => [share.partyId, share.amountCents ?? 0]));
+
+const sharedCents = (shares: ShareDraft[]) => shares.reduce((sum, share) => sum + (share.amountCents ?? 0), 0);
 
 function PricesPage() {
   const { orgSlug } = Route.useParams();
@@ -379,86 +378,109 @@ function PriceTable({
   );
 }
 
-/** Who gets a part of a price, and how much. */
+/** Who gets a part of a price, and how much: the federations at hand, any supplier by name. */
 function SharesEditor({
+  orgSlug,
   grossCents,
   shares,
   federations,
+  attempted,
   onChange,
 }: {
+  orgSlug: string;
   grossCents: number | undefined;
   shares: ShareDraft[];
   federations: Federation[];
+  attempted: boolean;
   onChange: (next: ShareDraft[]) => void;
 }) {
-  const used = new Set(shares.map((share) => share.partyId));
-  const available = federations.filter((federation) => !used.has(federation.id));
-  const totalShares = shares.reduce((sum, share) => sum + (share.amountCents ?? 0), 0);
-  const clubKeeps = typeof grossCents === "number" ? grossCents - totalShares : undefined;
+  const [picking, setPicking] = useState(false);
+  const isUsed = (partyId: string) => shares.some((share) => share.partyId === partyId);
+  const add = (partyId: string, name: string) => {
+    if (!isUsed(partyId)) onChange([...shares, { partyId, name, amountCents: undefined }]);
+  };
+  const clubKeeps = (grossCents ?? 0) - sharedCents(shares);
 
   return (
-    <div className="grid gap-3">
+    <FieldSet>
+      <FieldLegend variant="label">{m.bk_prices_shares()}</FieldLegend>
+      <FieldDescription>{m.bk_prices_shares_hint()}</FieldDescription>
       {shares.map((share, at) => (
-        <div key={share.partyId} className="grid gap-2 border-s-2 ps-3">
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
-              <MoneyField
-                label={m.bk_prices_share({ party: share.name })}
-                value={share.amountCents}
-                onChange={(amountCents) =>
-                  onChange(shares.map((row, idx) => (idx === at ? { ...row, amountCents } : row)))
-                }
-              />
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={m.bk_prices_remove_share()}
-              onClick={() => onChange(shares.filter((_, idx) => idx !== at))}
-            >
-              <Trash2 aria-hidden />
-            </Button>
-          </div>
+        <div key={share.partyId} className="flex items-end gap-2">
+          <MoneyField
+            label={m.bk_prices_share({ party: share.name })}
+            value={share.amountCents}
+            onChange={(amountCents) => onChange(shares.map((row, idx) => (idx === at ? { ...row, amountCents } : row)))}
+            invalid={attempted && (!share.amountCents || clubKeeps < 0)}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={m.bk_prices_remove_share({ party: share.name })}
+            onClick={() => onChange(shares.filter((_, idx) => idx !== at))}
+          >
+            <Trash2 aria-hidden />
+          </Button>
         </div>
       ))}
-      {clubKeeps !== undefined && shares.length > 0 && (
+      {grossCents !== undefined && shares.length > 0 && (
         <FieldDescription className={cn(clubKeeps < 0 && "text-destructive")}>
           {m.bk_prices_club_keeps({ amount: formatCents(clubKeeps) })}
         </FieldDescription>
       )}
-      {available.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {available.map(({ id, displayName }) => (
-            <Button
-              key={id}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onChange([...shares, { partyId: id, name: displayName, amountCents: undefined }])}
-            >
-              <Plus aria-hidden /> {m.bk_prices_add_share()} ({displayName})
+      {picking && (
+        <PartyPicker
+          orgSlug={orgSlug}
+          label={m.bk_field_supplier()}
+          tag="supplier"
+          value={undefined}
+          onChange={(partyId, name) => {
+            if (partyId && name) add(partyId, name);
+            setPicking(false);
+          }}
+          canAdd
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        {federations
+          .filter(({ id }) => !isUsed(id))
+          .map(({ id, displayName }) => (
+            <Button key={id} type="button" variant="outline" size="sm" onClick={() => add(id, displayName)}>
+              <Plus aria-hidden /> {displayName}
             </Button>
           ))}
-        </div>
-      )}
-    </div>
+        {!picking && (
+          <Button type="button" variant="outline" size="sm" onClick={() => setPicking(true)}>
+            <Plus aria-hidden /> {m.bk_prices_add_supplier()}
+          </Button>
+        )}
+      </div>
+    </FieldSet>
   );
 }
 
-const newPriceSchema = z.object({
-  kind: z.string(),
-  code: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/),
-  name: z.string().trim().min(1).max(120),
-  amount: z.number().int().positive(),
-  validFrom: z.iso.date(),
-  tags: z.string(),
-  conditions: z.string(),
-  replace: z.boolean(),
-});
+const sharesSchema = z.array(
+  z.object({ partyId: z.string(), name: z.string(), amountCents: z.number().int().positive() }),
+);
+const sharesFit = ({ amount, shares }: { amount: number; shares: ShareDraft[] }) => sharedCents(shares) <= amount;
+
+const newPriceSchema = z
+  .object({
+    kind: z.string(),
+    code: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/),
+    name: z.string().trim().min(1).max(120),
+    amount: z.number().int().positive(),
+    validFrom: z.iso.date(),
+    tags: z.string(),
+    conditions: z.string(),
+    shares: sharesSchema,
+    replace: z.boolean(),
+  })
+  .refine(sharesFit, { path: ["shares"] });
 
 function NewPriceForm({
   orgSlug,
@@ -474,7 +496,6 @@ function NewPriceForm({
   const refresh = useRefreshBooks();
   const replaceId = useId();
   const kindId = useId();
-  const [shares, setShares] = useState<ShareDraft[]>(source?.shares ?? []);
 
   const form = useAppForm({
     defaultValues: {
@@ -485,6 +506,7 @@ function NewPriceForm({
       validFrom: source ? ([today(), source.validFrom].sort().at(-1) ?? today()) : today(),
       tags: source ? source.tags.join(", ") : PRICE_KINDS.sailing_course.tags.join(", "),
       conditions: source ? formatConditions(source.conditions) : "",
+      shares: (source?.shares ?? []) as ShareDraft[],
       replace: source ? !isRetired(source) : false,
     },
     validators: { onChange: newPriceSchema },
@@ -499,7 +521,7 @@ function NewPriceForm({
           validFrom: value.validFrom,
           tags: splitTags(value.tags),
           conditions: parseConditions(value.conditions),
-          shares: sharesPayload(shares),
+          shares: sharesPayload(value.shares),
           replace: source ? value.replace : false,
         });
         await refresh();
@@ -510,7 +532,7 @@ function NewPriceForm({
       }
     },
   });
-  const values = useStore(form.store, (state) => state.values);
+  const amount = useStore(form.store, (state) => state.values.amount);
   const attempted = useStore(form.store, (state) => state.submissionAttempts > 0);
   const kindKeys = Object.keys(PRICE_KINDS) as PriceKind[];
 
@@ -561,7 +583,18 @@ function NewPriceForm({
             />
           )}
         </form.AppField>
-        <SharesEditor grossCents={values.amount} shares={shares} federations={federations} onChange={setShares} />
+        <form.AppField name="shares">
+          {(field) => (
+            <SharesEditor
+              orgSlug={orgSlug}
+              grossCents={amount}
+              shares={field.state.value}
+              federations={federations}
+              attempted={attempted}
+              onChange={field.handleChange}
+            />
+          )}
+        </form.AppField>
         <form.AppField name="validFrom">
           {(field) => <field.TextField label={m.bk_prices_valid_from()} type="date" />}
         </form.AppField>
@@ -603,14 +636,17 @@ function NewPriceForm({
   );
 }
 
-const editPriceSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  amount: z.number().int().positive(),
-  validFrom: z.iso.date(),
-  tags: z.string(),
-  conditions: z.string(),
-  retiredOn: z.union([z.literal(""), z.iso.date()]),
-});
+const editPriceSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    amount: z.number().int().positive(),
+    validFrom: z.iso.date(),
+    tags: z.string(),
+    conditions: z.string(),
+    shares: sharesSchema,
+    retiredOn: z.union([z.literal(""), z.iso.date()]),
+  })
+  .refine(sharesFit, { path: ["shares"] });
 
 function EditPriceForm({
   orgSlug,
@@ -624,7 +660,6 @@ function EditPriceForm({
   onDone: () => void;
 }) {
   const refresh = useRefreshBooks();
-  const [shares, setShares] = useState<ShareDraft[]>(price.shares);
 
   const form = useAppForm({
     defaultValues: {
@@ -633,6 +668,7 @@ function EditPriceForm({
       validFrom: price.validFrom,
       tags: price.tags.join(", "),
       conditions: formatConditions(price.conditions),
+      shares: price.shares as ShareDraft[],
       retiredOn: price.retiredOn ?? "",
     },
     validators: { onChange: editPriceSchema },
@@ -646,7 +682,7 @@ function EditPriceForm({
           validFrom: value.validFrom,
           tags: splitTags(value.tags),
           conditions: parseConditions(value.conditions),
-          shares: sharesPayload(shares),
+          shares: sharesPayload(value.shares),
           retiredOn: value.retiredOn || null,
         });
         await refresh();
@@ -657,7 +693,7 @@ function EditPriceForm({
       }
     },
   });
-  const values = useStore(form.store, (state) => state.values);
+  const amount = useStore(form.store, (state) => state.values.amount);
   const attempted = useStore(form.store, (state) => state.submissionAttempts > 0);
 
   return (
@@ -675,7 +711,18 @@ function EditPriceForm({
             />
           )}
         </form.AppField>
-        <SharesEditor grossCents={values.amount} shares={shares} federations={federations} onChange={setShares} />
+        <form.AppField name="shares">
+          {(field) => (
+            <SharesEditor
+              orgSlug={orgSlug}
+              grossCents={amount}
+              shares={field.state.value}
+              federations={federations}
+              attempted={attempted}
+              onChange={field.handleChange}
+            />
+          )}
+        </form.AppField>
         <div className="grid gap-4 sm:grid-cols-2">
           <form.AppField name="validFrom">
             {(field) => <field.TextField label={m.bk_prices_valid_from()} type="date" />}
