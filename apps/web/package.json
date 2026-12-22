@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test:integration": "vitest run",
     "cf-typegen": "node ../../scripts/ensure-dev-vars.mjs && wrangler types",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local --force",
     "db:seed:demo": "node scripts/seed-demo.ts"
   },
   "dependencies": {
