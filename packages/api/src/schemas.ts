@@ -1,0 +1,28 @@
+// Client-safe entrypoint: validation schemas and limits shared by browser forms and procedures.
+// Must never import server code (handlers, router, auth, database).
+export {
+  ADDRESS_LABELS,
+  AGING_BUCKETS,
+  booksFilter,
+  CONSENT_CHANNELS,
+  CONTACT_LABELS,
+  choosePrice,
+  consentPurposeInput,
+  courseParticipantInput,
+  courseTemplateInput,
+  type Field,
+  holds,
+  IDENTIFIER_KINDS,
+  inForce,
+  instantiateCourseInput,
+  PARTY_TAGS,
+  PATENTE_TRACK_CODES,
+  PATENTE_TRACKS,
+  PRICE_KINDS,
+  priceInput,
+  pricePatch,
+  segmentInput,
+  segmentPreviewInput,
+  segmentRuleSchema,
+  WORKBOOK_SHEETS,
+} from "@capp/core";

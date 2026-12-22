@@ -1,0 +1,15 @@
+{
+  "path": ["packages/core/src", "packages/api/src"],
+  "ignore": [
+    "**/*.test.ts",
+    "**/*.gen.ts",
+    "**/node_modules/**",
+    "packages/i18n/src/generated/**",
+    "packages/i18n/messages/**"
+  ],
+  "format": ["typescript"],
+  "minLines": 6,
+  "minTokens": 60,
+  "threshold": 0,
+  "reporters": ["console"]
+}

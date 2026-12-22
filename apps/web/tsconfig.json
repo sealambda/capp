@@ -1,0 +1,8 @@
+{
+  "extends": "@capp/config/tsconfig.react.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node", "@cloudflare/vitest-plugin/types"],
+    "paths": { "~/*": ["./src/*"] }
+  },
+  "include": ["src", "scripts", "test", "vite.config.ts", "vitest.config.ts", "worker-configuration.d.ts"]
+}

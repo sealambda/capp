@@ -1,0 +1,231 @@
+import { z } from "zod";
+import type { OrgProfilePort, PartyDirectoryPort } from "../bookkeeping/ports.ts";
+import { todayInTimeZone } from "../bookkeeping/types.ts";
+import type { DirectoryAdminPort } from "../directory/ports.ts";
+import { NotFoundError, ValidationError } from "../errors.ts";
+import type { EmailPort, StoragePort, WaitUntilFn } from "../ports.ts";
+import { type Actor, authorize } from "../rbac.ts";
+import { computeCertificateExpiry, membershipScope } from "./cards.ts";
+import {
+  decodeBase64File,
+  extensionForMime,
+  fileUploadSchema,
+  MEDICAL_CERT_KINDS,
+  type MEDICAL_CERT_STATUSES,
+  type MembershipRepo,
+} from "./types.ts";
+
+export const medicalCertUploadInput = z.object({
+  partyId: z.string().min(1).max(64),
+  kind: z.enum(MEDICAL_CERT_KINDS).default("non_agonistico"),
+  issuedOn: z.iso.date(),
+  file: fileUploadSchema,
+});
+
+export const medicalCertReviewInput = z.object({
+  certId: z.string().min(1).max(64),
+  decision: z.enum(["approved", "rejected"]),
+  issuedOn: z.iso.date().optional(),
+  kind: z.enum(MEDICAL_CERT_KINDS).optional(),
+  rejectionReason: z.string().trim().max(500).optional(),
+});
+
+export const cardTypePatchInput = z.object({
+  code: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(120).optional(),
+  description: z.string().trim().max(300).nullable().optional(),
+  requiresMedicalCert: z.boolean().optional(),
+  periodEndMonth: z.number().int().min(1).max(12).optional(),
+  periodEndDay: z.number().int().min(1).max(31).optional(),
+  graceDays: z.number().int().min(0).max(90).optional(),
+  active: z.boolean().optional(),
+});
+
+type Message = { subject: string; text: string; html: string };
+
+export interface MembershipEmails {
+  /** Written in the language of whoever signs in with `to`, if anyone does. */
+  medicalCertReviewed(input: {
+    to: string;
+    orgName: string;
+    decision: "approved" | "rejected";
+    expiresOn?: string | undefined;
+    reason?: string | undefined;
+    url: string;
+  }): Message | Promise<Message>;
+}
+
+export function createMembershipService(deps: {
+  actor: Actor;
+  repo: MembershipRepo;
+  directory: PartyDirectoryPort & {
+    getPartyDetails(
+      partyId: string,
+    ): Promise<{ id: string; userId: string | null; email: string | null; displayName: string } | null>;
+  } & Pick<DirectoryAdminPort, "listPeople">;
+  storage: StoragePort;
+  profile: OrgProfilePort;
+  email: EmailPort;
+  waitUntil: WaitUntilFn;
+  appUrl: string;
+  orgSlug: string;
+  emails: MembershipEmails;
+  newId: (prefix: string) => string;
+  now?: () => number;
+}) {
+  const { actor, repo, directory, storage, newId } = deps;
+  const { now, organization, ownedBy } = membershipScope(actor.organizationId, deps.now);
+
+  /** A person's file as the policy sees it: the caller's own when they act for that person. */
+  const heldBy = async (partyId: string) => {
+    const people = await directory.listPeople(actor.userId);
+    return ownedBy(people.some(({ id }) => id === partyId) ? actor.userId : null);
+  };
+
+  const today = async () => todayInTimeZone((await deps.profile.getProfile()).timeZone, now());
+
+  return {
+    async listCardTypes(activeOnly = false) {
+      return repo.listCardTypes(activeOnly);
+    },
+
+    async updateCardType(input: z.output<typeof cardTypePatchInput>) {
+      authorize(actor, "membership:manage", organization);
+      const { code, ...rawPatch } = input;
+      const patch = Object.fromEntries(Object.entries(rawPatch).filter(([, v]) => v !== undefined)) as Parameters<
+        MembershipRepo["updateCardType"]
+      >[1];
+      const updated = await repo.updateCardType(code, patch);
+      if (!updated) throw new NotFoundError(`Card type "${code}" not found`);
+      return updated;
+    },
+
+    async listPendingPaymentCards() {
+      authorize(actor, "membership:manage", organization);
+      return repo.listPendingPaymentCards();
+    },
+
+    async listFederationCards(status: "to_issue" | "issued" | "all" = "to_issue") {
+      authorize(actor, "membership:manage", organization);
+      return repo.listFederationCards({ status });
+    },
+
+    async markCardIssued(input: { membershipId: string; externalCardNumber: string }) {
+      authorize(actor, "membership:manage", organization);
+      const number = input.externalCardNumber.trim();
+      if (!number) throw new ValidationError("Card number is required");
+      const updated = await repo.markCardIssued(input.membershipId, number, now());
+      if (!updated) throw new NotFoundError("Active federation card not found");
+      return updated;
+    },
+
+    // ── Medical certificates ──
+
+    async listMedicalCerts(filter: { status?: (typeof MEDICAL_CERT_STATUSES)[number] | undefined }) {
+      authorize(actor, "medical_cert:review", organization);
+      const certs = await repo.listMedicalCerts(filter.status ? { status: filter.status } : {});
+      return certs.map((cert) => ({
+        id: cert.id,
+        partyId: cert.partyId,
+        partyDisplayName: cert.partyDisplayName,
+        partyEmail: cert.partyEmail,
+        kind: cert.kind,
+        issuedOn: cert.issuedOn,
+        expiresOn: cert.expiresOn,
+        fileName: cert.fileName,
+        fileMimeType: cert.fileMimeType,
+        status: cert.status,
+        reviewedAt: cert.reviewedAt,
+        rejectionReason: cert.rejectionReason,
+        createdAt: cert.createdAt,
+      }));
+    },
+
+    async uploadMedicalCertificate(input: z.output<typeof medicalCertUploadInput>) {
+      const party = await directory.getPartyDetails(input.partyId);
+      if (!party) throw new NotFoundError("Party not found");
+      authorize(actor, "medical_cert:upload", await heldBy(party.id));
+      const on = await today();
+      if (input.issuedOn > on) throw new ValidationError("Certificate issue date cannot be in the future");
+      let bytes: ArrayBuffer;
+      try {
+        bytes = decodeBase64File(input.file.base64Data);
+      } catch (error) {
+        throw new ValidationError(error instanceof Error ? error.message : "Invalid file upload");
+      }
+      const certId = newId("med");
+      const ext = extensionForMime(input.file.mimeType);
+      const storageKey = `medical-certs/${party.id}/${certId}.${ext}`;
+      await storage.put(storageKey, bytes, { contentType: input.file.mimeType });
+      const expiresOn = computeCertificateExpiry(input.issuedOn);
+      const created = await repo.insertMedicalCert({
+        id: certId,
+        partyId: party.id,
+        kind: input.kind,
+        issuedOn: input.issuedOn,
+        expiresOn,
+        fileStorageKey: storageKey,
+        fileName: input.file.fileName,
+        fileMimeType: input.file.mimeType,
+        status: "pending_review",
+      });
+      const { fileStorageKey: _, ...view } = created;
+      return view;
+    },
+
+    async downloadMedicalCertificate(certId: string): Promise<File> {
+      const cert = await repo.getMedicalCertById(certId);
+      if (!cert) throw new NotFoundError("Medical certificate not found");
+      const party = await directory.getPartyDetails(cert.partyId);
+      if (!party) throw new NotFoundError("Party not found");
+      // Strictly GDPR Art. 9 gated: only owner, admin, the member themselves, or who acts for them.
+      authorize(actor, "medical_cert:read", await heldBy(party.id));
+      const obj = await storage.get(cert.fileStorageKey);
+      if (!obj) throw new NotFoundError("Certificate file not found in storage");
+      const buf = await new Response(obj.body).arrayBuffer();
+      return new File([buf], cert.fileName, { type: cert.fileMimeType });
+    },
+
+    async reviewMedicalCertificate(input: z.output<typeof medicalCertReviewInput>) {
+      authorize(actor, "medical_cert:review", organization);
+      const cert = await repo.getMedicalCertById(input.certId);
+      if (!cert) throw new NotFoundError("Medical certificate not found");
+      if (input.decision === "rejected" && !input.rejectionReason?.trim()) {
+        throw new ValidationError("Please provide a reason when rejecting a medical certificate");
+      }
+      const issuedOn = input.issuedOn ?? cert.issuedOn;
+      const expiresOn = computeCertificateExpiry(issuedOn);
+      const updated = await repo.updateMedicalCert(cert.id, {
+        status: input.decision,
+        issuedOn,
+        expiresOn,
+        kind: input.kind ?? cert.kind,
+        reviewedByUserId: actor.userId,
+        reviewedAt: now(),
+        rejectionReason: input.decision === "rejected" ? (input.rejectionReason?.trim() ?? null) : null,
+      });
+      if (!updated) throw new NotFoundError("Medical certificate not found");
+      const [party, orgProfile] = await Promise.all([
+        directory.getPartyDetails(cert.partyId),
+        deps.profile.getProfile(),
+      ]);
+      if (party?.email) {
+        const msg = await deps.emails.medicalCertReviewed({
+          to: party.email,
+          orgName: orgProfile.legalName,
+          decision: input.decision,
+          expiresOn: input.decision === "approved" ? updated.expiresOn : undefined,
+          reason: updated.rejectionReason ?? undefined,
+          url: `${deps.appUrl}/org/${deps.orgSlug}/me?person=${party.id}`,
+        });
+        deps.waitUntil(
+          deps.email
+            .send({ to: party.email, ...msg })
+            .catch((error) => console.error("Sending medical cert email failed", String(error))),
+        );
+      }
+      const { fileStorageKey: _, ...view } = updated;
+      return view;
+    },
+  };
+}

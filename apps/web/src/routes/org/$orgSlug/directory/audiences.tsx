@@ -1,0 +1,591 @@
+import type { AppRouterClient } from "@capp/api";
+import { PARTY_TAGS, type segmentRuleSchema } from "@capp/api/schemas";
+import { m } from "@capp/i18n/messages";
+import { Badge } from "@capp/ui/components/badge";
+import { Button, buttonVariants } from "@capp/ui/components/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@capp/ui/components/card";
+import { Input } from "@capp/ui/components/input";
+import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { ArrowLeft, Download, Plus, Save, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import type { z } from "zod";
+import { PageHeader, RouteError, showError } from "~/components/bookkeeping.tsx";
+import { tagLabel } from "~/components/directory.tsx";
+import { triggerFileDownload } from "~/lib/files.ts";
+import { client, orpc } from "~/lib/orpc.ts";
+
+type Rule = z.infer<typeof segmentRuleSchema>;
+type AudienceRow = Awaited<ReturnType<AppRouterClient["crm"]["previewSegment"]>>["rows"][number];
+
+export const Route = createFileRoute("/org/$orgSlug/directory/audiences")({
+  beforeLoad: ({ context: { organization }, params: { orgSlug } }) => {
+    if (organization.role === "instructor" || organization.role === "member") {
+      throw redirect({
+        to: "/org/$orgSlug",
+        params: { orgSlug },
+      });
+    }
+  },
+  errorComponent: RouteError,
+  component: AudiencesPage,
+});
+
+function AudiencesPage() {
+  const { orgSlug } = Route.useParams();
+  const { role } = Route.useRouteContext().organization;
+  const officer = role === "owner" || role === "admin";
+  const queryClient = useQueryClient();
+  const segmentsOptions = orpc.crm.listSegments.queryOptions({ input: { orgSlug } });
+  const segmentsQuery = useQuery(segmentsOptions);
+  const templatesQuery = useQuery(orpc.courses.listTemplates.queryOptions({ input: { orgSlug } }));
+  const coursesQuery = useQuery(orpc.courses.listCourses.queryOptions({ input: { orgSlug } }));
+  const cardsQuery = useQuery(orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug, activeOnly: false } }));
+  const purposesQuery = useQuery(orpc.crm.listConsentPurposes.queryOptions({ input: { orgSlug, activeOnly: false } }));
+
+  const [segmentId, setSegmentId] = useState<string | undefined>(undefined);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [matchMode, setMatchMode] = useState<"all" | "any">("all");
+  const [rules, setRules] = useState<Rule[]>([]);
+
+  const previewQuery = useQuery({
+    queryKey: ["crm-preview", orgSlug, matchMode, rules],
+    queryFn: () => client.crm.previewSegment({ orgSlug, matchMode, rules }),
+  });
+
+  const saveSegment = useMutation({
+    mutationFn: () =>
+      client.crm.saveSegment({
+        orgSlug,
+        ...(segmentId ? { id: segmentId } : {}),
+        name: name.trim(),
+        description: description.trim() || null,
+        matchMode,
+        rules,
+      }),
+    onError: showError,
+    onSuccess: async (saved) => {
+      setSegmentId(saved.id);
+      await queryClient.invalidateQueries({ queryKey: segmentsOptions.queryKey });
+      toast.success(m.dir_saved());
+    },
+  });
+
+  const deleteSegment = useMutation({
+    mutationFn: (id: string) => client.crm.deleteSegment({ orgSlug, id }),
+    onError: showError,
+    onSuccess: async () => {
+      resetSegment();
+      await queryClient.invalidateQueries({ queryKey: segmentsOptions.queryKey });
+      toast.success(m.dir_saved());
+    },
+  });
+
+  const exportCsv = async () => {
+    try {
+      const res = await client.crm.exportAudienceCsv({ orgSlug, matchMode, rules });
+      triggerFileDownload(res.body);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const exportXlsx = async () => {
+    try {
+      const res = await client.crm.exportAudienceXlsx({ orgSlug, matchMode, rules });
+      triggerFileDownload(res.body);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const resetSegment = () => {
+    setSegmentId(undefined);
+    setName("");
+    setDescription("");
+    setMatchMode("all");
+    setRules([]);
+  };
+
+  const loadSegment = (seg: NonNullable<typeof segmentsQuery.data>[number]) => {
+    setSegmentId(seg.id);
+    setName(seg.name);
+    setDescription(seg.description ?? "");
+    setMatchMode(seg.matchMode);
+    setRules(seg.rules as Rule[]);
+  };
+
+  const templates = templatesQuery.data ?? [];
+  const courses = coursesQuery.data ?? [];
+  const cardTypes = cardsQuery.data ?? [];
+  const purposes = purposesQuery.data ?? [];
+
+  const defaultRule = (type: Rule["type"]): Rule => {
+    switch (type) {
+      case "course_template":
+        return { type, operator: "attended", templateId: templates[0]?.id ?? "" };
+      case "course_instance":
+        return { type, operator: "attended", courseId: courses[0]?.id ?? "" };
+      case "membership_card":
+        return { type, operator: "has_active" };
+      case "consent":
+        return { type, purposeCode: purposes[0]?.code ?? "newsletter", granted: true };
+      case "tag":
+        return { type, operator: "has", tag: "member" };
+      case "crm_tag":
+        return { type, operator: "has", tag: "" };
+      case "contact":
+        return { type, channel: "email", present: true };
+      case "kind":
+        return { type, kind: "person" };
+      case "initiative":
+        return { type, contains: "" };
+    }
+  };
+
+  const addRule = () => setRules((cur) => [...cur, defaultRule(templates.length > 0 ? "course_template" : "consent")]);
+  const updateRule = (index: number, next: Rule) => setRules((cur) => cur.map((r, i) => (i === index ? next : r)));
+  const removeRule = (index: number) => setRules((cur) => cur.filter((_, i) => i !== index));
+
+  const matchedRows: AudienceRow[] = previewQuery.data?.rows ?? [];
+
+  return (
+    <>
+      <PageHeader title={m.crm_audiences_title()} description={m.crm_audiences_description()}>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/org/$orgSlug/directory" params={{ orgSlug }} className={buttonVariants({ variant: "outline" })}>
+            <ArrowLeft aria-hidden /> {m.crm_back_to_directory()}
+          </Link>
+          <Button variant="outline" onClick={() => void exportCsv()}>
+            <Download aria-hidden /> {m.crm_export_csv()}
+          </Button>
+          <Button variant="outline" onClick={() => void exportXlsx()}>
+            <Download aria-hidden /> {m.crm_export_xlsx()}
+          </Button>
+        </div>
+      </PageHeader>
+
+      <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
+        <Card className="self-start">
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardTitle>
+              <h2>{m.crm_saved_segments()}</h2>
+            </CardTitle>
+            {officer && (
+              <Button variant="ghost" size="sm" onClick={resetSegment}>
+                <Plus aria-hidden /> {m.crm_new_segment()}
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="grid gap-2">
+            {(segmentsQuery.data ?? []).length === 0 ? (
+              <p className="text-muted-foreground text-sm">{m.dir_none()}</p>
+            ) : (
+              (segmentsQuery.data ?? []).map((seg) => (
+                <button
+                  key={seg.id}
+                  type="button"
+                  onClick={() => loadSegment(seg)}
+                  className={`grid gap-0.5 rounded-lg border p-3 text-left text-sm transition-colors ${
+                    segmentId === seg.id ? "border-primary bg-muted/50" : "hover:bg-muted/30"
+                  }`}
+                >
+                  <span className="font-medium">{seg.name}</span>
+                  {seg.description && <span className="text-muted-foreground text-xs">{seg.description}</span>}
+                </button>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="grid gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2>{segmentId ? name || m.crm_new_segment() : m.crm_new_segment()}</h2>
+              </CardTitle>
+              <CardDescription>{m.crm_matched_count({ count: String(matchedRows.length) })}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              {officer && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    aria-label={m.crm_segment_name()}
+                    placeholder={m.crm_segment_name()}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                  <Input
+                    aria-label={m.crm_segment_description()}
+                    placeholder={m.crm_segment_description()}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <NativeSelect
+                  aria-label="Match mode"
+                  value={matchMode}
+                  onChange={(e) => setMatchMode(e.target.value as "all" | "any")}
+                  className="w-60"
+                >
+                  <NativeSelectOption value="all">{m.crm_match_all()}</NativeSelectOption>
+                  <NativeSelectOption value="any">{m.crm_match_any()}</NativeSelectOption>
+                </NativeSelect>
+                <Button type="button" variant="outline" size="sm" onClick={addRule}>
+                  <Plus aria-hidden /> {m.crm_add_rule()}
+                </Button>
+              </div>
+
+              <div className="grid gap-2">
+                {rules.map((rule, idx) => (
+                  <div key={`${rule.type}-${idx}`} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+                    <NativeSelect
+                      aria-label={`Rule type ${idx + 1}`}
+                      value={rule.type}
+                      onChange={(e) => updateRule(idx, defaultRule(e.target.value as Rule["type"]))}
+                      className="w-44"
+                    >
+                      <NativeSelectOption value="course_template">{m.crm_rule_course_template()}</NativeSelectOption>
+                      <NativeSelectOption value="course_instance">{m.crm_rule_course_instance()}</NativeSelectOption>
+                      <NativeSelectOption value="membership_card">{m.crm_rule_membership_card()}</NativeSelectOption>
+                      <NativeSelectOption value="consent">{m.crm_rule_consent()}</NativeSelectOption>
+                      <NativeSelectOption value="tag">{m.crm_rule_tag()}</NativeSelectOption>
+                      <NativeSelectOption value="crm_tag">{m.crm_rule_crm_tag()}</NativeSelectOption>
+                      <NativeSelectOption value="contact">{m.crm_rule_contact()}</NativeSelectOption>
+                      <NativeSelectOption value="kind">{m.crm_rule_kind()}</NativeSelectOption>
+                      <NativeSelectOption value="initiative">{m.crm_rule_initiative()}</NativeSelectOption>
+                    </NativeSelect>
+
+                    {rule.type === "course_template" && (
+                      <>
+                        <NativeSelect
+                          value={rule.operator}
+                          onChange={(e) =>
+                            updateRule(idx, { ...rule, operator: e.target.value as "attended" | "not_attended" })
+                          }
+                          className="w-36"
+                        >
+                          <NativeSelectOption value="attended">{m.crm_op_attended()}</NativeSelectOption>
+                          <NativeSelectOption value="not_attended">{m.crm_op_not_attended()}</NativeSelectOption>
+                        </NativeSelect>
+                        <NativeSelect
+                          value={rule.templateId}
+                          onChange={(e) => updateRule(idx, { ...rule, templateId: e.target.value })}
+                          className="w-48"
+                        >
+                          <NativeSelectOption value="">—</NativeSelectOption>
+                          {templates.map((t) => (
+                            <NativeSelectOption key={t.id} value={t.id}>
+                              {t.name}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                        <Input
+                          type="number"
+                          placeholder={m.crm_any_year()}
+                          value={rule.year ?? ""}
+                          onChange={(e) =>
+                            updateRule(idx, {
+                              ...rule,
+                              year: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className="w-28"
+                        />
+                      </>
+                    )}
+
+                    {rule.type === "course_instance" && (
+                      <>
+                        <NativeSelect
+                          value={rule.operator}
+                          onChange={(e) =>
+                            updateRule(idx, { ...rule, operator: e.target.value as "attended" | "not_attended" })
+                          }
+                          className="w-36"
+                        >
+                          <NativeSelectOption value="attended">{m.crm_op_attended()}</NativeSelectOption>
+                          <NativeSelectOption value="not_attended">{m.crm_op_not_attended()}</NativeSelectOption>
+                        </NativeSelect>
+                        <NativeSelect
+                          value={rule.courseId}
+                          onChange={(e) => updateRule(idx, { ...rule, courseId: e.target.value })}
+                          className="w-56"
+                        >
+                          <NativeSelectOption value="">—</NativeSelectOption>
+                          {courses.map((c) => (
+                            <NativeSelectOption key={c.id} value={c.id}>
+                              {c.name}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                      </>
+                    )}
+
+                    {rule.type === "membership_card" && (
+                      <>
+                        <NativeSelect
+                          value={rule.operator}
+                          onChange={(e) =>
+                            updateRule(idx, {
+                              ...rule,
+                              operator: e.target.value as "has_active" | "has_any" | "missing",
+                            })
+                          }
+                          className="w-48"
+                        >
+                          <NativeSelectOption value="has_active">{m.crm_op_has_active()}</NativeSelectOption>
+                          <NativeSelectOption value="has_any">{m.crm_op_has_any()}</NativeSelectOption>
+                          <NativeSelectOption value="missing">{m.crm_op_missing()}</NativeSelectOption>
+                        </NativeSelect>
+                        <NativeSelect
+                          value={rule.cardType ?? ""}
+                          onChange={(e) => updateRule(idx, { ...rule, cardType: e.target.value || undefined })}
+                          className="w-40"
+                        >
+                          <NativeSelectOption value="">{m.crm_any_card()}</NativeSelectOption>
+                          {cardTypes.map((c) => (
+                            <NativeSelectOption key={c.code} value={c.code}>
+                              {c.name}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                        <Input
+                          type="number"
+                          placeholder={m.crm_any_year()}
+                          value={rule.seasonYear ?? ""}
+                          onChange={(e) =>
+                            updateRule(idx, {
+                              ...rule,
+                              seasonYear: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className="w-28"
+                        />
+                      </>
+                    )}
+
+                    {rule.type === "consent" && (
+                      <>
+                        <NativeSelect
+                          aria-label={`Consent purpose ${idx + 1}`}
+                          value={rule.purposeCode}
+                          onChange={(e) => updateRule(idx, { ...rule, purposeCode: e.target.value })}
+                          className="w-56"
+                        >
+                          {purposes.map((p) => (
+                            <NativeSelectOption key={p.code} value={p.code}>
+                              {p.name}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                        <NativeSelect
+                          value={rule.granted ? "true" : "false"}
+                          onChange={(e) => updateRule(idx, { ...rule, granted: e.target.value === "true" })}
+                          className="w-36"
+                        >
+                          <NativeSelectOption value="true">{m.crm_op_granted()}</NativeSelectOption>
+                          <NativeSelectOption value="false">{m.crm_op_revoked()}</NativeSelectOption>
+                        </NativeSelect>
+                      </>
+                    )}
+
+                    {rule.type === "tag" && (
+                      <>
+                        <NativeSelect
+                          value={rule.operator}
+                          onChange={(e) => updateRule(idx, { ...rule, operator: e.target.value as "has" | "not_has" })}
+                          className="w-36"
+                        >
+                          <NativeSelectOption value="has">{m.crm_op_has()}</NativeSelectOption>
+                          <NativeSelectOption value="not_has">{m.crm_op_not_has()}</NativeSelectOption>
+                        </NativeSelect>
+                        <NativeSelect
+                          value={rule.tag}
+                          onChange={(e) => updateRule(idx, { ...rule, tag: e.target.value })}
+                          className="w-40"
+                        >
+                          {PARTY_TAGS.map((tag) => (
+                            <NativeSelectOption key={tag} value={tag}>
+                              {tagLabel(tag)}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                      </>
+                    )}
+
+                    {rule.type === "crm_tag" && (
+                      <>
+                        <NativeSelect
+                          value={rule.operator}
+                          onChange={(e) => updateRule(idx, { ...rule, operator: e.target.value as "has" | "not_has" })}
+                          className="w-36"
+                        >
+                          <NativeSelectOption value="has">{m.crm_op_has()}</NativeSelectOption>
+                          <NativeSelectOption value="not_has">{m.crm_op_not_has()}</NativeSelectOption>
+                        </NativeSelect>
+                        <Input
+                          value={rule.tag}
+                          placeholder="regata"
+                          onChange={(e) => updateRule(idx, { ...rule, tag: e.target.value })}
+                          className="w-40"
+                        />
+                      </>
+                    )}
+
+                    {rule.type === "contact" && (
+                      <>
+                        <NativeSelect
+                          value={rule.channel}
+                          onChange={(e) => updateRule(idx, { ...rule, channel: e.target.value as "email" | "phone" })}
+                          className="w-32"
+                        >
+                          <NativeSelectOption value="email">{m.email_label()}</NativeSelectOption>
+                          <NativeSelectOption value="phone">{m.dir_phone()}</NativeSelectOption>
+                        </NativeSelect>
+                        <NativeSelect
+                          value={rule.present ? "true" : "false"}
+                          onChange={(e) => updateRule(idx, { ...rule, present: e.target.value === "true" })}
+                          className="w-36"
+                        >
+                          <NativeSelectOption value="true">{m.crm_op_present()}</NativeSelectOption>
+                          <NativeSelectOption value="false">{m.crm_op_absent()}</NativeSelectOption>
+                        </NativeSelect>
+                      </>
+                    )}
+
+                    {rule.type === "kind" && (
+                      <NativeSelect
+                        value={rule.kind}
+                        onChange={(e) =>
+                          updateRule(idx, { ...rule, kind: e.target.value as "person" | "organization" })
+                        }
+                        className="w-40"
+                      >
+                        <NativeSelectOption value="person">{m.dir_kind_person()}</NativeSelectOption>
+                        <NativeSelectOption value="organization">{m.dir_kind_organization()}</NativeSelectOption>
+                      </NativeSelect>
+                    )}
+
+                    {rule.type === "initiative" && (
+                      <Input
+                        value={rule.contains}
+                        placeholder="Patente"
+                        onChange={(e) => updateRule(idx, { ...rule, contains: e.target.value })}
+                        className="w-48"
+                      />
+                    )}
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={m.bk_remove_row()}
+                      onClick={() => removeRule(idx)}
+                    >
+                      <Trash2 aria-hidden />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+
+              {officer && (
+                <div className="flex flex-wrap gap-2">
+                  <Button disabled={!name.trim() || saveSegment.isPending} onClick={() => void saveSegment.mutate()}>
+                    <Save aria-hidden /> {m.crm_save_segment()}
+                  </Button>
+                  {segmentId && (
+                    <Button
+                      variant="ghost"
+                      disabled={deleteSegment.isPending}
+                      onClick={() => void deleteSegment.mutate(segmentId)}
+                    >
+                      <Trash2 aria-hidden /> {m.crm_delete_segment()}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2>{m.crm_matched_count({ count: String(matchedRows.length) })}</h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              {matchedRows.length === 0 ? (
+                <p className="text-muted-foreground text-sm">{m.bk_people_none()}</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th className="py-2 pr-3 font-medium">{m.dir_col_name()}</th>
+                      <th className="py-2 pr-3 font-medium">{m.crm_col_preferred_email()}</th>
+                      <th className="py-2 pr-3 font-medium">{m.crm_col_phone()}</th>
+                      <th className="py-2 pr-3 font-medium">{m.crm_col_cards()}</th>
+                      <th className="py-2 pr-3 font-medium">{m.crm_col_courses()}</th>
+                      <th className="py-2 font-medium">{m.crm_col_consents()}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matchedRows.map((row) => (
+                      <tr key={row.id} className="border-b last:border-0">
+                        <td className="py-2 pr-3 font-medium">
+                          <Link
+                            to="/org/$orgSlug/directory/$partyId"
+                            params={{ orgSlug, partyId: row.id }}
+                            className="hover:underline"
+                          >
+                            {row.displayName}
+                          </Link>
+                        </td>
+                        <td className="py-2 pr-3">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span>{row.preferredEmail ?? "—"}</span>
+                            {row.loginEmail && row.preferredEmail && row.loginEmail !== row.preferredEmail && (
+                              <Badge variant="outline" className="text-xs">
+                                {m.crm_diff_from_login()}
+                              </Badge>
+                            )}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3">{row.preferredPhone ?? "—"}</td>
+                        <td className="py-2 pr-3">
+                          <span className="flex flex-wrap gap-1">
+                            {row.activeCards.map((card) => (
+                              <Badge key={card} variant="secondary">
+                                {card}
+                              </Badge>
+                            ))}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3 text-muted-foreground">{row.courses.join(", ") || "—"}</td>
+                        <td className="py-2">
+                          <span className="flex flex-wrap gap-1">
+                            {row.grantedConsents.map((code) => (
+                              <Badge key={code} variant="outline">
+                                {code}
+                              </Badge>
+                            ))}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

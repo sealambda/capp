@@ -1,0 +1,43 @@
+{
+  "name": "capp",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "prepare": "lefthook install",
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "deploy": "pnpm check && turbo run deploy",
+    "typecheck": "turbo run typecheck",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "knip": "pnpm i18n:compile && knip",
+    "sherif": "sherif",
+    "jscpd": "jscpd",
+    "test": "turbo run test",
+    "test:integration": "turbo run test:integration",
+    "test:e2e": "turbo run test:e2e",
+    "cf-typegen": "turbo run cf-typegen",
+    "db:generate": "turbo run db:generate",
+    "db:migrate:local": "turbo run db:migrate:local",
+    "db:seed": "turbo run db:seed",
+    "db:seed:demo": "turbo run db:seed:demo",
+    "i18n:compile": "pnpm --filter @capp/i18n compile",
+    "i18n:check": "pnpm --filter @capp/i18n check",
+    "check": "turbo run typecheck test test:integration && biome check . && knip && sherif"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "jscpd": "^5.4.4",
+    "knip": "^6.56.2",
+    "lefthook": "^2.3.3",
+    "sherif": "^1.13.0",
+    "turbo": "^2.11.17",
+    "typescript": "catalog:"
+  }
+}

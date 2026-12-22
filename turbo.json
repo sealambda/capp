@@ -1,0 +1,25 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "ui": "stream",
+  "tasks": {
+    "dev": { "cache": false, "persistent": true },
+    "@capp/web#dev": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["@capp/db#db:seed", "@capp/i18n#compile"]
+    },
+    "compile": { "outputs": ["src/generated/**"] },
+    "build": { "dependsOn": ["^build", "@capp/i18n#compile"], "outputs": ["dist/**"] },
+    "deploy": { "cache": false, "dependsOn": ["build"] },
+    "sources": { "dependsOn": ["^sources"] },
+    "typecheck": { "dependsOn": ["sources", "@capp/i18n#compile"] },
+    "test": { "dependsOn": ["sources", "@capp/i18n#compile"] },
+    "test:integration": { "dependsOn": ["sources", "@capp/i18n#compile"] },
+    "test:e2e": { "cache": false, "dependsOn": ["@capp/web#build", "@capp/db#db:seed"] },
+    "cf-typegen": { "cache": false },
+    "db:generate": { "cache": false },
+    "db:migrate:local": { "cache": false },
+    "db:seed": { "cache": false, "dependsOn": ["@capp/web#db:migrate:local"] },
+    "db:seed:demo": { "cache": false, "dependsOn": ["@capp/web#db:migrate:local", "@capp/i18n#compile"] }
+  }
+}

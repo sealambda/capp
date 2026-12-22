@@ -1,0 +1,25 @@
+{
+  "name": "@capp/auth",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@capp/config": "workspace:*",
+    "@capp/core": "workspace:*",
+    "@capp/db": "workspace:*",
+    "@capp/i18n": "workspace:*",
+    "better-auth": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

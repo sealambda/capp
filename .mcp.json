@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "shadcn": {
+      "command": "pnpm",
+      "args": ["--filter", "@capp/ui", "exec", "shadcn", "mcp"]
+    }
+  }
+}

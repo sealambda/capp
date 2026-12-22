@@ -1,0 +1,7 @@
+{
+  "extends": "@capp/config/tsconfig.react.json",
+  "compilerOptions": {
+    "paths": { "@capp/ui/*": ["./src/*"] }
+  },
+  "include": ["src"]
+}

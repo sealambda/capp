@@ -1,0 +1,30 @@
+{
+  "name": "@capp/api",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./runtime": "./src/runtime.ts",
+    "./testing": "./src/testing.ts",
+    "./schemas": "./src/schemas.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@capp/auth": "workspace:*",
+    "@capp/config": "workspace:*",
+    "@capp/core": "workspace:*",
+    "@capp/db": "workspace:*",
+    "@capp/i18n": "workspace:*",
+    "@orpc/openapi": "^1.17.4",
+    "@orpc/server": "^1.17.4",
+    "@orpc/zod": "^1.17.4",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

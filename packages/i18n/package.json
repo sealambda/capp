@@ -1,0 +1,34 @@
+{
+  "name": "@capp/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./messages": "./src/generated/messages.js",
+    "./runtime": "./src/generated/runtime.js",
+    "./server": "./src/generated/server.js",
+    "./format": "./src/format.ts",
+    "./errors": "./src/errors.ts",
+    "./bookkeeping": "./src/bookkeeping.ts",
+    "./emails": "./src/emails.ts",
+    "./paraglide": "./paraglide.config.ts"
+  },
+  "scripts": {
+    "compile": "node scripts/compile.ts",
+    "check": "node scripts/check-messages.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@capp/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@capp/config": "workspace:*",
+    "@inlang/paraglide-js": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

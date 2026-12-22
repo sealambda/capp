@@ -1,0 +1,16 @@
+node_modules
+dist
+.turbo
+.wrangler
+.tanstack
+packages/i18n/src/generated
+.dev.vars
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+test-results
+playwright-report
+report
+.DS_Store
+.claude/settings.local.json

@@ -1,0 +1,214 @@
+import { env } from "cloudflare:workers";
+import type { AppRouterClient } from "@capp/api";
+import { createDb } from "@capp/api/runtime";
+import { seed } from "@capp/api/testing";
+import { beforeAll, expect, test } from "vitest";
+import { acme, createActors, key, postings, rows, signIn } from "./ledger.ts";
+
+// Every price is a row of its own. Owners and admins can add (from scratch or cloned from an
+// existing price), edit (amount, federation pass-through shares, dates, tags, conditions), and
+// delete prices. Past operations keep their own price snapshot.
+
+let alice: AppRouterClient;
+let sara: AppRouterClient;
+let ivo: AppRouterClient;
+/** Auditor of Acme, and owner of Globex. */
+let bob: AppRouterClient;
+let actors: ReturnType<typeof createActors>;
+const globex = { orgSlug: "globex" } as const;
+const forbidden = { code: "FORBIDDEN", status: 403 };
+const invalid = { code: "BAD_REQUEST" };
+
+const create = (input: Omit<Parameters<AppRouterClient["bookkeeping"]["createPrice"]>[0], "orgSlug">, client = alice) =>
+  client.bookkeeping.createPrice({ ...acme, ...input });
+const priceOf = async (code: string, client = alice, org: { orgSlug: string } = acme) =>
+  (await client.bookkeeping.listPrices(org)).find((price) => price.code === code);
+/** Records a UISP card for a new person on that date; returns what was posted, by account. */
+async function cardOn(date: string) {
+  const member = await actors.person(`Socio ${date} ${key().slice(0, 8)}`);
+  const input = { member, date, seasonYear: Number(date.slice(0, 4)), cards: ["UISP"], paidNow: false };
+  const operation = await actors.post("tesseramento", input);
+  return { id: operation.id, posted: Object.fromEntries(await postings(operation.id)) };
+}
+
+beforeAll(async () => {
+  await seed(createDb(env.DB));
+  await env.DB.prepare(
+    "insert into member (id, organization_id, user_id, role, created_at) values ('mem_acme_bob', 'org_acme', 'usr_bob', 'auditor', 0)",
+  ).run();
+  alice = await signIn("alice@example.com");
+  sara = await signIn("sara@example.com");
+  ivo = await signIn("ivo@example.com");
+  bob = await signIn("bob@example.com");
+  actors = createActors(alice);
+});
+
+test("everyone sees the prices, without accounts; owners and admins manage them", async () => {
+  for (const client of [alice, sara, ivo, bob]) {
+    const prices = await client.bookkeeping.listPrices(acme);
+    // 3 cards + 9 patente + 6 sailing + 4 outing + 2 instructor refund + 3 rental = 27
+    expect(prices).toHaveLength(27);
+    expect(JSON.stringify(prices)).not.toMatch(/4010|2040|accountCode/);
+  }
+  expect(await priceOf("TESSERA-UISP-2026")).toEqual({
+    code: "TESSERA-UISP-2026",
+    name: "Tessera UISP 2026",
+    grossAmountCents: 3000,
+    validFrom: "2026-01-01",
+    retiredOn: null,
+    tags: ["tessera"],
+    conditions: { cardType: "UISP" },
+    shares: [{ partyCode: "UISP", amountCents: 1200 }],
+  });
+
+  const copy = {
+    from: "VELA-BASE-2026",
+    code: "VELA-BASE-2040",
+    name: "x",
+    grossAmountCents: 1,
+    validFrom: "2040-01-01",
+  };
+  for (const client of [ivo, bob]) {
+    await expect(create(copy, client)).rejects.toMatchObject(forbidden);
+    await expect(
+      client.bookkeeping.updatePrice({ ...acme, code: "VELA-BASE-2026", retiredOn: "2040-01-01" }),
+    ).rejects.toMatchObject(forbidden);
+    await expect(client.bookkeeping.deletePrice({ ...acme, code: "VELA-BASE-2026" })).rejects.toMatchObject(forbidden);
+  }
+  expect(await priceOf("VELA-BASE-2040")).toBeUndefined();
+
+  // Admin (Sara) can create from scratch, edit amount & shares, and delete.
+  const created = await create(
+    {
+      kind: "card",
+      code: "TESSERA-TEST-ADMIN",
+      name: "Tessera test admin",
+      grossAmountCents: 4000,
+      validFrom: "2045-01-01",
+      conditions: { cardType: "TEST_ADMIN" },
+      shares: { UISP: 1500 },
+    },
+    sara,
+  );
+  expect(created).toMatchObject({
+    code: "TESSERA-TEST-ADMIN",
+    grossAmountCents: 4000,
+    tags: ["tessera"],
+    shares: [{ partyCode: "UISP", amountCents: 1500 }],
+  });
+
+  const edited = await sara.bookkeeping.updatePrice({
+    ...acme,
+    code: "TESSERA-TEST-ADMIN",
+    name: "Tessera test admin (mod)",
+    grossAmountCents: 4500,
+    shares: { UISP: 1800, FIV: 1000 },
+  });
+  expect(edited).toMatchObject({
+    name: "Tessera test admin (mod)",
+    grossAmountCents: 4500,
+    shares: [
+      { partyCode: "UISP", amountCents: 1800 },
+      { partyCode: "FIV", amountCents: 1000 },
+    ],
+  });
+
+  await sara.bookkeeping.deletePrice({ ...acme, code: "TESSERA-TEST-ADMIN" });
+  expect(await priceOf("TESSERA-TEST-ADMIN")).toBeUndefined();
+});
+
+test("a new price applies from its date on; the one it replaces, and what is recorded, keep theirs", async () => {
+  const before = await cardOn("2040-06-01");
+  expect(before.posted).toEqual({ "1200": 3000, "4010": -1800, "2040": -1200 });
+
+  const next = await create({
+    from: "TESSERA-UISP-2026",
+    code: "tessera-uisp-2040",
+    name: "Tessera UISP 2040",
+    grossAmountCents: 3500,
+    validFrom: "2040-06-01",
+    shares: { UISP: 1300 },
+    replace: true,
+  });
+  expect(next).toMatchObject({
+    code: "TESSERA-UISP-2040",
+    tags: ["tessera"],
+    conditions: { cardType: "UISP" },
+    shares: [{ partyCode: "UISP", amountCents: 1300 }],
+  });
+  expect(await priceOf("TESSERA-UISP-2026")).toMatchObject({ grossAmountCents: 3000, retiredOn: "2040-06-01" });
+
+  expect((await cardOn("2040-05-31")).posted).toEqual({ "1200": 3000, "4010": -1800, "2040": -1200 });
+  expect((await cardOn("2040-06-01")).posted).toEqual({ "1200": 3500, "4010": -2200, "2040": -1300 });
+  expect(Object.fromEntries(await postings(before.id))).toEqual(before.posted);
+  const [snapshot] = await rows<{ price_snapshot_json: string }>(
+    "select price_snapshot_json from bk_operations where id = ?",
+    before.id,
+  );
+  expect(JSON.parse(snapshot?.price_snapshot_json ?? "[]")).toMatchObject([{ code: "TESSERA-UISP-2026" }]);
+});
+
+test("duplicate codes are rejected and direct edits do not mutate past operations", async () => {
+  const taken = { from: "VELA-BASE-2026", name: "Altro", grossAmountCents: 100, validFrom: "2041-01-01" };
+  for (const code of ["VELA-BASE-2026", "TESSERA-UISP-2026"]) {
+    await expect(create({ ...taken, code })).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
+  }
+  const updated = await alice.bookkeeping.updatePrice({
+    ...acme,
+    code: "VELA-BASE-2026",
+    name: "Corso vela base 2026 (estate)",
+    tags: ["corso", "vela", "estate"],
+    grossAmountCents: 26_000,
+  });
+  expect(updated).toMatchObject({ name: "Corso vela base 2026 (estate)", grossAmountCents: 26_000 });
+});
+
+test("a course is charged at the price picked, while it is in force", async () => {
+  const member = await actors.member("Corsista Avanzato", 2040);
+  const [course] = await rows<{ id: string }>("select id from crs_courses where code = 'VELA-BASE-2026-05'");
+  const day = { member, course: course?.id, price: "VELA-AVANZATO-2026-G4", date: "2040-03-01" };
+  expect(await postings((await actors.post("iscrizione_corso_patente", day)).id)).toEqual([
+    ["1200", 5000],
+    ["4030", -5000],
+  ]);
+
+  await alice.bookkeeping.updatePrice({ ...acme, code: "VELA-AVANZATO-2026-G4", retiredOn: "2040-04-01" });
+  await expect(actors.post("iscrizione_corso_patente", { ...day, date: "2040-04-01" })).rejects.toMatchObject({
+    code: "PRICE_NOT_FOUND",
+  });
+  await expect(actors.post("iscrizione_corso_patente", { ...day, price: "USCITA-2026-1" })).rejects.toMatchObject({
+    code: "PRICE_NOT_FOUND",
+  });
+});
+
+test("what does not fit is refused and changes nothing", async () => {
+  const count = (await alice.bookkeeping.listPrices(acme)).length;
+  const uisp = { from: "TESSERA-UISP-2026", code: "UISP-BAD", name: "x", validFrom: "2041-01-01" };
+  for (const input of [
+    // Share exceeds gross.
+    { ...uisp, grossAmountCents: 1000, shares: { UISP: 1200 } },
+    // Unknown federation code.
+    { ...uisp, grossAmountCents: 3000, shares: { NOPE: 100 } },
+    { ...uisp, grossAmountCents: 0 },
+    { ...uisp, grossAmountCents: 3000, code: "with space" },
+    { ...uisp, grossAmountCents: 3000, validFrom: "01/01/2041" },
+    { ...uisp, grossAmountCents: 3000, validFrom: "2025-12-31", replace: true },
+  ]) {
+    await expect(create(input)).rejects.toMatchObject(invalid);
+  }
+  await expect(create({ ...uisp, from: "NOPE", grossAmountCents: 3000 })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(
+    alice.bookkeeping.updatePrice({ ...acme, code: "VELA-PERF-2026", retiredOn: "2025-12-31" }),
+  ).rejects.toMatchObject(invalid);
+  expect(await alice.bookkeeping.listPrices(acme)).toHaveLength(count);
+  expect(await priceOf("VELA-PERF-2026")).toMatchObject({ retiredOn: null });
+});
+
+test("each organization has its own prices", async () => {
+  expect(await priceOf("TESSERA-UISP-2026", bob, globex)).toMatchObject({ grossAmountCents: 3000, retiredOn: null });
+  expect(await priceOf("TESSERA-UISP-2040", bob, globex)).toBeUndefined();
+  await expect(alice.bookkeeping.listPrices(globex)).rejects.toMatchObject(forbidden);
+  await expect(alice.bookkeeping.deletePrice({ ...globex, code: "TESSERA-UISP-2026" })).rejects.toMatchObject(
+    forbidden,
+  );
+});

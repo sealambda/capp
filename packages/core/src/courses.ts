@@ -1,0 +1,334 @@
+import { z } from "zod";
+import type { CourseRef, CoursesPort } from "./bookkeeping/ports.ts";
+import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
+import { type Actor, authorize } from "./rbac.ts";
+
+// Patente Nautica tracks: 4 base licences + 5 extensions/integrations.
+export const PATENTE_TRACKS = [
+  { code: "entro_motore", kind: "base", from: null, to: "entro_motore" },
+  { code: "entro_motore_vela", kind: "base", from: null, to: "entro_motore_vela" },
+  { code: "oltre_motore", kind: "base", from: null, to: "oltre_motore" },
+  { code: "oltre_motore_vela", kind: "base", from: null, to: "oltre_motore_vela" },
+  {
+    code: "ext_entro_motore_to_entro_vela",
+    kind: "extension",
+    from: "entro_motore",
+    to: "entro_motore_vela",
+  },
+  {
+    code: "ext_entro_motore_to_oltre_motore",
+    kind: "extension",
+    from: "entro_motore",
+    to: "oltre_motore",
+  },
+  {
+    code: "ext_entro_motore_to_oltre_vela",
+    kind: "extension",
+    from: "entro_motore",
+    to: "oltre_motore_vela",
+  },
+  {
+    code: "ext_entro_vela_to_oltre_vela",
+    kind: "extension",
+    from: "entro_motore_vela",
+    to: "oltre_motore_vela",
+  },
+  {
+    code: "ext_oltre_motore_to_oltre_vela",
+    kind: "extension",
+    from: "oltre_motore",
+    to: "oltre_motore_vela",
+  },
+] as const;
+
+export const PATENTE_TRACK_CODES = [
+  "entro_motore",
+  "entro_motore_vela",
+  "oltre_motore",
+  "oltre_motore_vela",
+  "ext_entro_motore_to_entro_vela",
+  "ext_entro_motore_to_oltre_motore",
+  "ext_entro_motore_to_oltre_vela",
+  "ext_entro_vela_to_oltre_vela",
+  "ext_oltre_motore_to_oltre_vela",
+] as const;
+
+export interface CourseTemplate {
+  id: string;
+  code: string;
+  name: string;
+  kind: "standard" | "patente";
+  priceTag: string;
+  defaultPriceCode: string | null;
+  defaultAccountCode: string;
+  active: boolean;
+}
+
+export interface Course extends CourseRef {
+  templateCode: string | null;
+  templateName: string | null;
+  instancePriceCode: string | null;
+  active: boolean;
+  participantCount: number;
+}
+
+export interface CourseParticipant {
+  id: string;
+  partyId: string;
+  partyName: string;
+  track: string | null;
+  priceCents: number | null;
+  sourceOperationId: string | null;
+  createdAt: number;
+}
+
+export interface CoursesRepo extends CoursesPort {
+  listTemplates(): Promise<CourseTemplate[]>;
+  getTemplate(templateId: string): Promise<CourseTemplate | null>;
+  saveTemplate(values: Omit<CourseTemplate, "id"> & { id?: string | undefined }): Promise<CourseTemplate | null>;
+  listCourses(): Promise<Course[]>;
+  getCourse(courseId: string): Promise<Course | null>;
+  saveCourse(values: {
+    id?: string | undefined;
+    code: string;
+    name: string;
+    startDate: string | null;
+    active: boolean;
+    templateId: string | null;
+    defaultPriceCode: string | null;
+    defaultPriceCents: number | null;
+  }): Promise<Course | null>;
+  instantiateCourse(
+    courseId: string,
+    values: {
+      code: string;
+      name: string;
+      startDate: string | null;
+      active: boolean;
+      templateId: string | null;
+      defaultPriceCode: string | null;
+      defaultPriceCents: number | null;
+    },
+    participants: { id: string; partyId: string; track: string | null; priceCents: number | null }[],
+  ): Promise<Course>;
+  listCourseEnrollments(courseId: string): Promise<CourseParticipant[]>;
+  /** How many of these ids are people or organizations in this club's directory. */
+  countParties(partyIds: string[]): Promise<number>;
+  /** `false` when the party is not in this club's directory, or already on the course. */
+  addEnrollment(input: {
+    id: string;
+    courseId: string;
+    partyId: string;
+    track: string | null;
+    priceCents: number | null;
+  }): Promise<boolean>;
+  removeUnbilledEnrollment(courseId: string, enrollmentId: string): Promise<boolean>;
+  /** The courses a party is enrolled in. */
+  listEnrollments(partyId: string): Promise<
+    {
+      id: string;
+      courseId: string;
+      courseName: string;
+      startDate: string | null;
+      track: string | null;
+      priceCents: number | null;
+      sourceOperationId: string | null;
+    }[]
+  >;
+}
+
+const optionalCode = z
+  .string()
+  .trim()
+  .max(64)
+  .nullable()
+  .optional()
+  .transform((value) => (value ? value : null));
+
+const optionalCents = z
+  .number()
+  .int()
+  .positive()
+  .max(1_000_000_000)
+  .nullable()
+  .optional()
+  .transform((v) => v ?? null);
+
+export const courseTemplateInput = z.object({
+  id: z.string().optional(),
+  code: z.string().trim().min(1).max(32),
+  name: z.string().trim().min(1).max(120),
+  kind: z.enum(["standard", "patente"]).default("standard"),
+  priceTag: z.string().trim().toLowerCase().min(1).max(40).default("corso"),
+  defaultPriceCode: optionalCode,
+  defaultAccountCode: z
+    .string()
+    .regex(/^\d{4}$/)
+    .default("4030"),
+  active: z.boolean().default(true),
+});
+
+export const courseInput = z.object({
+  id: z.string().optional(),
+  code: z.string().trim().min(1).max(32),
+  name: z.string().trim().min(1).max(120),
+  startDate: z.iso.date().nullable().default(null),
+  templateId: optionalCode,
+  defaultPriceCode: optionalCode,
+  defaultPriceCents: optionalCents,
+  active: z.boolean().default(true),
+});
+
+export const courseParticipantInput = z.object({
+  partyId: z.string().min(1).max(64),
+  track: z
+    .enum(PATENTE_TRACK_CODES)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  priceCents: optionalCents,
+});
+
+export const instantiateCourseInput = z.object({
+  templateId: optionalCode,
+  code: z.string().trim().min(1).max(32),
+  name: z.string().trim().min(1).max(120),
+  startDate: z.iso.date().nullable().default(null),
+  defaultPriceCode: optionalCode,
+  defaultPriceCents: optionalCents,
+  participants: z
+    .array(courseParticipantInput)
+    .max(50)
+    .default([])
+    .refine((rows) => new Set(rows.map((row) => row.partyId)).size === rows.length, {
+      message: "Each participant may appear only once",
+    }),
+});
+
+/** Course templates (catalog) and course instances/editions with participant rosters. */
+export function createCoursesService({
+  actor,
+  courses,
+  newId,
+}: {
+  actor: Actor;
+  courses: CoursesRepo;
+  newId: (prefix: string) => string;
+}) {
+  const organization = { organizationId: actor.organizationId };
+  return {
+    async listTemplates() {
+      authorize(actor, "courses:read", organization);
+      return courses.listTemplates();
+    },
+
+    async saveTemplate(input: z.output<typeof courseTemplateInput>) {
+      authorize(actor, "courses:manage", organization);
+      const existing = await courses.listTemplates();
+      if (existing.some((template) => template.code === input.code && template.id !== input.id)) {
+        throw new ConflictError("Another course template has that code");
+      }
+      const saved = await courses.saveTemplate(input);
+      if (!saved) throw new NotFoundError("Course template not found");
+      return saved;
+    },
+
+    async listCourses() {
+      authorize(actor, "courses:read", organization);
+      return courses.listCourses();
+    },
+
+    async getCourseDetail(courseId: string) {
+      authorize(actor, "courses:read", organization);
+      const course = await courses.getCourse(courseId);
+      if (!course) throw new NotFoundError("Course not found");
+      const participants = await courses.listCourseEnrollments(courseId);
+      return { course, participants };
+    },
+
+    async saveCourse(input: z.output<typeof courseInput>) {
+      authorize(actor, "courses:manage", organization);
+      const existing = await courses.listCourses();
+      if (existing.some((course) => course.code === input.code && course.id !== input.id)) {
+        throw new ConflictError("Another course has that code");
+      }
+      if (input.templateId && !(await courses.getTemplate(input.templateId))) {
+        throw new NotFoundError("Course template not found");
+      }
+      const saved = await courses.saveCourse(input);
+      if (!saved) throw new NotFoundError("Course not found");
+      return saved;
+    },
+
+    async instantiateCourse(input: z.output<typeof instantiateCourseInput>) {
+      authorize(actor, "courses:manage", organization);
+      const existing = await courses.listCourses();
+      if (existing.some((course) => course.code === input.code)) {
+        throw new ConflictError("Another course has that code");
+      }
+      let template: CourseTemplate | null = null;
+      if (input.templateId) {
+        template = await courses.getTemplate(input.templateId);
+        if (!template) throw new NotFoundError("Course template not found");
+      }
+      const partyIds = input.participants.map((participant) => participant.partyId);
+      if (partyIds.length > 0 && (await courses.countParties(partyIds)) !== partyIds.length) {
+        throw new NotFoundError("Person not found");
+      }
+      const courseId = newId("crs");
+      const course = await courses.instantiateCourse(
+        courseId,
+        {
+          code: input.code,
+          name: input.name,
+          startDate: input.startDate,
+          active: true,
+          templateId: input.templateId,
+          defaultPriceCode: input.defaultPriceCode ?? template?.defaultPriceCode ?? null,
+          defaultPriceCents: input.defaultPriceCents,
+        },
+        input.participants.map((p) => ({
+          id: newId("enr"),
+          partyId: p.partyId,
+          track: p.track,
+          priceCents: p.priceCents,
+        })),
+      );
+      const participants = await courses.listCourseEnrollments(courseId);
+      return { course, participants };
+    },
+
+    async addParticipant(courseId: string, input: z.output<typeof courseParticipantInput>) {
+      authorize(actor, "courses:manage", organization);
+      const course = await courses.getCourse(courseId);
+      if (!course) throw new NotFoundError("Course not found");
+      const added = await courses.addEnrollment({
+        id: newId("enr"),
+        courseId,
+        partyId: input.partyId,
+        track: input.track,
+        priceCents: input.priceCents,
+      });
+      const participants = await courses.listCourseEnrollments(courseId);
+      if (added) return participants;
+      if (participants.some((row) => row.partyId === input.partyId)) {
+        throw new ConflictError("This person is already enrolled in this course");
+      }
+      throw new NotFoundError("Person not found");
+    },
+
+    async removeParticipant(courseId: string, enrollmentId: string) {
+      authorize(actor, "courses:manage", organization);
+      const course = await courses.getCourse(courseId);
+      if (!course) throw new NotFoundError("Course not found");
+      const removed = await courses.removeUnbilledEnrollment(courseId, enrollmentId);
+      if (!removed) {
+        const current = await courses.listCourseEnrollments(courseId);
+        const found = current.find((row) => row.id === enrollmentId);
+        if (!found) throw new NotFoundError("Enrollment not found");
+        throw new ValidationError("A charged enrollment cannot be removed directly; void its operation instead");
+      }
+      return courses.listCourseEnrollments(courseId);
+    },
+  };
+}

@@ -1,0 +1,176 @@
+import { env } from "cloudflare:workers";
+import type { AppRouterClient } from "@capp/api";
+import { createDb } from "@capp/api/runtime";
+import { seed } from "@capp/api/testing";
+import { beforeAll, describe, expect, test } from "vitest";
+import { acme, createActors, key, signIn } from "./ledger.ts";
+
+let alice: AppRouterClient;
+let sara: AppRouterClient;
+let ivoClient: AppRouterClient;
+let bob: AppRouterClient;
+let actors: ReturnType<typeof createActors>;
+const globex = { orgSlug: "globex" } as const;
+const forbidden = { code: "FORBIDDEN", status: 403 };
+const notFound = { code: "NOT_FOUND", status: 404 };
+
+beforeAll(async () => {
+  await seed(createDb(env.DB));
+  alice = await signIn("alice@example.com");
+  sara = await signIn("sara@example.com");
+  ivoClient = await signIn("ivo@example.com");
+  bob = await signIn("bob@example.com");
+  actors = createActors(alice);
+});
+
+describe("course templates and instances", () => {
+  test("creates a template, instantiates with price override and initial participants, charges and removes", async () => {
+    const anna = await actors.member("Anna Corsi");
+    const bruno = await actors.member("Bruno Corsi");
+
+    const template = await sara.courses.saveTemplate({
+      ...acme,
+      code: "WEEKEND-BASE",
+      name: "Corso base weekend",
+      kind: "standard",
+      priceTag: "vela",
+      defaultPriceCode: "VELA-BASE-2026",
+      defaultAccountCode: "4030",
+      active: true,
+    });
+    expect(template.kind).toBe("standard");
+
+    // Instructors cannot manage templates.
+    await expect(
+      ivoClient.courses.saveTemplate({
+        ...acme,
+        code: "NOPE",
+        name: "Nope",
+        kind: "standard",
+        priceTag: "vela",
+        defaultPriceCode: null,
+        defaultAccountCode: "4030",
+        active: true,
+      }),
+    ).rejects.toMatchObject(forbidden);
+
+    const { course, participants } = await sara.courses.instantiateCourse({
+      ...acme,
+      templateId: template.id,
+      code: "WB-2026-07",
+      name: "Corso base weekend luglio 2026",
+      startDate: "2026-07-04",
+      defaultPriceCode: "VELA-BASE-2026",
+      defaultPriceCents: 28_000,
+      participants: [
+        { partyId: anna, track: null, priceCents: 28_000 },
+        { partyId: bruno, track: null, priceCents: null },
+      ],
+    });
+    expect(course.defaultPriceCents).toBe(28_000);
+    expect(course.participantCount).toBe(2);
+    expect(participants).toHaveLength(2);
+    expect(participants.every((p) => p.sourceOperationId === null)).toBe(true);
+
+    // Charging Anna upgrades her unbilled placeholder row instead of duplicating it.
+    const charged = await alice.bookkeeping.submitOperation({
+      ...acme,
+      recipeId: "iscrizione_corso_patente",
+      idempotencyKey: key(),
+      input: {
+        member: anna,
+        course: course.id,
+        date: "2026-07-04",
+        overrideAmount: 28_000,
+      },
+    });
+    expect(charged.operation.status).toBe("posted");
+
+    const detail = await alice.courses.getCourse({ ...acme, id: course.id });
+    expect(detail.participants).toHaveLength(2);
+    const annaRow = detail.participants.find((p) => p.partyId === anna);
+    const brunoRow = detail.participants.find((p) => p.partyId === bruno);
+    expect(annaRow?.sourceOperationId).toBe(charged.operation.id);
+    expect(brunoRow?.sourceOperationId).toBeNull();
+
+    // Removing a charged enrollment is refused; removing an unbilled one succeeds.
+    await expect(
+      sara.courses.removeParticipant({ ...acme, id: course.id, enrollmentId: annaRow?.id ?? "" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const afterRemove = await sara.courses.removeParticipant({
+      ...acme,
+      id: course.id,
+      enrollmentId: brunoRow?.id ?? "",
+    });
+    expect(afterRemove).toHaveLength(1);
+
+    // Cross-tenant isolation: Bob cannot see Acme's course.
+    await expect(bob.courses.getCourse({ ...acme, id: course.id })).rejects.toMatchObject(forbidden);
+    await expect(bob.courses.getCourse({ ...globex, id: course.id })).rejects.toMatchObject(notFound);
+  });
+
+  test("a course takes people of its own club only, each of them once", async () => {
+    const stranger = await bob.directory.createParty({
+      ...globex,
+      kind: "person",
+      displayName: "Estraneo Globex",
+      idempotencyKey: key(),
+    });
+    const start = { ...acme, templateId: null, name: "Corso chiuso", startDate: "2026-07-04", defaultPriceCode: null };
+    const withStranger = { ...start, code: "CHIUSO-X", participants: [{ partyId: stranger.id }] };
+    await expect(sara.courses.instantiateCourse(withStranger)).rejects.toMatchObject(notFound);
+    expect((await sara.courses.listCourses(acme)).some((course) => course.code === "CHIUSO-X")).toBe(false);
+
+    const { course } = await sara.courses.instantiateCourse({ ...start, code: "CHIUSO", participants: [] });
+    for (const partyId of [stranger.id, "pty_nobody"]) {
+      await expect(sara.courses.addParticipant({ ...acme, id: course.id, partyId })).rejects.toMatchObject(notFound);
+    }
+    const partyId = await actors.person("Doppio Tocco");
+    const twice = await Promise.allSettled(
+      [sara, alice].map((officer) => officer.courses.addParticipant({ ...acme, id: course.id, partyId })),
+    );
+    expect(twice.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "CONFLICT" } });
+    const { participants } = await sara.courses.getCourse({ ...acme, id: course.id });
+    expect(participants.map((participant) => participant.partyName)).toEqual(["Doppio Tocco"]);
+  });
+
+  test("adding a second composable card later in the same season works and directory shows both", async () => {
+    const carlo = await actors.person("Carlo Tessere");
+    await actors.post("tesseramento", {
+      member: carlo,
+      date: "2026-02-01",
+      seasonYear: 2026,
+      cards: ["CLUB"],
+      paidNow: false,
+    });
+    await actors.post("tesseramento", {
+      member: carlo,
+      date: "2026-05-01",
+      seasonYear: 2026,
+      cards: ["FIV"],
+      paidNow: false,
+    });
+    const list = await alice.directory.listParties({ ...acme, q: "Carlo Tessere" });
+    expect(list[0]?.membership?.cardTypes?.sort()).toEqual(["CLUB", "FIV"]);
+  });
+});
+
+describe("pinned booking operations preferences", () => {
+  test("each user configures their own pinned operations per organization, and can reset to defaults", async () => {
+    expect((await alice.bookkeeping.listRecipes(acme)).pinnedRecipes).toBeNull();
+    expect((await sara.bookkeeping.listRecipes(acme)).pinnedRecipes).toBeNull();
+
+    const updated = await alice.bookkeeping.updatePinnedRecipes({
+      ...acme,
+      recipeIds: ["scrittura_manuale", "uscita_vela", "uscita_vela", "non_existent"],
+    });
+    expect(updated.pinnedRecipes).toEqual(["scrittura_manuale", "uscita_vela"]);
+    expect((await alice.bookkeeping.listRecipes(acme)).pinnedRecipes).toEqual(["scrittura_manuale", "uscita_vela"]);
+    // Sara's pins are unaffected.
+    expect((await sara.bookkeeping.listRecipes(acme)).pinnedRecipes).toBeNull();
+    // Reset returns null.
+    expect((await alice.bookkeeping.updatePinnedRecipes({ ...acme, recipeIds: null })).pinnedRecipes).toBeNull();
+    // Cross-tenant isolation.
+    await expect(bob.bookkeeping.updatePinnedRecipes({ ...acme, recipeIds: [] })).rejects.toMatchObject(forbidden);
+  });
+});

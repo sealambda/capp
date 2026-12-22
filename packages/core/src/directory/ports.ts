@@ -1,0 +1,114 @@
+import type { PartyRef } from "../bookkeeping/ports.ts";
+import type { MembershipCardView } from "../membership/types.ts";
+import type { Role } from "../rbac.ts";
+
+// What the directory service needs on top of the ledger's read port (`PartyDirectoryPort`): its
+// own records, and the logins Better Auth keeps.
+
+export interface PartyDetails extends PartyRef {
+  code: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  birthDate: string | null;
+  birthPlace: string | null;
+  birthProvince: string | null;
+  email: string | null;
+  phone: string | null;
+  vatNumber: string | null;
+  notes: string | null;
+  crmTags: string[];
+  /** Email of the linked Better Auth login (read-only; decoupled from contact emails). */
+  loginEmail: string | null;
+  active: boolean;
+  /** The role of the linked login, while it is still a member of the organization. */
+  memberRole: string | null;
+}
+
+type EditablePartyFields = Pick<
+  PartyDetails,
+  | "kind"
+  | "displayName"
+  | "firstName"
+  | "lastName"
+  | "birthDate"
+  | "birthPlace"
+  | "birthProvince"
+  | "taxCode"
+  | "email"
+  | "phone"
+  | "vatNumber"
+  | "notes"
+  | "tags"
+  | "crmTags"
+>;
+
+export interface DirectoryAdminPort {
+  /** The party a request with this key already added, if any. */
+  getPartyByIdempotencyKey(key: string): Promise<PartyRef | null>;
+  /** Fails when a party with the same idempotency key exists. */
+  insertParty(
+    values: Pick<EditablePartyFields, "kind" | "displayName" | "notes" | "tags"> & {
+      firstName?: string | null | undefined;
+      lastName?: string | null | undefined;
+      birthDate?: string | null | undefined;
+      birthPlace?: string | null | undefined;
+      birthProvince?: string | null | undefined;
+      taxCode?: string | null | undefined;
+      vatNumber?: string | null | undefined;
+      email?: string | null | undefined;
+      phone?: string | null | undefined;
+      crmTags?: string[] | undefined;
+      userId: string | null;
+      idempotencyKey: string;
+    },
+  ): Promise<PartyRef>;
+  updateParty(
+    partyId: string,
+    values: {
+      [K in keyof EditablePartyFields | "active"]?: (EditablePartyFields & { active: boolean })[K] | undefined;
+    },
+  ): Promise<PartyRef | null>;
+  setPartyUser(partyId: string, userId: string | null): Promise<void>;
+  /** The people a login acts for in the personal area: the person it is, then those shared with it. */
+  listPeople(userId: string): Promise<{ id: string; displayName: string; self: boolean }[]>;
+  /** Every party, archived ones included. */
+  listParties(): Promise<PartyDetails[]>;
+  getPartyDetails(partyId: string): Promise<PartyDetails | null>;
+  /** Active and pending-payment membership cards, newest season first. */
+  listMemberships(partyId?: string): Promise<MembershipCardView[]>;
+  /** Raw medical certificate snapshots (no health file content or storage keys). */
+  listMedicalCertSnapshots?(
+    partyId?: string,
+  ): Promise<{ id: string; partyId: string; status: "pending_review" | "approved" | "rejected"; expiresOn: string }[]>;
+  /** Invitations sent for parties to sign in as themselves, still pending and not expired. */
+  listPendingInvitations(
+    partyId?: string,
+  ): Promise<{ partyId: string; invitationId: string; email: string; role: string | null; expiresAt: Date }[]>;
+  /** `self`: accepting makes the login this party. `grant`: accepting lets it act for this party. */
+  linkInvitation(partyId: string, invitationId: string, kind?: "self" | "grant"): Promise<void>;
+  /** Forgets the party's `self` invitations. */
+  unlinkInvitations(partyId: string): Promise<void>;
+  /** The invitation waiting for that address, whoever it was sent for, and how many parties wait on it. */
+  findPendingInvitation(email: string): Promise<{ invitationId: string; role: string | null; parties: number } | null>;
+  /** Who acts for the party besides themselves, those still invited included. */
+  listPartyGrants(partyId: string): Promise<{ email: string; name: string | null; status: "active" | "invited" }[]>;
+  addPartyGrant(partyId: string, memberId: string): Promise<void>;
+  /** Removes that address's grant on the party, given or still waiting on an invitation. */
+  removePartyGrant(partyId: string, email: string): Promise<void>;
+  /** The user id of the organization member who signs in with that email. */
+  findMemberUserId(email: string): Promise<string | null>;
+  getMember(userId: string): Promise<{ id: string; role: string } | null>;
+  countOwners(): Promise<number>;
+}
+
+/** Logins and invitations, as the signed-in caller (Better Auth checks its own permissions too). */
+export interface StaffAccessPort {
+  /**
+   * Sends an invitation and returns its id. An address that already has one waiting is refused,
+   * unless `resend` asks for that one to be sent again.
+   */
+  invite(params: { email: string; role: Role; resend?: boolean }): Promise<string>;
+  cancelInvitation(invitationId: string): Promise<void>;
+  updateMemberRole(memberId: string, role: Role): Promise<void>;
+  removeMember(memberId: string): Promise<void>;
+}
