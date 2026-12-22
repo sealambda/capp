@@ -84,7 +84,7 @@ const outing = {
 function season() {
   const ledger = createLedger();
   const post = ledger.post;
-  post("tesseramento", {
+  post("membership", {
     member: "pty_anna",
     date: "2026-01-15",
     seasonYear: 2026,
@@ -92,10 +92,10 @@ function season() {
     paidNow: true,
     paymentMethod: "cash",
   });
-  post("uscita_vela", outing);
-  post("incasso_socio", { party: "pty_carla", date: "2026-06-12", amountCents: 5000, method: "bank_transfer" });
+  post("outing", outing);
+  post("member_payment", { party: "pty_carla", date: "2026-06-12", amountCents: 5000, method: "bank_transfer" });
   // Bruno pays 80 for a 50 charge: 30 stay as an advance.
-  post("incasso_socio", {
+  post("member_payment", {
     party: "pty_bruno",
     date: "2026-06-15",
     amountCents: 8000,
@@ -103,8 +103,8 @@ function season() {
     providerFeeCents: 100,
   });
   const expense = { expenseAccountCode: "5040", fiscalNature: "institutional", notes: "Cime" };
-  post("spesa_generica", { ...expense, date: "2026-06-16", amountCents: 12_000, paidNow: true, paymentMethod: "cash" });
-  post("spesa_generica", {
+  post("expense", { ...expense, date: "2026-06-16", amountCents: 12_000, paidNow: true, paymentMethod: "cash" });
+  post("expense", {
     ...expense,
     date: "2026-06-17",
     amountCents: 20_000,
@@ -113,20 +113,20 @@ function season() {
     boat: "bot_1",
   });
   const [invoice] = ledger.itemsOf("pty_cantiere");
-  post("pagamento_fornitore", {
+  post("supplier_payment", {
     supplier: "pty_cantiere",
     date: "2026-07-01",
     apAllocations: [{ openItemId: invoice?.id, amountCents: 20_000 }],
     method: "bank_transfer",
   });
-  post("noleggio_barca", {
+  post("boat_rental", {
     party: "pty_carla",
     boat: "bot_4",
     date: "2026-07-05",
     depositCents: 20_000,
     depositMethod: "cash",
   });
-  post("gestione_cauzione", {
+  post("deposit_release", {
     party: "pty_carla",
     boat: "bot_4",
     date: "2026-07-06",
@@ -134,19 +134,19 @@ function season() {
     forfeitCents: 5000,
     method: "cash",
   });
-  post("versamento_cassa_banca", { date: "2026-07-07", amountCents: 3000 });
-  post("regolamento_pos", { date: "2026-07-08", provider: "pos_card", grossCents: 7900, batchFeeCents: 50 });
-  post("noleggio_barca", { party: "pty_ivo", boat: "bot_4", date: "2026-07-09" });
+  post("cash_deposit", { date: "2026-07-07", amountCents: 3000 });
+  post("card_payout", { date: "2026-07-08", provider: "pos_card", grossCents: 7900, batchFeeCents: 50 });
+  post("boat_rental", { party: "pty_ivo", boat: "bot_4", date: "2026-07-09" });
   const [refund, rental] = ledger.itemsOf("pty_ivo");
-  post("pagamento_istruttore", {
+  post("instructor_payment", {
     instructor: "pty_ivo",
     date: "2026-07-10",
     apAllocations: [{ openItemId: refund?.id, amountCents: 4000 }],
     arNettingAllocations: [{ openItemId: rental?.id, amountCents: 1000 }],
     method: "bank_transfer",
   });
-  post("riversamento_tessere", { federation: "pty_uisp", date: "2026-07-11", amountCents: 1200, notes: "Tessere" });
-  post("rimborso_socio", {
+  post("federation_remittance", { federation: "pty_uisp", date: "2026-07-11", amountCents: 1200, notes: "Tessere" });
+  post("member_refund", {
     party: "pty_anna",
     date: "2026-07-12",
     incomeAccountCode: "4030",
@@ -197,8 +197,13 @@ test("cash-basis rendiconto: money is categorised where it moved, and ties out t
 test("cash-basis rendiconto ties out in every sub-period, across year ends too", () => {
   const ledger = season();
   // 2026 charge and 2026 advance, both turned into income by 2027 payments.
-  ledger.post("uscita_vela", { ...outing, date: "2026-12-20", participants: [{ party: "pty_anna", paidCash: false }] });
-  ledger.post("incasso_socio", { party: "pty_anna", date: "2027-01-10", amountCents: 15_000, method: "bank_transfer" });
+  ledger.post("outing", { ...outing, date: "2026-12-20", participants: [{ party: "pty_anna", paidCash: false }] });
+  ledger.post("member_payment", {
+    party: "pty_anna",
+    date: "2027-01-10",
+    amountCents: 15_000,
+    method: "bank_transfer",
+  });
 
   for (const [from, to] of [
     ["2026-01-01", "2026-06-30"],
@@ -265,7 +270,7 @@ test("member statement: what is open, what is credit, and it always equals the l
 
 test("a deposit is shown beside the balance while it is held", () => {
   const ledger = createLedger();
-  ledger.post("noleggio_barca", {
+  ledger.post("boat_rental", {
     party: "pty_anna",
     boat: "bot_4",
     date: "2026-07-05",
@@ -278,7 +283,7 @@ test("a deposit is shown beside the balance while it is held", () => {
 test("credit sources: advances oldest first, each remembering how it was paid", () => {
   const ledger = createLedger();
   const pay = (date: string, amountCents: number, method: string) =>
-    ledger.post("incasso_socio", { party: "pty_anna", date, amountCents, method });
+    ledger.post("member_payment", { party: "pty_anna", date, amountCents, method });
   pay("2026-03-01", 3000, "cash");
   pay("2026-02-01", 2000, "bank_transfer");
   const sources = () =>
@@ -294,7 +299,7 @@ test("credit sources: advances oldest first, each remembering how it was paid", 
     ["2026-03-01", "cash_payment", 3000],
   ]);
   // A refund of 2500 uses up the oldest credit first; a credit note adds one that no money backs.
-  ledger.post("rimborso_socio", {
+  ledger.post("member_refund", {
     party: "pty_anna",
     date: "2026-04-01",
     incomeAccountCode: "4030",
@@ -312,7 +317,7 @@ test("credit sources: advances oldest first, each remembering how it was paid", 
 
 test("party statement: one party, many roles; every balance equals the ledger", () => {
   const ledger = season();
-  ledger.post("vendita_commerciale", {
+  ledger.post("commercial_sale", {
     customer: "pty_ivo",
     date: "2026-08-01",
     description: "Sponsorizzazione",
@@ -321,14 +326,14 @@ test("party statement: one party, many roles; every balance equals the ledger", 
     paidNow: false,
     dueDate: "2026-09-01",
   });
-  ledger.post("noleggio_barca", {
+  ledger.post("boat_rental", {
     party: "pty_anna",
     boat: "bot_4",
     date: "2026-08-02",
     depositCents: 20_000,
     depositMethod: "cash",
   });
-  ledger.post("tesseramento", {
+  ledger.post("membership", {
     member: "pty_bruno",
     date: "2026-08-03",
     seasonYear: 2027,
@@ -370,9 +375,9 @@ test("party statement: one party, many roles; every balance equals the ledger", 
 
 test("party statement: what an instructor owes and is owed, and how much of it can be netted", () => {
   const ledger = createLedger();
-  ledger.post("noleggio_barca", { party: "pty_ivo", boat: "bot_4", date: "2026-06-01" });
+  ledger.post("boat_rental", { party: "pty_ivo", boat: "bot_4", date: "2026-06-01" });
   for (const date of ["2026-06-10", "2026-06-11"]) {
-    ledger.post("uscita_vela", {
+    ledger.post("outing", {
       ...outing,
       boat: "bot_4",
       reimbursement: "RIMBORSO-USCITA-2026-CROCIERA",
@@ -390,10 +395,10 @@ test("party statement: what an instructor owes and is owed, and how much of it c
 
 test("instructor statement: open reimbursements by month and boat, and the monthly cap meter", () => {
   const ledger = createLedger();
-  for (const date of ["2026-06-10", "2026-06-11", "2026-07-02"]) ledger.post("uscita_vela", { ...outing, date });
-  ledger.post("noleggio_barca", { party: "pty_ivo", boat: "bot_4", date: "2026-06-12" });
+  for (const date of ["2026-06-10", "2026-06-11", "2026-07-02"]) ledger.post("outing", { ...outing, date });
+  ledger.post("boat_rental", { party: "pty_ivo", boat: "bot_4", date: "2026-06-12" });
   const [june1, june2, , rental] = ledger.itemsOf("pty_ivo");
-  ledger.post("pagamento_istruttore", {
+  ledger.post("instructor_payment", {
     instructor: "pty_ivo",
     date: "2026-07-03",
     apAllocations: [
@@ -452,7 +457,7 @@ test("registro IVA minori: commercial takings by month and quarter, half the VAT
 
 test("activity extract: result per boat and per course", () => {
   const ledger = season();
-  ledger.post("iscrizione_corso_patente", {
+  ledger.post("course_enrollment", {
     member: "pty_anna",
     course: "crs_entro",
     track: "entro_motore",

@@ -34,7 +34,7 @@ import { client, orpc } from "~/lib/orpc.ts";
 // Home: for an instructor the outing to log comes first, since they open it at the dock; then what
 // the open person has to do, and their cards.
 
-const INSTRUCTOR_DOCK = ["uscita_vela", "noleggio_barca"];
+const INSTRUCTOR_DOCK = ["outing", "boat_rental"];
 const instructorQueries = (orgSlug: string) => ({
   ...hubQueries(orgSlug, "instructor"),
   drafts: orpc.bookkeeping.listOperations.queryOptions({ input: { orgSlug, status: "draft" } }),

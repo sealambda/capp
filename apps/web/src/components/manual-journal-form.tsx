@@ -68,7 +68,7 @@ const manualSchema = z.object({
   lines: z.array(lineSchema).min(2).max(30),
 });
 
-/** Advanced double-entry journal form (`scrittura_manuale`). */
+/** Advanced double-entry journal form (`manual_entry`). */
 export function ManualJournalForm({
   orgSlug,
   pickers,
@@ -242,7 +242,7 @@ export function ManualJournalForm({
 }
 
 const clientSubmit = (orgSlug: string, idempotencyKey: string, input: Record<string, unknown>) =>
-  client.bookkeeping.submitOperation({ orgSlug, recipeId: "scrittura_manuale", input, idempotencyKey });
+  client.bookkeeping.submitOperation({ orgSlug, recipeId: "manual_entry", input, idempotencyKey });
 
 const clientDiscard = (orgSlug: string, id: string) => client.bookkeeping.discardDraft({ orgSlug, id });
 

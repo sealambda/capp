@@ -347,7 +347,7 @@ export function createPortalService(deps: {
 
       const bk = makeBookkeeping();
       const result = await bk.submit({
-        recipeId: "tesseramento",
+        recipeId: "membership",
         idempotencyKey: input.idempotencyKey,
         input: {
           member: party.id,
@@ -380,7 +380,7 @@ export function createPortalService(deps: {
 
       const op = await bookkeeping.findOperation({ id: operationId });
       if (!op) throw new NotFoundError("Operation not found");
-      if (op.recipeId !== "tesseramento") throw new ForbiddenError("Only membership renewals can be cancelled here");
+      if (op.recipeId !== "membership") throw new ForbiddenError("Only membership renewals can be cancelled here");
       const input = parseJson<{ member?: string }>(op.inputPayloadJson);
       if (input.member !== party.id) throw new ForbiddenError("You can only cancel your own renewal");
       if (op.status === "voided") return { status: "voided" as const };

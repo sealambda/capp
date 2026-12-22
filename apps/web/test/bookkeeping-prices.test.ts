@@ -31,7 +31,7 @@ const priceOf = async (code: string, client = alice, org: { orgSlug: string } = 
 async function cardOn(date: string) {
   const member = await actors.person(`Socio ${date} ${key().slice(0, 8)}`);
   const input = { member, date, seasonYear: Number(date.slice(0, 4)), cards: ["UISP"], paidNow: false };
-  const operation = await actors.post("tesseramento", input);
+  const operation = await actors.post("membership", input);
   return { id: operation.id, posted: Object.fromEntries(await postings(operation.id)) };
 }
 
@@ -174,16 +174,16 @@ test("a course is charged at the price picked, while it is in force", async () =
   const member = await actors.member("Corsista Avanzato", 2040);
   const [course] = await rows<{ id: string }>("select id from crs_courses where code = 'VELA-BASE-2026-05'");
   const day = { member, course: course?.id, price: "VELA-AVANZATO-2026-G4", date: "2040-03-01" };
-  expect(await postings((await actors.post("iscrizione_corso_patente", day)).id)).toEqual([
+  expect(await postings((await actors.post("course_enrollment", day)).id)).toEqual([
     ["1200", 5000],
     ["4030", -5000],
   ]);
 
   await alice.bookkeeping.updatePrice({ ...acme, code: "VELA-AVANZATO-2026-G4", retiredOn: "2040-04-01" });
-  await expect(actors.post("iscrizione_corso_patente", { ...day, date: "2040-04-01" })).rejects.toMatchObject({
+  await expect(actors.post("course_enrollment", { ...day, date: "2040-04-01" })).rejects.toMatchObject({
     code: "PRICE_NOT_FOUND",
   });
-  await expect(actors.post("iscrizione_corso_patente", { ...day, price: "USCITA-2026-1" })).rejects.toMatchObject({
+  await expect(actors.post("course_enrollment", { ...day, price: "USCITA-2026-1" })).rejects.toMatchObject({
     code: "PRICE_NOT_FOUND",
   });
 });
@@ -203,17 +203,18 @@ test("a share is owed whatever amount is charged, and whether the price is picke
     shares: { [fivId]: 20_000 },
   });
   const enrolment = { member, course: course?.id, track: "entro_motore", date: "2042-03-01" };
-  const discounted = await actors.post("iscrizione_corso_patente", { ...enrolment, overrideAmount: 50_000 });
+  const discounted = await actors.post("course_enrollment", { ...enrolment, overrideAmount: 50_000 });
   expect(await postings(discounted.id)).toEqual([
     ["1200", 50_000],
     ["4020", -30_000],
     ["2040", -20_000],
   ]);
   await alice.bookkeeping.voidOperation({ ...acme, id: discounted.id, reason: "Errore" });
-  await expect(actors.post("iscrizione_corso_patente", { ...enrolment, overrideAmount: 10_000 })).rejects.toMatchObject(
-    { code: "AMOUNT_BELOW_SHARES", status: 400 },
-  );
-  expect(await postings((await actors.post("iscrizione_corso_patente", enrolment)).id)).toEqual([
+  await expect(actors.post("course_enrollment", { ...enrolment, overrideAmount: 10_000 })).rejects.toMatchObject({
+    code: "AMOUNT_BELOW_SHARES",
+    status: 400,
+  });
+  expect(await postings((await actors.post("course_enrollment", enrolment)).id)).toEqual([
     ["1200", 70_000],
     ["4020", -50_000],
     ["2040", -20_000],

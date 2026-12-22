@@ -40,7 +40,7 @@ beforeAll(async () => {
 describe("the address book", () => {
   test("lists every party with balances; a member gets their own row only", async () => {
     const anna = await actors.member("Anna Rubrica");
-    await actors.post("noleggio_barca", {
+    await actors.post("boat_rental", {
       party: anna,
       boat: (await alice.bookkeeping.getPickers(acme)).boats.find((boat) => boat.code === "B4")?.id,
       date: "2026-06-01",
@@ -355,7 +355,7 @@ describe("dashboard access", () => {
     );
     await alice.directory.updateStaffRole({ ...acme, id: ivo, role: "member" });
 
-    await actors.post("uscita_vela", {
+    await actors.post("outing", {
       date: "2026-07-01",
       boat: (await alice.bookkeeping.getPickers(acme)).boats.find((boat) => boat.code === "B1")?.id,
       instructor: ivo,

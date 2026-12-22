@@ -17,7 +17,7 @@ This specification extends Documents 1–4 (`01-architecture-and-boundaries.md` 
 | **Unified Party Balances** | Replaces the split `/bookkeeping/members.$partyId` and `/bookkeeping/instructors.$partyId` views with a single ledger-backed **Party Financial Position** (`PartyStatement`) embedded in `/directory/$partyId` and summarized on every Directory row—showing AR (*Ci deve*), AP (*Dobbiamo*), Deposits (*Cauzioni*), and Net Position simultaneously for every person or company.
 
  |
-| **Commercial & Multi-Role Flows** | Adds recipe #14 (`vendita_commerciale`) for B2B team-building/school/sponsorship invoicing, generalizes course enrollment and AR collection across `1200` and `1210`, and enables zero-cash pure netting in `pagamento_istruttore`.
+| **Commercial & Multi-Role Flows** | Adds recipe #14 (`commercial_sale`) for B2B team-building/school/sponsorship invoicing, generalizes course enrollment and AR collection across `1200` and `1210`, and enables zero-cash pure netting in `instructor_payment`.
 
  |
 | **Simplified Dashboard** | Strips `/org/$orgSlug/bookkeeping` down to a role-adaptive daily capture hub (KPI health strip, 4–5 primary dock actions + drawer for month-end recipes, recent activity feed).
@@ -188,19 +188,19 @@ For every `partyId`:
 
 | Real-World Scenario | Party Setup | Ledger & Open Items | What Directory Shows & Available 1-Click Actions |
 | --- | --- | --- | --- |
-| **1. Instructor owes for boat rental AND is owed for a lesson** | `kind: "person"`, `tags: ["member", "instructor"]` | `noleggio_barca` $\to$ AR OpenItem `1200` (€75). `uscita_vela` $\to$ AP OpenItem `2010` (€60 × 2 = €120). | **Ci deve:** €75 · **Dobbiamo:** €120 · **Saldo netto:** Dobbiamo €45 · **Compensabile:** €75. Button **Compensa e paga** opens `pagamento_istruttore` pre-selecting the €120 AP + €75 AR netting $\to$ pays €45 by bank transfer; counts €120 gross toward €400/mo RASD cap.
+| **1. Instructor owes for boat rental AND is owed for a lesson** | `kind: "person"`, `tags: ["member", "instructor"]` | `boat_rental` $\to$ AR OpenItem `1200` (€75). `outing` $\to$ AP OpenItem `2010` (€60 × 2 = €120). | **Ci deve:** €75 · **Dobbiamo:** €120 · **Saldo netto:** Dobbiamo €45 · **Compensabile:** €75. Button **Compensa e paga** opens `instructor_payment` pre-selecting the €120 AP + €75 AR netting $\to$ pays €45 by bank transfer; counts €120 gross toward €400/mo RASD cap.
 
  |
-| **2. Instructor enrolls in a course as a student** | Same `Party` (`tags: ["member", "instructor"]`, active membership) | `iscrizione_corso` $\to$ AR OpenItem `1200` (€700) + `crs_enrollments` row. Existing `2010` lesson AP (€120). | **Ci deve:** €700 · **Dobbiamo:** €120 · **Saldo netto:** Ci deve €580. Can either **Registra incasso** (€700) OR **Compensa** (€120 pure zero-cash netting via `pagamento_istruttore`, leaving €580 open on the course). |
-| **3. Company is a team-building customer paying later by bank transfer** | `kind: "organization"`, `tags: ["customer"]`, `vatNumber` | `vendita_commerciale` (`paidNow: false`, `account: 4110`, `gross: €1,220`, `dueDate`) $\to$ DR `1210` €1,220, CR `4110` €1,000, CR `2030` €220 + AR OpenItem `1210`. | Appears in `Clienti & Aziende` with **Ci deve:** €1,220 (Commerciale) + due date badge. When transfer arrives, **Registra incasso** settles `1210` (`DR 1010 / CR 1210`), marks open item `settled`, and skips institutional ASD receipt generation. |
-| **4. Student owes money for a course** | `kind: "person"`, `tags: ["member"]` | `iscrizione_corso` $\to$ AR OpenItem `1200` (€700). | Appears in `Soci` with **Ci deve:** €700. Clicking **Registra incasso** opens `incasso_socio` with `partyId` and the €700 course item pre-selected; bank transfer settles `1200` and issues the DM 28/03/2007 institutional receipt.
+| **2. Instructor enrolls in a course as a student** | Same `Party` (`tags: ["member", "instructor"]`, active membership) | `course_enrollment` $\to$ AR OpenItem `1200` (€700) + `crs_enrollments` row. Existing `2010` lesson AP (€120). | **Ci deve:** €700 · **Dobbiamo:** €120 · **Saldo netto:** Ci deve €580. Can either **Registra incasso** (€700) OR **Compensa** (€120 pure zero-cash netting via `instructor_payment`, leaving €580 open on the course). |
+| **3. Company is a team-building customer paying later by bank transfer** | `kind: "organization"`, `tags: ["customer"]`, `vatNumber` | `commercial_sale` (`paidNow: false`, `account: 4110`, `gross: €1,220`, `dueDate`) $\to$ DR `1210` €1,220, CR `4110` €1,000, CR `2030` €220 + AR OpenItem `1210`. | Appears in `Clienti & Aziende` with **Ci deve:** €1,220 (Commerciale) + due date badge. When transfer arrives, **Registra incasso** settles `1210` (`DR 1010 / CR 1210`), marks open item `settled`, and skips institutional ASD receipt generation. |
+| **4. Student owes money for a course** | `kind: "person"`, `tags: ["member"]` | `course_enrollment` $\to$ AR OpenItem `1200` (€700). | Appears in `Soci` with **Ci deve:** €700. Clicking **Registra incasso** opens `member_payment` with `partyId` and the €700 course item pre-selected; bank transfer settles `1200` and issues the DM 28/03/2007 institutional receipt.
 
  |
-| **5. Supplier bill awaiting payment** | `kind: "organization"`, `tags: ["supplier"]`, `vatNumber` | `spesa_generica` (`paidNow: false`, `supplier`) $\to$ AP OpenItem `2020`. | Appears in `Fornitori & Enti` with **Dobbiamo:** €X. Button **Paga fornitore** opens `pagamento_fornitore` pre-filled with open `2020` items. |
+| **5. Supplier bill awaiting payment** | `kind: "organization"`, `tags: ["supplier"]`, `vatNumber` | `expense` (`paidNow: false`, `supplier`) $\to$ AP OpenItem `2020`. | Appears in `Fornitori & Enti` with **Dobbiamo:** €X. Button **Paga fornitore** opens `supplier_payment` pre-filled with open `2020` items. |
 
 ##### 3.4 Recipe Registry Deltas (`packages/core/src/bookkeeping/recipes/registry.ts`)
 
-1. **New Recipe #14 — `vendita_commerciale` (v1):**
+1. **New Recipe #14 — `commercial_sale` (v1):**
 * **Fields:** `customer` (`partyId`), `date`, `dueDate?`, `incomeAccountCode` (`"4110"` | `"4120"`), `description`, `grossAmountCents` (`> 0`), `vatRateBps` (default `2200`, supports `0` for VAT-exempt cases), `boat?`, `invoiceRef?`, `paidNow` (boolean, default `false`), `paymentMethod?`.
 * **Primitives:** `charge` targeting `1210` (`fiscalNature: "commercial"`, splitting net to `incomeAccountCode` and VAT to `2030`) + conditional `payment_received` (`counterAccount: "1210"`, `generateReceipt: false`).
 * **RBAC:** `bk:treasury_ops:post` (`owner` posts; `admin` creates draft; `member` no access).
@@ -208,22 +208,22 @@ For every `partyId`:
 
 
 
-2. **Generalize `incasso_socio` (UI label: "Registra incasso"):**
+2. **Generalize `member_payment` (UI label: "Registra incasso"):**
 * Accepts `allocations[]` referencing open AR items on **either** `1200` (institutional) or `1210` (commercial).
-* If a single payment covers items from only one control account (`1200` or `1210`), sets `counterAccount` accordingly. Rejects a single `incasso_socio` mixing `1200` and `1210` in the same operation with a clear validation message (split into two collections so receipt and VAT tracking remain unambiguous).
+* If a single payment covers items from only one control account (`1200` or `1210`), sets `counterAccount` accordingly. Rejects a single `member_payment` mixing `1200` and `1210` in the same operation with a clear validation message (split into two collections so receipt and VAT tracking remain unambiguous).
 * Triggers DM 28/03/2007 institutional receipt **only** when `counterAccount === "1200"`.
 
 
 
 
-3. **Generalize `iscrizione_corso_patente` $\to$ support all course types:**
-* Keep `recipeId: "iscrizione_corso_patente"` working for backwards compatibility (or alias `iscrizione_corso`), and charge the course price picked in the form (tag `corso`): licence sessions and types, sailing courses, a day of a course, a price for instructors. Courses have no type of their own.
+3. **Generalize `course_enrollment` $\to$ support all course types:**
+* `course_enrollment` charges the course price picked in the form (tag `corso`): licence sessions and types, sailing courses, a day of a course, a price for instructors. Courses have no type of their own.
 
 
 * Allows any `Party` with an active membership on `date`—including instructors—to enroll as a student.
 
 
-4. **Refine `pagamento_istruttore` for full & partial netting:**
+4. **Refine `instructor_payment` for full & partial netting:**
 * Permit `netPayoutCents = apTotal - nettingTotal === 0` (pure zero-cash compensation). When `netPayoutCents === 0`, `method` is optional and only the `transfer(from: "1200", to: "2010", kind: "netting")` primitive is emitted—no `payment_made` leg.
 * Explicitly allow an `arNettingAllocations` item whose `amountCents < openItem.openCents` (e.g., offsetting €120 of lesson pay against a €700 course charge, leaving €580 open on `1200`).
 
@@ -270,7 +270,7 @@ Built on top of Better Auth's `organization` plugin (`member` + `invitation`) wi
 
 **Hard invariants:**
 
-* **Auto-link on invite acceptance:** Better Auth's `afterAcceptInvitation` hook looks up `dir_party_invitations` by `invitationId`. If found, sets `dir_parties.userId = acceptedUser.id` and deletes the `dir_party_invitations` row. Immediately enables `uscita_vela` instructor auto-selection and personal statement visibility.
+* **Auto-link on invite acceptance:** Better Auth's `afterAcceptInvitation` hook looks up `dir_party_invitations` by `invitationId`. If found, sets `dir_parties.userId = acceptedUser.id` and deletes the `dir_party_invitations` row. Immediately enables `outing` instructor auto-selection and personal statement visibility.
 
 
 * **Role ceiling:** `admin` can invite/modify/revoke `member` and `auditor` roles only; only `owner` can assign, modify, or revoke `owner` and `admin` roles.
@@ -284,7 +284,7 @@ Built on top of Better Auth's `organization` plugin (`member` + `invitation`) wi
 Moving party statements to **Directory** and accounting reports to **Books** simplifies the daily hub to two role-specific layouts:
 
 * **Instructor (`member`):**
-* 2 dock buttons: **Registra uscita** (`uscita_vela`), **Noleggio barca** (`noleggio_barca`).
+* 2 dock buttons: **Registra uscita** (`outing`), **Noleggio barca** (`boat_rental`).
 * Compact self-card: current month €400 RASD cap progress + own open reimbursements (`2010`) + own open charges (`1200`), clicking through to their own `/directory/$myPartyId` statement.
 * Last 10 operations they created.
 
@@ -298,7 +298,7 @@ Moving party statements to **Directory** and accounting reports to **Books** sim
 * `Bozze in attesa` $\to$ opens `/bookkeeping/inbox` (badge highlights count > 0)
 
 
-3. **Primary Action Dock (5 buttons):** `Uscita vela` · `Incasso` · `Tesseramento` · `Nuova spesa` · `Iscrizione corso`, plus a compact **`+ Altre operazioni`** dialog containing the remaining 9 infrequent/month-end recipes (`noleggio_barca`, `vendita_commerciale`, `pagamento_istruttore`, `pagamento_fornitore`, `versamento_cassa_banca`, `rimborso_socio`, `regolamento_pos`, `gestione_cauzione`, `riversamento_tessere`, `stralcio_credito`).
+3. **Primary Action Dock (5 buttons):** `Uscita vela` · `Incasso` · `Tesseramento` · `Nuova spesa` · `Iscrizione corso`, plus a compact **`+ Altre operazioni`** dialog containing the remaining 9 infrequent/month-end recipes (`boat_rental`, `commercial_sale`, `instructor_payment`, `supplier_payment`, `cash_deposit`, `member_refund`, `card_payout`, `deposit_release`, `federation_remittance`, `write_off`).
 
 
 4. **Recent Activity Feed:** Last 20 operations rendered in plain Italian (`summaryIt`), filterable by search/status (`Registrata`, `Bozza`, `Annullata`), opening `/bookkeeping/operations/$opId`.
@@ -462,11 +462,11 @@ Appended directly after Doc 4's Slices 1–5:
 
 ##### Slice 6 — Directory Hub, Unified Party Balances & Multi-Role Flows
 
-* **Deliverables:** `0004_directory_and_books.sql`, `DirectoryService`, `computePartyStatement`, recipe #14 (`vendita_commerciale`), generalized `incasso_socio` (`1200`/`1210`), `iscrizione_corso` sailing-course rules, pure-netting support in `pagamento_istruttore`, `/directory` & `/directory/$partyId` UI, and simplified `/bookkeeping` hub with `+ Altre operazioni` drawer.
+* **Deliverables:** `0004_directory_and_books.sql`, `DirectoryService`, `computePartyStatement`, recipe #14 (`commercial_sale`), generalized `member_payment` (`1200`/`1210`), `course_enrollment` sailing-course rules, pure-netting support in `instructor_payment`, `/directory` & `/directory/$partyId` UI, and simplified `/bookkeeping` hub with `+ Altre operazioni` drawer.
 * **Verification (Vitest + Playwright):**
-* **GS-21 (Instructor Rental + Lesson Netting):** Instructor rents boat (€75 AR on `1200`) and teaches 2 outings (€120 AP on `2010`) $\to$ `partyStatement` reports `receivableDueCents: 7500`, `payableDueCents: 12000`, `netPositionCents: -4500`, `nettableInstructorCents: 7500`. Posting `pagamento_istruttore` with €75 netting + €45 bank payout zeros both AR and AP and records €120 toward the €400/mo RASD cap.
+* **GS-21 (Instructor Rental + Lesson Netting):** Instructor rents boat (€75 AR on `1200`) and teaches 2 outings (€120 AP on `2010`) $\to$ `partyStatement` reports `receivableDueCents: 7500`, `payableDueCents: 12000`, `netPositionCents: -4500`, `nettableInstructorCents: 7500`. Posting `instructor_payment` with €75 netting + €45 bank payout zeros both AR and AP and records €120 toward the €400/mo RASD cap.
 * **GS-22 (Instructor as Course Student + Pure Zero-Cash Netting):** Same instructor enrolls in a €700 course (`1200`), then nets €120 of lesson pay (`2010`) with `netPayoutCents: 0` $\to$ AP drops to €0, course AR drops to €580, zero postings touch `1000`/`1010`.
-* **GS-23 (Corporate Team-Building Invoice $\to$ Bank Transfer):** Company party (`kind: "organization"`, `tags: ["customer"]`) charged €1,220 via `vendita_commerciale` (`paidNow: false`) $\to$ `1210` AR €1,220, `4110` €1,000, `2030` €220; shows under Directory `Clienti` as `Ci deve €1,220`; bank transfer settlement via `incasso_socio` clears `1210` and issues zero institutional receipts.
+* **GS-23 (Corporate Team-Building Invoice $\to$ Bank Transfer):** Company party (`kind: "organization"`, `tags: ["customer"]`) charged €1,220 via `commercial_sale` (`paidNow: false`) $\to$ `1210` AR €1,220, `4110` €1,000, `2030` €220; shows under Directory `Clienti` as `Ci deve €1,220`; bank transfer settlement via `member_payment` clears `1210` and issues zero institutional receipts.
 * **Subledger-to-Ledger Property Test:** Across all seeded + golden scenarios, `partyStatement.summary` matches raw SQL sums of `bk_postings` for every `partyId`.
 
 
@@ -475,7 +475,7 @@ Appended directly after Doc 4's Slices 1–5:
 
 * **Deliverables:** `dir_party_invitations`, Better Auth `afterAcceptInvitation` auto-link hook, `inviteStaff` / `linkExistingUser` / `updateStaffRole` / `revokeStaffAccess` procedures, **Accesso Dashboard** tab in `/directory/$partyId`.
 * **Verification:**
-* Invite flow E2E: `owner` invites an instructor from Directory $\to$ badge reads `Invito in attesa` $\to$ invitee accepts link $\to$ `dir_parties.userId` links automatically $\to$ logging in as that instructor auto-selects them in `uscita_vela` and scopes their Directory view to their own statement.
+* Invite flow E2E: `owner` invites an instructor from Directory $\to$ badge reads `Invito in attesa` $\to$ invitee accepts link $\to$ `dir_parties.userId` links automatically $\to$ logging in as that instructor auto-selects them in `outing` and scopes their Directory view to their own statement.
 * RBAC & safety tests: `admin` attempting to promote someone to `owner` returns 403; attempting to revoke the sole `owner` returns 409 (`LastOwnerError`); revoking an instructor removes workspace access while preserving all past `bk_postings` and `flt_boat_logs`.
 
 

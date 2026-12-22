@@ -79,7 +79,7 @@ describe("roles", () => {
     const access = async (client: AppRouterClient) => {
       const { recipes, cashBoxCents } = await client.bookkeeping.listRecipes(acme);
       const of = (recipeId: string) => recipes.find((recipe) => recipe.recipeId === recipeId)?.access;
-      return [of("uscita_vela"), of("tesseramento"), of("spesa_generica"), cashBoxCents === null ? "hidden" : "shown"];
+      return [of("outing"), of("membership"), of("expense"), cashBoxCents === null ? "hidden" : "shown"];
     };
     expect(await access(alice)).toEqual(["post", "post", "post", "shown"]);
     expect(await access(sara)).toEqual(["post", "post", "draft", "shown"]);
@@ -88,19 +88,19 @@ describe("roles", () => {
   });
 
   test("an instructor posts their own outings, drafts member operations, and nothing else", async () => {
-    const own = await submit(ivoClient, "uscita_vela", outing(ivo));
+    const own = await submit(ivoClient, "outing", outing(ivo));
     expect(own.operation).toMatchObject({ status: "posted", createdByUserId: "usr_ivo", channel: "ui" });
 
     // Not another instructor's outing, and not at a price of their choosing.
-    await expect(submit(ivoClient, "uscita_vela", outing(nina))).rejects.toMatchObject(forbidden);
+    await expect(submit(ivoClient, "outing", outing(nina))).rejects.toMatchObject(forbidden);
     const special = { overrideAmount: 100, overrideReason: "Amico" };
-    await expect(submit(ivoClient, "uscita_vela", outing(ivo, "2026-06-11", special))).rejects.toMatchObject(forbidden);
+    await expect(submit(ivoClient, "outing", outing(ivo, "2026-06-11", special))).rejects.toMatchObject(forbidden);
 
-    const draft = await submit(ivoClient, "tesseramento", card(await actors.person("Bozza Uno")));
+    const draft = await submit(ivoClient, "membership", card(await actors.person("Bozza Uno")));
     expect(draft.operation.status).toBe("draft");
     expect(await entriesOf(draft.operation.id)).toBe(0);
 
-    await expect(submit(ivoClient, "spesa_generica", expense)).rejects.toMatchObject(forbidden);
+    await expect(submit(ivoClient, "expense", expense)).rejects.toMatchObject(forbidden);
     await expect(ivoClient.bookkeeping.approveDraft(mutation(draft.operation.id))).rejects.toMatchObject(forbidden);
     await expect(ivoClient.bookkeeping.closePeriod({ ...acme, year: 2026 })).rejects.toMatchObject(forbidden);
     await expect(
@@ -115,16 +115,16 @@ describe("roles", () => {
 
   test("a preview says what would be recorded, under the same rules, and records nothing", async () => {
     const before = await operations();
-    const request = { ...acme, recipeId: "uscita_vela", input: outing(ivo) };
+    const request = { ...acme, recipeId: "outing", input: outing(ivo) };
     const preview = await ivoClient.bookkeeping.previewOperation(request);
-    expect(preview.summary.recipeId).toBe("uscita_vela");
+    expect(preview.summary.recipeId).toBe("outing");
     expect(preview.summaryIt).toMatch(/^Uscita del 10 giugno 2026 .*1 a bordo/);
     expect(await operations()).toBe(before);
     await expect(auditor.bookkeeping.previewOperation(request)).rejects.toMatchObject(forbidden);
   });
 
   test("an instructor sees their own operations and statement only", async () => {
-    const treasurers = await submit(alice, "spesa_generica", expense);
+    const treasurers = await submit(alice, "expense", expense);
     const mine = await ivoClient.bookkeeping.listOperations(acme);
     expect(mine.length).toBeGreaterThan(0);
     expect(mine.every((operation) => operation.createdByUserId === "usr_ivo")).toBe(true);
@@ -145,12 +145,12 @@ describe("roles", () => {
   });
 
   test("the secretary posts member operations and any outing; treasury operations wait for the treasurer", async () => {
-    expect((await submit(sara, "tesseramento", card(await actors.person("Tessera Sara")))).operation.status).toBe(
+    expect((await submit(sara, "membership", card(await actors.person("Tessera Sara")))).operation.status).toBe(
       "posted",
     );
-    expect((await submit(sara, "uscita_vela", outing(nina))).operation.status).toBe("posted");
+    expect((await submit(sara, "outing", outing(nina))).operation.status).toBe("posted");
 
-    const draft = await submit(sara, "spesa_generica", expense);
+    const draft = await submit(sara, "expense", expense);
     expect(draft.operation.status).toBe("draft");
     expect(await entriesOf(draft.operation.id)).toBe(0);
     // Approving is posting: the secretary cannot approve what she could not post.
@@ -179,7 +179,7 @@ describe("roles", () => {
   });
 
   test("a draft saved under another version of its operation is opened and saved again, not approved", async () => {
-    const draft = await submit(ivoClient, "tesseramento", card(await actors.person("Bozza Vecchia")));
+    const draft = await submit(ivoClient, "membership", card(await actors.person("Bozza Vecchia")));
     await env.DB.prepare("update bk_operations set recipe_version = 0 where id = ?").bind(draft.operation.id).run();
     await expect(sara.bookkeeping.approveDraft(mutation(draft.operation.id))).rejects.toMatchObject({
       code: "DRAFT_OUTDATED",
@@ -191,7 +191,7 @@ describe("roles", () => {
 
   test("the secretary approves an instructor's draft, which is checked again as of now", async () => {
     const person = await actors.person("Bozza Due");
-    const draft = await submit(ivoClient, "tesseramento", card(person));
+    const draft = await submit(ivoClient, "membership", card(person));
     const approved = await sara.bookkeeping.approveDraft(mutation(draft.operation.id));
     expect(approved.operation.status).toBe("posted");
     expect(await entriesOf(draft.operation.id)).toBe(1);
@@ -200,8 +200,8 @@ describe("roles", () => {
     expect(await entriesOf(draft.operation.id)).toBe(1);
 
     // A draft that stopped being valid while it waited is refused, and stays a draft.
-    const stale = await submit(ivoClient, "tesseramento", card(await actors.person("Bozza Tre")));
-    await submit(alice, "tesseramento", stale.operation.input);
+    const stale = await submit(ivoClient, "membership", card(await actors.person("Bozza Tre")));
+    await submit(alice, "membership", stale.operation.input);
     await expect(sara.bookkeeping.approveDraft(mutation(stale.operation.id))).rejects.toMatchObject({
       code: "DUPLICATE_MEMBERSHIP",
     });
@@ -215,10 +215,10 @@ describe("roles", () => {
     const all = await auditor.bookkeeping.listOperations(acme);
     expect(new Set(all.map((operation) => operation.createdByUserId)).size).toBeGreaterThan(1);
 
-    await expect(submit(auditor, "uscita_vela", outing(ivo))).rejects.toMatchObject(forbidden);
-    await expect(
-      submit(auditor, "versamento_cassa_banca", { date: "2026-06-10", amountCents: 100 }),
-    ).rejects.toMatchObject(forbidden);
+    await expect(submit(auditor, "outing", outing(ivo))).rejects.toMatchObject(forbidden);
+    await expect(submit(auditor, "cash_deposit", { date: "2026-06-10", amountCents: 100 })).rejects.toMatchObject(
+      forbidden,
+    );
     await expect(
       auditor.bookkeeping.voidOperation({ ...mutation(all[0]?.id ?? ""), reason: "x" }),
     ).rejects.toMatchObject(forbidden);
@@ -236,7 +236,7 @@ describe("roles", () => {
 
 describe("voiding", () => {
   test("an instructor takes back today's own outing, as long as no money changed hands", async () => {
-    const mine = await submit(ivoClient, "uscita_vela", outing(ivo, day()));
+    const mine = await submit(ivoClient, "outing", outing(ivo, day()));
     const voided = await ivoClient.bookkeeping.voidOperation({
       ...mutation(mine.operation.id),
       reason: "Barca sbagliata",
@@ -244,9 +244,9 @@ describe("voiding", () => {
     expect(voided).toMatchObject({ status: "voided", voidReason: "Barca sbagliata" });
     expect(await scalar("select voided_by_user_id from bk_operations where id = ?", mine.operation.id)).toBe("usr_ivo");
 
-    const withCash = await submit(ivoClient, "uscita_vela", outing(ivo, day(), { paidCash: true }));
-    const yesterday = await submit(ivoClient, "uscita_vela", outing(ivo, day(-1)));
-    const secretarys = await submit(sara, "uscita_vela", outing(ivo, day()));
+    const withCash = await submit(ivoClient, "outing", outing(ivo, day(), { paidCash: true }));
+    const yesterday = await submit(ivoClient, "outing", outing(ivo, day(-1)));
+    const secretarys = await submit(sara, "outing", outing(ivo, day()));
     for (const { operation } of [withCash, yesterday, secretarys]) {
       await expect(
         ivoClient.bookkeeping.voidOperation({ ...mutation(operation.id), reason: "x" }),
@@ -266,7 +266,7 @@ describe("drafts", () => {
       (
         await submit(
           client,
-          client === sara ? "spesa_generica" : "tesseramento",
+          client === sara ? "expense" : "membership",
           client === sara ? expense : card(await actors.person(name)),
         )
       ).operation.id;
@@ -280,7 +280,7 @@ describe("drafts", () => {
     expect(await scalar("select count(*) from bk_operations where id in (?, ?)", ivos, second)).toBe(0);
     await expect(alice.bookkeeping.getOperation({ ...acme, id: ivos })).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-    const posted = await submit(alice, "versamento_cassa_banca", { date: "2026-06-10", amountCents: 100 });
+    const posted = await submit(alice, "cash_deposit", { date: "2026-06-10", amountCents: 100 });
     await expect(alice.bookkeeping.discardDraft(mutation(posted.operation.id))).rejects.toMatchObject({
       code: "CONFLICT",
       status: 409,
@@ -333,7 +333,7 @@ describe("AI agent tools", () => {
         "record_member_payment",
         "record_membership",
         "record_expense",
-        "pagamento_istruttore",
+        "instructor_payment",
       ]),
     );
     expect(tools.filter((tool) => tool.recipeId)).toHaveLength(17);
@@ -357,7 +357,7 @@ describe("AI agent tools", () => {
       status: "draft",
       channel: "mcp_agent",
       createdByUserId: "usr_alice",
-      recipeId: "uscita_vela",
+      recipeId: "outing",
     });
     // Names were resolved to ids before anything was stored.
     expect(result.operation.input).toMatchObject({
@@ -378,7 +378,7 @@ describe("AI agent tools", () => {
     const again = await call(alice, "log_sailing_outing", spoken, idempotencyKey);
     expect(again.status === "recorded" && again.operation.id).toBe(result.operation.id);
 
-    const treasury = await call(alice, "versamento_cassa_banca", { date: "2026-06-20", amountCents: 100 });
+    const treasury = await call(alice, "cash_deposit", { date: "2026-06-20", amountCents: 100 });
     expect(treasury.status === "recorded" && treasury.operation.status).toBe("draft");
 
     const inbox = await alice.bookkeeping.listOperations({ ...acme, status: "draft" });

@@ -75,7 +75,7 @@ describe("course templates and instances", () => {
     // Charging Anna upgrades her unbilled placeholder row instead of duplicating it.
     const charged = await alice.bookkeeping.submitOperation({
       ...acme,
-      recipeId: "iscrizione_corso_patente",
+      recipeId: "course_enrollment",
       idempotencyKey: key(),
       input: {
         member: anna,
@@ -176,14 +176,14 @@ describe("course templates and instances", () => {
 
   test("adding a second composable card later in the same season works and directory shows both", async () => {
     const carlo = await actors.person("Carlo Tessere");
-    await actors.post("tesseramento", {
+    await actors.post("membership", {
       member: carlo,
       date: "2026-02-01",
       seasonYear: 2026,
       cards: ["CLUB"],
       paidNow: false,
     });
-    await actors.post("tesseramento", {
+    await actors.post("membership", {
       member: carlo,
       date: "2026-05-01",
       seasonYear: 2026,
@@ -202,10 +202,10 @@ describe("pinned booking operations preferences", () => {
 
     const updated = await alice.bookkeeping.updatePinnedRecipes({
       ...acme,
-      recipeIds: ["scrittura_manuale", "uscita_vela", "uscita_vela", "non_existent"],
+      recipeIds: ["manual_entry", "outing", "outing", "non_existent"],
     });
-    expect(updated.pinnedRecipes).toEqual(["scrittura_manuale", "uscita_vela"]);
-    expect((await alice.bookkeeping.listRecipes(acme)).pinnedRecipes).toEqual(["scrittura_manuale", "uscita_vela"]);
+    expect(updated.pinnedRecipes).toEqual(["manual_entry", "outing"]);
+    expect((await alice.bookkeeping.listRecipes(acme)).pinnedRecipes).toEqual(["manual_entry", "outing"]);
     // Sara's pins are unaffected.
     expect((await sara.bookkeeping.listRecipes(acme)).pinnedRecipes).toBeNull();
     // Reset returns null.

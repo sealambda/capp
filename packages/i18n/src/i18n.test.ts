@@ -63,7 +63,7 @@ describe("translateDomainError", () => {
 
 describe("bookkeeping", () => {
   const outing = {
-    recipeId: "uscita_vela",
+    recipeId: "outing",
     values: {
       date: "2026-06-10",
       boat: "Barca 1",
@@ -82,10 +82,10 @@ describe("bookkeeping", () => {
       "Outing on June 10, 2026 with Barca 1, instructor Ivo: 3 on board, €150.00 charged, €50.00 collected in cash.",
     );
     const card = { cards: "CLUB,FIV", seasonYear: 2026, member: "Anna", chargedCents: 2000 };
-    expect(summarizeOperation({ recipeId: "tesseramento", values: { ...card, paidNow: true } }, it)).toBe(
+    expect(summarizeOperation({ recipeId: "membership", values: { ...card, paidNow: true } }, it)).toBe(
       "Tessera Club + FIV 2026 per Anna: 20,00\u00a0€, già incassata.",
     );
-    expect(summarizeOperation({ recipeId: "tesseramento", values: { ...card, paidNow: false } }, it)).toContain(
+    expect(summarizeOperation({ recipeId: "membership", values: { ...card, paidNow: false } }, it)).toContain(
       "da incassare",
     );
   });

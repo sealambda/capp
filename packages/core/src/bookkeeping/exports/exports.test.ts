@@ -73,7 +73,7 @@ describe("xlsx", () => {
 
 describe("beancount", () => {
   const ledger = createLedger();
-  ledger.post("tesseramento", {
+  ledger.post("membership", {
     member: "pty_anna",
     date: "2026-01-15",
     seasonYear: 2026,
@@ -81,14 +81,14 @@ describe("beancount", () => {
     paidNow: true,
     paymentMethod: "cash",
   });
-  ledger.post("noleggio_barca", {
+  ledger.post("boat_rental", {
     party: "pty_carla",
     boat: "bot_4",
     date: "2026-07-05",
     depositCents: 20_000,
     depositMethod: "bank_transfer",
   });
-  ledger.post("incasso_socio", { party: "pty_carla", date: "2027-02-01", amountCents: 18_300, method: "cash" });
+  ledger.post("member_payment", { party: "pty_carla", date: "2027-02-01", amountCents: 18_300, method: "cash" });
   const entries = (from: string, to: string) => {
     const byEntry = new Map<string, typeof ledger.postings>();
     for (const posting of ledger.postings.filter((row) => row.entryDate >= from && row.entryDate <= to)) {

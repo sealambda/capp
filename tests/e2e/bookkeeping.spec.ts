@@ -203,7 +203,7 @@ test("the secretary confirms several drafts in one go", async ({ page, suffix })
 
   await openBooksAs(page, ivo);
   for (const member of prepared) {
-    await page.goto("/org/acme/bookkeeping/new/tesseramento");
+    await page.goto("/org/acme/bookkeeping/new/membership");
     await hydrated(page);
     await page.getByLabel("Member").fill(member);
     await page.getByRole("button", { name: `Add “${member}”` }).click();
@@ -251,7 +251,7 @@ test("the treasurer reads the year in Italian, and downloads it for the accounta
       main.getByText(/3 a bordo, 150,00\s€ addebitati, 50,00\s€ incassati in contanti/).first(),
     ).toBeVisible();
 
-    await page.goto("/org/acme/bookkeeping/new/uscita_vela");
+    await page.goto("/org/acme/bookkeeping/new/outing");
     await hydrated(page);
     await expect(page.getByRole("heading", { name: "Uscita in barca" })).toBeVisible();
     await expect(page.getByRole("group", { name: "Barca", exact: true })).toBeVisible();
@@ -372,7 +372,7 @@ test("a partner school is owed its part of a course, and less when a student dro
   });
   const date = new Date().toISOString().slice(0, 10);
   await post("/bookkeeping/operations", {
-    recipeId: "iscrizione_corso_patente",
+    recipeId: "course_enrollment",
     idempotencyKey: crypto.randomUUID(),
     input: { member, course: course.id, price, date },
   });
@@ -475,7 +475,7 @@ test("a netting takes what fits in what is paid, whichever side is ticked first"
     await route.abort();
   });
 
-  await page.goto("/org/acme/bookkeeping/new/pagamento_istruttore");
+  await page.goto("/org/acme/bookkeeping/new/instructor_payment");
   await hydrated(page);
   await page.getByRole("searchbox", { name: "Instructor" }).fill("Ivo");
   await page.getByRole("button", { name: "Ivo Istruttore" }).click();
@@ -513,7 +513,7 @@ test("boats and courses have pages of their own; a chartered boat is offered for
   await expect(main.getByText(`C${suffix} · Chartered · crociera · bavaria 40`)).toBeVisible();
 
   // In use from the moment it is saved: the outing form offers it.
-  await page.goto("/org/acme/bookkeeping/new/uscita_vela");
+  await page.goto("/org/acme/bookkeeping/new/outing");
   await hydrated(page);
   await expect(page.getByRole("button", { name: boat })).toBeVisible();
 

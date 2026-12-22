@@ -18,7 +18,7 @@ const sum = (amounts: number[]) => amounts.reduce((total, cents) => total + cent
 function books() {
   const ledger = createLedger();
   const outing = { boat: "bot_1", instructor: "pty_ivo", reimbursement: "RIMBORSO-USCITA-2026-SCUOLA" };
-  ledger.post("tesseramento", {
+  ledger.post("membership", {
     member: "pty_anna",
     date: "2026-01-15",
     seasonYear: 2026,
@@ -26,7 +26,7 @@ function books() {
     paidNow: true,
     paymentMethod: "cash",
   });
-  ledger.post("uscita_vela", {
+  ledger.post("outing", {
     ...outing,
     date: "2026-06-10",
     participants: [
@@ -34,14 +34,14 @@ function books() {
       { party: "pty_carla", paidCash: false },
     ],
   });
-  ledger.post("noleggio_barca", {
+  ledger.post("boat_rental", {
     party: "pty_bruno",
     boat: "bot_4",
     date: "2026-07-05",
     depositCents: 20_000,
     depositMethod: "bank_transfer",
   });
-  ledger.post("spesa_generica", {
+  ledger.post("expense", {
     date: "2026-08-01",
     expenseAccountCode: "5040",
     amountCents: 12_000,
@@ -51,7 +51,7 @@ function books() {
     invoiceRef: "FT 9",
     notes: "Vernice",
   });
-  ledger.post("vendita_commerciale", {
+  ledger.post("commercial_sale", {
     customer: "pty_carla",
     date: "2027-02-01",
     description: "Sponsor",

@@ -159,12 +159,12 @@ function QuickActions({
   statement: Statement;
 }) {
   const recipes = [
-    statement.summary.receivableDueCents > 0 || profile.kind === "person" ? "incasso_socio" : null,
-    profile.tags.includes("instructor") ? "pagamento_istruttore" : null,
-    profile.tags.includes("supplier") ? "pagamento_fornitore" : null,
-    profile.tags.includes("supplier") && statement.summary.payableDueCents > 0 ? "storno_fornitore" : null,
-    profile.kind === "person" ? "tesseramento" : null,
-    profile.tags.includes("customer") || profile.kind === "organization" ? "vendita_commerciale" : null,
+    statement.summary.receivableDueCents > 0 || profile.kind === "person" ? "member_payment" : null,
+    profile.tags.includes("instructor") ? "instructor_payment" : null,
+    profile.tags.includes("supplier") ? "supplier_payment" : null,
+    profile.tags.includes("supplier") && statement.summary.payableDueCents > 0 ? "supplier_reduction" : null,
+    profile.kind === "person" ? "membership" : null,
+    profile.tags.includes("customer") || profile.kind === "organization" ? "commercial_sale" : null,
   ].filter((recipe): recipe is string => recipe !== null);
   return (
     <div className="flex flex-wrap gap-2">

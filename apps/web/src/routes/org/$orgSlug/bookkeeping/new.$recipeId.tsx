@@ -205,7 +205,7 @@ function RecordPage() {
   }
   if (search.draft && !draft.data) return <PageHeader title={recipeTitle(recipeId)} />;
 
-  if (recipeId === "scrittura_manuale") {
+  if (recipeId === "manual_entry") {
     return (
       <>
         <PageHeader title={recipeTitle(recipeId)} description={recipeHint(recipeId)} />
@@ -295,7 +295,7 @@ function useRecordForm({
             put(other, undefined);
         }
         // Selecting a course prefills its template/instance default price and clears track if not Patente.
-        if (recipe.recipeId === "iscrizione_corso_patente" && fieldApi.name === "course") {
+        if (recipe.recipeId === "course_enrollment" && fieldApi.name === "course") {
           const course = pickers.courses.find((candidate) => candidate.id === next.course);
           if (course) {
             if (course.templateKind !== "patente") {
@@ -307,7 +307,7 @@ function useRecordForm({
           }
         }
         // Selecting a Patente track auto-picks its matching patente price code.
-        if (recipe.recipeId === "iscrizione_corso_patente" && fieldApi.name === "track") {
+        if (recipe.recipeId === "course_enrollment" && fieldApi.name === "track") {
           const date = typeof next.date === "string" && next.date ? next.date : today();
           const track = typeof next.track === "string" ? next.track : undefined;
           const match = track
@@ -391,10 +391,8 @@ function RecordForm({
   const prices = shared.prices.filter((price) => inForce(price, date));
 
   // For courses with day-tier pricing (`*-G1` vs `*-G4`), count prior enrolments and suggest the right tier.
-  const enrolMember =
-    recipe.recipeId === "iscrizione_corso_patente" && typeof values.member === "string" ? values.member : "";
-  const enrolCourse =
-    recipe.recipeId === "iscrizione_corso_patente" && typeof values.course === "string" ? values.course : "";
+  const enrolMember = recipe.recipeId === "course_enrollment" && typeof values.member === "string" ? values.member : "";
+  const enrolCourse = recipe.recipeId === "course_enrollment" && typeof values.course === "string" ? values.course : "";
   const profileQuery = useQuery({
     ...orpc.directory.getPartyProfile.queryOptions({ input: { orgSlug, id: enrolMember } }),
     enabled: Boolean(enrolMember && enrolCourse),
@@ -423,7 +421,7 @@ function RecordForm({
 
   // One tap fills the amount with what is in the cash box, or brings it back to what is ticked.
   const ticked = tickedCents(values[itemsField(recipe.fields)]);
-  const cashBox = recipe.recipeId === "versamento_cassa_banca" ? (catalog.cashBoxCents ?? 0) : 0;
+  const cashBox = recipe.recipeId === "cash_deposit" ? (catalog.cashBoxCents ?? 0) : 0;
   const shortcut =
     cashBox > 0
       ? { cents: cashBox, label: m.bk_whole_cash_box({ amount: formatCents(cashBox) }) }

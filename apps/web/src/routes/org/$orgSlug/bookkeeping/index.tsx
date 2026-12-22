@@ -13,7 +13,7 @@ import { orpc } from "~/lib/orpc.ts";
 // The officers' daily hub: the forms of every day, the health of the books, and what happened last.
 // Statements live in the directory, reports in the books, an instructor's outings in their home.
 
-const OFFICER_DOCK = ["uscita_vela", "incasso_socio", "tesseramento", "spesa_generica", "iscrizione_corso_patente"];
+const OFFICER_DOCK = ["outing", "member_payment", "membership", "expense", "course_enrollment"];
 
 const officerQueries = (orgSlug: string, role: string) => ({
   ...hubQueries(orgSlug, role),

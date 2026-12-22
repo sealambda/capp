@@ -343,7 +343,7 @@ export function createCoursesService({
         if (!participant) throw new NotFoundError("Enrollment not found");
         if (participant.sourceOperationId) throw new ConflictError("This enrollment is already charged");
         ({ warnings } = await submit({
-          recipeId: "iscrizione_corso_patente",
+          recipeId: "course_enrollment",
           idempotencyKey,
           input: {
             member: participant.partyId,

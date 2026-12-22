@@ -16,32 +16,31 @@ type PriceView = Awaited<ReturnType<BookkeepingService["listPrices"]>>[number];
 
 /** Friendlier names for the tools agents use most; every other recipe is a tool named by its id. */
 const TOOL_NAMES: Record<string, string> = {
-  uscita_vela: "log_sailing_outing",
-  incasso_socio: "record_member_payment",
-  tesseramento: "record_membership",
-  spesa_generica: "record_expense",
+  outing: "log_sailing_outing",
+  member_payment: "record_member_payment",
+  membership: "record_membership",
+  expense: "record_expense",
 };
 
 const DESCRIPTIONS: Record<string, string> = {
-  tesseramento: "Record a membership card for a season, optionally paid on the spot.",
-  iscrizione_corso_patente: "Enrol a member in a course (licence or sailing), at a course price named by code or name.",
-  incasso_socio: "Record money received from a member or customer.",
-  uscita_vela:
-    "Log a sailing outing: boat, instructor, the instructor's reimbursement rate and up to twelve participants.",
-  noleggio_barca: "Record a boat rental, optionally with a security deposit.",
-  spesa_generica: "Record an expense, paid now or owed to a supplier.",
-  pagamento_istruttore: "Pay an instructor what they are owed, netting what they owe.",
-  vendita_commerciale: "Record a commercial sale to a customer, with VAT, paid now or invoiced.",
-  pagamento_fornitore: "Pay a supplier's open invoices.",
-  storno_fornitore:
+  membership: "Record a membership card for a season, optionally paid on the spot.",
+  course_enrollment: "Enrol a member in a course (licence or sailing), at a course price named by code or name.",
+  member_payment: "Record money received from a member or customer.",
+  outing: "Log a sailing outing: boat, instructor, the instructor's reimbursement rate and up to twelve participants.",
+  boat_rental: "Record a boat rental, optionally with a security deposit.",
+  expense: "Record an expense, paid now or owed to a supplier.",
+  instructor_payment: "Pay an instructor what they are owed, netting what they owe.",
+  commercial_sale: "Record a commercial sale to a customer, with VAT, paid now or invoiced.",
+  supplier_payment: "Pay a supplier's open invoices.",
+  supplier_reduction:
     "Lower what is owed to a supplier, e.g. a partner school's share for a student who dropped out, or an invoice lower than expected.",
-  versamento_cassa_banca: "Record cash from the cash box deposited at the bank.",
-  rimborso_socio: "Credit or refund a member.",
-  regolamento_pos: "Record a card / app provider payout reaching the bank.",
-  gestione_cauzione: "Return or keep a security deposit.",
-  riversamento_tessere: "Forward collected membership fees to a federation.",
-  stralcio_credito: "Write off receivables that will not be collected.",
-  scrittura_manuale: "Record a manual balanced double-entry journal entry.",
+  cash_deposit: "Record cash from the cash box deposited at the bank.",
+  member_refund: "Credit or refund a member.",
+  card_payout: "Record a card / app provider payout reaching the bank.",
+  deposit_release: "Return or keep a security deposit.",
+  federation_remittance: "Forward collected membership fees to a federation.",
+  write_off: "Write off receivables that will not be collected.",
+  manual_entry: "Record a manual balanced double-entry journal entry.",
 };
 
 const READ_TOOLS = [

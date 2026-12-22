@@ -282,7 +282,7 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
     await expect(
       alice.bookkeeping.submitOperation({
         ...org,
-        recipeId: "spesa_generica",
+        recipeId: "expense",
         idempotencyKey: key(),
         input: {
           date: "2025-06-01",

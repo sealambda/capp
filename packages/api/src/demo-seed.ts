@@ -280,7 +280,7 @@ function createHarness(db: Db, storage: StoragePort) {
     for (const [index, groupItems] of [...groups.values()].entries()) {
       const total = groupItems.reduce((sum, item) => sum + item.openCents, 0);
       if (total <= 0) continue;
-      last = await post(date, "incasso_socio", {
+      last = await post(date, "member_payment", {
         party: partyId,
         date,
         amountCents: total,
@@ -306,7 +306,7 @@ function createHarness(db: Db, storage: StoragePort) {
       : [];
     const arTotal = arItems.reduce((sum, i) => sum + i.openCents, 0);
     const needsMethod = apTotal !== arTotal;
-    return post(date, "pagamento_istruttore", {
+    return post(date, "instructor_payment", {
       instructor: instructorId,
       date,
       apAllocations: payables.map((i) => ({ openItemId: i.id, amountCents: i.openCents })),
@@ -609,7 +609,7 @@ async function seedChiaraLifecycle(
   });
 
   // 3. 2024-01-20: Bank transfer €500 -> €50 activates Club + UISP, €450 remains as unallocated credit.
-  await h.post("2024-01-20", "incasso_socio", {
+  await h.post("2024-01-20", "member_payment", {
     party: chiara,
     date: "2024-01-20",
     amountCents: 50_000,
@@ -627,7 +627,7 @@ async function seedChiaraLifecycle(
   // 5. 4 included Patente outings (3–4 students = €50 each -> €200 total).
   const patOutingDates = ["2024-02-17", "2024-02-24", "2024-03-02", "2024-03-09"] as const;
   for (const [idx, date] of patOutingDates.entries()) {
-    await h.post(date, "uscita_vela", {
+    await h.post(date, "outing", {
       date,
       boat: idx % 2 === 0 ? b1 : b2,
       instructor: ivo,
@@ -644,7 +644,7 @@ async function seedChiaraLifecycle(
 
   // 6. 2024-03-15: Decides on Patente Oltre (€1,350) with first-class €200 included outings credit,
   //    applies €450 initial advance FIRST, then €200 credit note to the 4 outings.
-  await h.post("2024-03-15", "iscrizione_corso_patente", {
+  await h.post("2024-03-15", "course_enrollment", {
     member: chiara,
     course: pat2024,
     track: "oltre_motore_vela",
@@ -671,7 +671,7 @@ async function seedChiaraLifecycle(
   });
 
   // Second €500 bank transfer toward Patente Oltre (€900 -> €400 remaining).
-  await h.post("2024-03-18", "incasso_socio", {
+  await h.post("2024-03-18", "member_payment", {
     party: chiara,
     date: "2024-03-18",
     amountCents: 50_000,
@@ -681,7 +681,7 @@ async function seedChiaraLifecycle(
   });
 
   // 7. Additional outings (2-student €75, 1-student €150, 3-student €50 cash) & settlements.
-  await h.post("2024-04-06", "uscita_vela", {
+  await h.post("2024-04-06", "outing", {
     date: "2024-04-06",
     boat: b2,
     instructor: ivo,
@@ -692,7 +692,7 @@ async function seedChiaraLifecycle(
     ],
     notes: "Uscita extra patente (2 allievi)",
   });
-  await h.post("2024-04-20", "uscita_vela", {
+  await h.post("2024-04-20", "outing", {
     date: "2024-04-20",
     boat: b1,
     instructor: ivo,
@@ -700,7 +700,7 @@ async function seedChiaraLifecycle(
     participants: [{ party: chiara, paidCash: false }],
     notes: "Uscita individuale pre-esame",
   });
-  await h.post("2024-05-04", "uscita_vela", {
+  await h.post("2024-05-04", "outing", {
     date: "2024-05-04",
     boat: b3,
     instructor: matteo,
@@ -712,7 +712,7 @@ async function seedChiaraLifecycle(
     ],
     notes: "Uscita manovre a motore",
   });
-  await h.post("2024-05-12", "incasso_socio", {
+  await h.post("2024-05-12", "member_payment", {
     party: chiara,
     date: "2024-05-12",
     amountCents: 40_000,
@@ -720,7 +720,7 @@ async function seedChiaraLifecycle(
     externalRef: "BON-2024-CHIARA-03",
     allocations: [{ openItemId: patItem.id, amountCents: 40_000 }],
   });
-  await h.post("2024-06-08", "uscita_vela", {
+  await h.post("2024-06-08", "outing", {
     date: "2024-06-08",
     boat: b2,
     instructor: ivo,
@@ -733,7 +733,7 @@ async function seedChiaraLifecycle(
   });
   const aprilOuting1 = await h.findOpen(chiara, "2024-04-06");
   const aprilOuting2 = await h.findOpen(chiara, "2024-04-20");
-  await h.post("2024-06-15", "incasso_socio", {
+  await h.post("2024-06-15", "member_payment", {
     party: chiara,
     date: "2024-06-15",
     amountCents: 15_000,
@@ -741,7 +741,7 @@ async function seedChiaraLifecycle(
     allocations: [{ openItemId: aprilOuting2.id, amountCents: 15_000 }],
   });
   const juneOuting = await h.findOpen(chiara, "2024-06-08");
-  await h.post("2024-07-06", "incasso_socio", {
+  await h.post("2024-07-06", "member_payment", {
     party: chiara,
     date: "2024-07-06",
     amountCents: 15_000,
@@ -754,7 +754,7 @@ async function seedChiaraLifecycle(
   });
 
   // 8. 2024-09-10: Year 2 renewal (Club + UISP for season 2025).
-  await h.post("2024-09-10", "tesseramento", {
+  await h.post("2024-09-10", "membership", {
     member: chiara,
     date: "2024-09-10",
     seasonYear: 2025,
@@ -765,7 +765,7 @@ async function seedChiaraLifecycle(
   await h.issueCard(chiara, 2025, "UISP", "UISP-2025-00518", "2024-09-15");
 
   // 9. Corso Perfezionamento (€300) + 4 included outings (€200 credit) + 2 single outings.
-  await h.post("2024-09-21", "iscrizione_corso_patente", {
+  await h.post("2024-09-21", "course_enrollment", {
     member: chiara,
     course: perf2024,
     price: "VELA-PERF-2026",
@@ -773,7 +773,7 @@ async function seedChiaraLifecycle(
     includedOutingsCreditCents: 20_000,
   });
   const perfCourseItem = await h.findOpen(chiara, "Corso vela perfezionamento settembre 2024");
-  await h.post("2024-09-22", "incasso_socio", {
+  await h.post("2024-09-22", "member_payment", {
     party: chiara,
     date: "2024-09-22",
     amountCents: perfCourseItem.openCents,
@@ -782,7 +782,7 @@ async function seedChiaraLifecycle(
   });
 
   for (const [idx, date] of (["2024-09-28", "2024-10-05", "2024-10-12", "2024-10-19"] as const).entries()) {
-    await h.post(date, "uscita_vela", {
+    await h.post(date, "outing", {
       date,
       boat: idx % 2 === 0 ? b1 : b3,
       instructor: matteo,
@@ -804,7 +804,7 @@ async function seedChiaraLifecycle(
     allocations: perfOutings.map((i) => ({ openItemId: i.id, amountCents: i.openCents })),
     idempotencyKey: h.nextKey(),
   });
-  await h.post("2024-11-02", "uscita_vela", {
+  await h.post("2024-11-02", "outing", {
     date: "2024-11-02",
     boat: b2,
     instructor: ivo,
@@ -816,7 +816,7 @@ async function seedChiaraLifecycle(
     ],
     notes: "Uscita libera autunnale",
   });
-  await h.post("2024-11-16", "uscita_vela", {
+  await h.post("2024-11-16", "outing", {
     date: "2024-11-16",
     boat: b1,
     instructor: ivo,
@@ -837,13 +837,13 @@ async function seedChiaraLifecycle(
 
   // 11. 3 lessons of Corso Avanzato (€80 × 3 = €240) + boat outings.
   for (const [idx, date] of (["2025-03-15", "2025-03-22", "2025-03-29"] as const).entries()) {
-    await h.post(date, "iscrizione_corso_patente", {
+    await h.post(date, "course_enrollment", {
       member: chiara,
       course: avz2025,
       price: "VELA-AVANZATO-2026-G1",
       date,
     });
-    await h.post(date, "uscita_vela", {
+    await h.post(date, "outing", {
       date,
       boat: b4,
       instructor: ivo,
@@ -855,14 +855,14 @@ async function seedChiaraLifecycle(
   await h.settleAll(chiara, "2025-04-02", "bank_transfer");
 
   // 12. Independent boat rentals as member (€150/day) + refundable security deposit.
-  await h.post("2025-05-03", "noleggio_barca", {
+  await h.post("2025-05-03", "boat_rental", {
     party: chiara,
     boat: b4,
     date: "2025-05-03",
     depositCents: 20_000,
     depositMethod: "cash",
   });
-  await h.post("2025-05-04", "gestione_cauzione", {
+  await h.post("2025-05-04", "deposit_release", {
     party: chiara,
     boat: b4,
     date: "2025-05-04",
@@ -871,12 +871,12 @@ async function seedChiaraLifecycle(
     method: "cash",
     reason: "Barca riconsegnata in ordine",
   });
-  await h.post("2025-05-24", "noleggio_barca", { party: chiara, boat: b4, date: "2025-05-24" });
-  await h.post("2025-06-21", "noleggio_barca", { party: chiara, boat: b5, date: "2025-06-21" });
+  await h.post("2025-05-24", "boat_rental", { party: chiara, boat: b4, date: "2025-05-24" });
+  await h.post("2025-06-21", "boat_rental", { party: chiara, boat: b5, date: "2025-06-21" });
   await h.settleAll(chiara, "2025-06-25", "bank_transfer");
 
   // 13. Mid-year FIV card add-on for racing.
-  await h.post("2025-06-05", "tesseramento", {
+  await h.post("2025-06-05", "membership", {
     member: chiara,
     date: "2025-06-05",
     seasonYear: 2025,
@@ -887,7 +887,7 @@ async function seedChiaraLifecycle(
   await h.issueCard(chiara, 2025, "FIV", "FIV-2025-77310", "2025-06-09");
 
   // 14. Year 3 staggered renewal: Club + UISP in September 2025.
-  await h.post("2025-09-10", "tesseramento", {
+  await h.post("2025-09-10", "membership", {
     member: chiara,
     date: "2025-09-10",
     seasonYear: 2026,
@@ -898,7 +898,7 @@ async function seedChiaraLifecycle(
   await h.issueCard(chiara, 2026, "UISP", "UISP-2026-00612", "2025-09-15");
 
   // 15. FIV renewed in January 2026 + competitive medical cert.
-  await h.post("2026-01-12", "tesseramento", {
+  await h.post("2026-01-12", "membership", {
     member: chiara,
     date: "2026-01-12",
     seasonYear: 2026,
@@ -925,7 +925,7 @@ async function seedChiaraLifecycle(
     ["2026-05-09", b5, CROCIERA],
   ];
   for (const [date, boat, reimbursement] of springOutings) {
-    await h.post(date, "uscita_vela", {
+    await h.post(date, "outing", {
       date,
       boat,
       instructor: chiara,
@@ -937,12 +937,12 @@ async function seedChiaraLifecycle(
       notes: "Lezione guidata da Chiara",
     });
   }
-  await h.post("2026-04-25", "noleggio_barca", { party: chiara, boat: b4, date: "2026-04-25" });
+  await h.post("2026-04-25", "boat_rental", { party: chiara, boat: b4, date: "2026-04-25" });
   await h.settleInstructor(chiara, "2026-05-31", "bank_transfer", true);
 
   // 18. Summer 2026: Teaches €80, rents €225 (3 × €75) -> single two-way settlement nets €80 & collects €145.
   for (const date of ["2026-06-13", "2026-06-27"] as const) {
-    await h.post(date, "uscita_vela", {
+    await h.post(date, "outing", {
       date,
       boat: b1,
       instructor: chiara,
@@ -959,12 +959,12 @@ async function seedChiaraLifecycle(
     ["2026-07-04", b5],
     ["2026-07-18", b4],
   ] as const) {
-    await h.post(date, "noleggio_barca", { party: chiara, boat, date });
+    await h.post(date, "boat_rental", { party: chiara, boat, date });
   }
   await h.settleInstructor(chiara, "2026-07-31", "bank_transfer", true);
 
   // 19. September 2026: Season 2027 Club + UISP renewal; live open nettable balance (€100 AP vs €75 AR).
-  await h.post("2026-09-08", "tesseramento", {
+  await h.post("2026-09-08", "membership", {
     member: chiara,
     date: "2026-09-08",
     seasonYear: 2027,
@@ -974,7 +974,7 @@ async function seedChiaraLifecycle(
   });
   await h.issueCard(chiara, 2027, "UISP", "UISP-2027-00701", "2026-09-12");
 
-  await h.post("2026-10-10", "uscita_vela", {
+  await h.post("2026-10-10", "outing", {
     date: "2026-10-10",
     boat: b2,
     instructor: chiara,
@@ -985,7 +985,7 @@ async function seedChiaraLifecycle(
     ],
     notes: "Uscita autunnale",
   });
-  await h.post("2026-10-24", "uscita_vela", {
+  await h.post("2026-10-24", "outing", {
     date: "2026-10-24",
     boat: b4,
     instructor: chiara,
@@ -996,7 +996,7 @@ async function seedChiaraLifecycle(
     ],
     notes: "Crociera di fine stagione",
   });
-  await h.post("2026-11-07", "noleggio_barca", { party: chiara, boat: b4, date: "2026-11-07" });
+  await h.post("2026-11-07", "boat_rental", { party: chiara, boat: b4, date: "2026-11-07" });
 
   return chiara;
 }
@@ -1070,7 +1070,7 @@ async function seedSupportingClubActivity(
     ],
   ];
   for (const [date, memberId, courseId, track, price] of enrollments) {
-    await h.post(date, "iscrizione_corso_patente", {
+    await h.post(date, "course_enrollment", {
       member: memberId,
       course: courseId,
       ...(track ? { track } : {}),
@@ -1099,7 +1099,7 @@ async function seedSupportingClubActivity(
           party: pool[(idx * 2 + offset) % pool.length] ?? "",
           paidCash: (idx + offset) % 2 === 0,
         }));
-        await h.post(date, "uscita_vela", {
+        await h.post(date, "outing", {
           date,
           boat,
           instructor,
@@ -1124,7 +1124,7 @@ async function seedSupportingClubActivity(
     // Extra July 2026 outings for Ivo so he exceeds the €400/month RASD reimbursement cap.
     if (year === 2026) {
       for (const day of ["02", "09", "16", "23", "26", "28", "30"] as const) {
-        await h.post(`2026-07-${day}`, "uscita_vela", {
+        await h.post(`2026-07-${day}`, "outing", {
           date: `2026-07-${day}`,
           boat: ids.boats.B4 ?? "",
           instructor: ids.instructors.ivo ?? "",
@@ -1150,12 +1150,12 @@ async function seedSupportingClubActivity(
     }
 
     // Member & commercial rentals + expenses + supplier AP + treasury.
-    await h.post(`${year}-05-18`, "noleggio_barca", {
+    await h.post(`${year}-05-18`, "boat_rental", {
       party: ids.instructors.ivo ?? "",
       boat: ids.boats.B4 ?? "",
       date: `${year}-05-18`,
     });
-    await h.post(`${year}-06-12`, "noleggio_barca", {
+    await h.post(`${year}-06-12`, "boat_rental", {
       party: ids.members.nicola ?? "",
       boat: ids.boats.B5 ?? "",
       date: `${year}-06-12`,
@@ -1163,7 +1163,7 @@ async function seedSupportingClubActivity(
     await h.settleAll(ids.members.nicola ?? "", `${year}-06-15`, "bank_transfer");
 
     // Non-member commercial outing + rental with partial deposit forfeiture.
-    await h.post(`${year}-07-11`, "uscita_vela", {
+    await h.post(`${year}-07-11`, "outing", {
       date: `${year}-07-11`,
       boat: ids.boats.B4 ?? "",
       instructor: ids.instructors.matteo ?? "",
@@ -1171,14 +1171,14 @@ async function seedSupportingClubActivity(
       participants: [{ party: ids.nonMember, paidCash: false }],
       notes: "Uscita ospite non socio",
     });
-    await h.post(`${year}-07-18`, "noleggio_barca", {
+    await h.post(`${year}-07-18`, "boat_rental", {
       party: ids.nonMember,
       boat: ids.boats.B5 ?? "",
       date: `${year}-07-18`,
       depositCents: 20_000,
       depositMethod: "cash",
     });
-    await h.post(`${year}-07-19`, "gestione_cauzione", {
+    await h.post(`${year}-07-19`, "deposit_release", {
       party: ids.nonMember,
       boat: ids.boats.B5 ?? "",
       date: `${year}-07-19`,
@@ -1190,7 +1190,7 @@ async function seedSupportingClubActivity(
     await h.settleAll(ids.nonMember, `${year}-07-22`, "bank_transfer");
 
     // Corporate sales (L. 398/1991 commercial VAT).
-    const techInvoice = await h.post(`${year}-06-03`, "vendita_commerciale", {
+    const techInvoice = await h.post(`${year}-06-03`, "commercial_sale", {
       customer: ids.customers.lariotech ?? "",
       date: `${year}-06-03`,
       description: `Team building vela ${year}`,
@@ -1203,7 +1203,7 @@ async function seedSupportingClubActivity(
     void techInvoice;
     await h.settleAll(ids.customers.lariotech ?? "", `${year}-06-28`, "bank_transfer");
 
-    await h.post(`${year}-09-10`, "vendita_commerciale", {
+    await h.post(`${year}-09-10`, "commercial_sale", {
       customer: ids.customers.rivastudio ?? "",
       date: `${year}-09-10`,
       description: `Regata aziendale ${year}`,
@@ -1216,7 +1216,7 @@ async function seedSupportingClubActivity(
     });
 
     // Operating expenses (direct & supplier AP).
-    await h.post(`${year}-03-10`, "spesa_generica", {
+    await h.post(`${year}-03-10`, "expense", {
       date: `${year}-03-10`,
       supplier: ids.suppliers.assicurazioni ?? "",
       expenseAccountCode: "5030",
@@ -1227,7 +1227,7 @@ async function seedSupportingClubActivity(
       invoiceRef: `ASS-${year}`,
       notes: `Polizza flotta e affiliazione ${year}`,
     });
-    await h.post(`${year}-04-14`, "spesa_generica", {
+    await h.post(`${year}-04-14`, "expense", {
       date: `${year}-04-14`,
       supplier: ids.suppliers.cantiere ?? "",
       expenseAccountCode: "5040",
@@ -1239,14 +1239,14 @@ async function seedSupportingClubActivity(
       notes: `Carene e ormeggi ${year}`,
     });
     const cantiereItem = await h.findOpen(ids.suppliers.cantiere ?? "", `Carene e ormeggi ${year}`, "payable");
-    await h.post(`${year}-05-02`, "pagamento_fornitore", {
+    await h.post(`${year}-05-02`, "supplier_payment", {
       supplier: ids.suppliers.cantiere ?? "",
       date: `${year}-05-02`,
       apAllocations: [{ openItemId: cantiereItem.id, amountCents: cantiereItem.openCents }],
       method: "bank_transfer",
       externalRef: `BON-CAN-${year}`,
     });
-    await h.post(`${year}-05-20`, "spesa_generica", {
+    await h.post(`${year}-05-20`, "expense", {
       date: `${year}-05-20`,
       supplier: ids.suppliers.veleria ?? "",
       expenseAccountCode: "5040",
@@ -1257,7 +1257,7 @@ async function seedSupportingClubActivity(
       invoiceRef: `VEL-${year}-01`,
       notes: `Riparazione vele ${year}`,
     });
-    await h.post(`${year}-08-05`, "spesa_generica", {
+    await h.post(`${year}-08-05`, "expense", {
       date: `${year}-08-05`,
       expenseAccountCode: "5050",
       amountCents: 35_000,
@@ -1268,7 +1268,7 @@ async function seedSupportingClubActivity(
     });
 
     // Cash deposit to bank, POS payout clearance, and federation fee forwarding.
-    await h.post(`${year}-08-15`, "versamento_cassa_banca", {
+    await h.post(`${year}-08-15`, "cash_deposit", {
       date: `${year}-08-15`,
       amountCents: 50_000,
       notes: `Versamento incassi estivi ${year}`,
@@ -1276,7 +1276,7 @@ async function seedSupportingClubActivity(
     const tb = await h.at(`${year}-11-28`).books.trialBalance({ year });
     const posRow = tb.lines.find((r) => r.code === "1030");
     if (posRow && posRow.closingCents > 0) {
-      await h.post(`${year}-11-28`, "regolamento_pos", {
+      await h.post(`${year}-11-28`, "card_payout", {
         date: `${year}-11-28`,
         provider: "pos_card",
         grossCents: posRow.closingCents,
@@ -1290,7 +1290,7 @@ async function seedSupportingClubActivity(
       const fedId = ids.federations[fedCode] ?? "";
       const bal = (await h.at(`${year}-12-01`).bookkeeping.partyStatement(fedId)).summary.payableDueCents;
       if (bal > 0) {
-        await h.post(`${year}-12-01`, "riversamento_tessere", {
+        await h.post(`${year}-12-01`, "federation_remittance", {
           federation: fedId,
           date: `${year}-12-01`,
           amountCents: bal,
@@ -1301,7 +1301,7 @@ async function seedSupportingClubActivity(
 
     // Bad-weather discount & cash refund in 2024; write-off in 2025; voided outing in 2026.
     if (year === 2024) {
-      await h.post("2024-08-22", "rimborso_socio", {
+      await h.post("2024-08-22", "member_refund", {
         party: ids.members.tommaso ?? "",
         date: "2024-08-22",
         incomeAccountCode: "4030",
@@ -1314,7 +1314,7 @@ async function seedSupportingClubActivity(
     if (year === 2025) {
       const unpaid = await h.openItems(ids.members.gabriele ?? "", "receivable");
       if (unpaid.length > 0) {
-        await h.post("2025-12-10", "stralcio_credito", {
+        await h.post("2025-12-10", "write_off", {
           party: ids.members.gabriele ?? "",
           date: "2025-12-10",
           openItems: unpaid.map((i) => i.id),
@@ -1323,7 +1323,7 @@ async function seedSupportingClubActivity(
       }
     }
     if (year === 2026) {
-      const mistake = await h.post("2026-08-12", "uscita_vela", {
+      const mistake = await h.post("2026-08-12", "outing", {
         date: "2026-08-12",
         boat: ids.boats.B3 ?? "",
         instructor: ids.instructors.ivo ?? "",
@@ -1341,7 +1341,7 @@ async function seedSupportingClubActivity(
   }
 
   // Pending-payment renewal (2026) and unissued federation cards.
-  await h.post("2026-11-18", "tesseramento", {
+  await h.post("2026-11-18", "membership", {
     member: ids.members.martina ?? "",
     date: "2026-11-18",
     seasonYear: 2027,
@@ -1359,7 +1359,7 @@ async function seedSupportingClubActivity(
   // Live workbench drafts (staff + AI channel).
   await h.post(
     "2026-12-10",
-    "tesseramento",
+    "membership",
     {
       member: ids.members.anna ?? "",
       date: "2026-12-10",
@@ -1371,7 +1371,7 @@ async function seedSupportingClubActivity(
   );
   await h.post(
     "2026-12-12",
-    "spesa_generica",
+    "expense",
     {
       date: "2026-12-12",
       supplier: ids.suppliers.veleria ?? "",
@@ -1528,7 +1528,7 @@ export async function seedRealisticDemo({ db, storage }: { db: Db; storage: Stor
     instructors[key] = p.id;
     for (const season of [2024, 2025, 2026]) {
       const date = season === 2024 ? "2024-01-05" : `${season - 1}-09-10`;
-      await h.post(date, "tesseramento", {
+      await h.post(date, "membership", {
         member: p.id,
         date,
         seasonYear: season,
@@ -1595,7 +1595,7 @@ export async function seedRealisticDemo({ db, storage }: { db: Db; storage: Stor
     for (const season of spec.seasons) {
       const date = season === 2027 ? "2026-09-12" : `${season}-01-1${(index % 8) + 1}`;
       const payer = spec.key === "luca" ? { name: "Paola Verdi", taxCode: "VRDPLA80A41H501X" } : undefined;
-      await h.post(date, "tesseramento", {
+      await h.post(date, "membership", {
         member: p.id,
         date,
         seasonYear: season,
@@ -1610,7 +1610,7 @@ export async function seedRealisticDemo({ db, storage }: { db: Db; storage: Stor
       }
       if (spec.fiv && season <= 2026) {
         const fivDate = `${season}-01-2${index % 9}`;
-        await h.post(fivDate, "tesseramento", {
+        await h.post(fivDate, "membership", {
           member: p.id,
           date: fivDate,
           seasonYear: season,

@@ -637,7 +637,7 @@ function PendingPaymentTab({
                     <ItemActions>
                       <Link
                         to="/org/$orgSlug/bookkeeping/new/$recipeId"
-                        params={{ orgSlug, recipeId: "incasso_socio" }}
+                        params={{ orgSlug, recipeId: "member_payment" }}
                         search={{ party: group.partyId }}
                         className={buttonVariants({ size: "sm", variant: "outline" })}
                       >

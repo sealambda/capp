@@ -18,37 +18,37 @@ const lookup = (labels: Record<string, Label>) => {
 };
 
 export const recipeTitle = lookup({
-  tesseramento: m.bk_recipe_tesseramento,
-  iscrizione_corso_patente: m.bk_recipe_iscrizione_corso_patente,
-  incasso_socio: m.bk_recipe_incasso_socio,
-  uscita_vela: m.bk_recipe_uscita_vela,
-  noleggio_barca: m.bk_recipe_noleggio_barca,
-  spesa_generica: m.bk_recipe_spesa_generica,
-  pagamento_istruttore: m.bk_recipe_pagamento_istruttore,
-  pagamento_fornitore: m.bk_recipe_pagamento_fornitore,
-  storno_fornitore: m.bk_recipe_storno_fornitore,
-  versamento_cassa_banca: m.bk_recipe_versamento_cassa_banca,
-  rimborso_socio: m.bk_recipe_rimborso_socio,
-  regolamento_pos: m.bk_recipe_regolamento_pos,
-  gestione_cauzione: m.bk_recipe_gestione_cauzione,
-  riversamento_tessere: m.bk_recipe_riversamento_tessere,
-  stralcio_credito: m.bk_recipe_stralcio_credito,
-  vendita_commerciale: m.bk_recipe_vendita_commerciale,
-  scrittura_manuale: m.bk_recipe_scrittura_manuale,
+  membership: m.bk_recipe_membership,
+  course_enrollment: m.bk_recipe_course_enrollment,
+  member_payment: m.bk_recipe_member_payment,
+  outing: m.bk_recipe_outing,
+  boat_rental: m.bk_recipe_boat_rental,
+  expense: m.bk_recipe_expense,
+  instructor_payment: m.bk_recipe_instructor_payment,
+  supplier_payment: m.bk_recipe_supplier_payment,
+  supplier_reduction: m.bk_recipe_supplier_reduction,
+  cash_deposit: m.bk_recipe_cash_deposit,
+  member_refund: m.bk_recipe_member_refund,
+  card_payout: m.bk_recipe_card_payout,
+  deposit_release: m.bk_recipe_deposit_release,
+  federation_remittance: m.bk_recipe_federation_remittance,
+  write_off: m.bk_recipe_write_off,
+  commercial_sale: m.bk_recipe_commercial_sale,
+  manual_entry: m.bk_recipe_manual_entry,
 });
 
 /** One line on what a recipe is for, where its name alone does not tell a volunteer. */
 const recipeHints = new Map<string, Label>(
   Object.entries({
-    pagamento_istruttore: m.bk_recipe_hint_pagamento_istruttore,
-    storno_fornitore: m.bk_recipe_hint_storno_fornitore,
-    versamento_cassa_banca: m.bk_recipe_hint_versamento_cassa_banca,
-    rimborso_socio: m.bk_recipe_hint_rimborso_socio,
-    regolamento_pos: m.bk_recipe_hint_regolamento_pos,
-    gestione_cauzione: m.bk_recipe_hint_gestione_cauzione,
-    riversamento_tessere: m.bk_recipe_hint_riversamento_tessere,
-    stralcio_credito: m.bk_recipe_hint_stralcio_credito,
-    scrittura_manuale: m.bk_recipe_hint_scrittura_manuale,
+    instructor_payment: m.bk_recipe_hint_instructor_payment,
+    supplier_reduction: m.bk_recipe_hint_supplier_reduction,
+    cash_deposit: m.bk_recipe_hint_cash_deposit,
+    member_refund: m.bk_recipe_hint_member_refund,
+    card_payout: m.bk_recipe_hint_card_payout,
+    deposit_release: m.bk_recipe_hint_deposit_release,
+    federation_remittance: m.bk_recipe_hint_federation_remittance,
+    write_off: m.bk_recipe_hint_write_off,
+    manual_entry: m.bk_recipe_hint_manual_entry,
   }),
 );
 export const recipeHint = (recipeId: string, options: Options = {}) => recipeHints.get(recipeId)?.({}, options);
@@ -175,13 +175,13 @@ type Helpers = {
 
 const summaries = new Map<string, (values: Helpers) => string>(
   Object.entries({
-    tesseramento: ({ text, money, flag, options }: Helpers) => {
+    membership: ({ text, money, flag, options }: Helpers) => {
       const cardLabel = text("cards")
         .split(",")
         .filter(Boolean)
         .map((code) => optionLabel(code, options))
         .join(" + ");
-      return (flag("paidNow") ? m.bk_summary_tesseramento_paid : m.bk_summary_tesseramento)(
+      return (flag("paidNow") ? m.bk_summary_membership_paid : m.bk_summary_membership)(
         {
           cardType: cardLabel,
           seasonYear: text("seasonYear"),
@@ -191,22 +191,22 @@ const summaries = new Map<string, (values: Helpers) => string>(
         options,
       );
     },
-    iscrizione_corso_patente: ({ text, money, options }: Helpers) =>
-      m.bk_summary_iscrizione_corso_patente(
+    course_enrollment: ({ text, money, options }: Helpers) =>
+      m.bk_summary_course_enrollment(
         { member: text("member"), course: text("course"), amount: money("chargedCents") },
         options,
       ),
-    incasso_socio: ({ text, money, options }: Helpers) =>
-      m.bk_summary_incasso_socio({ party: text("party"), amount: money("receivedCents") }, options),
-    uscita_vela: ({ text, money, date, options }: Helpers) => {
+    member_payment: ({ text, money, options }: Helpers) =>
+      m.bk_summary_member_payment({ party: text("party"), amount: money("receivedCents") }, options),
+    outing: ({ text, money, date, options }: Helpers) => {
       const count = Number(text("participants") || 0);
       if (count === 0) {
-        return m.bk_summary_uscita_vela_no_participants(
+        return m.bk_summary_outing_no_participants(
           { date, boat: text("boat"), instructor: text("instructor") },
           options,
         );
       }
-      return m.bk_summary_uscita_vela(
+      return m.bk_summary_outing(
         {
           date,
           boat: text("boat"),
@@ -218,58 +218,58 @@ const summaries = new Map<string, (values: Helpers) => string>(
         options,
       );
     },
-    noleggio_barca: ({ text, money, date, options }: Helpers) =>
-      m.bk_summary_noleggio_barca(
+    boat_rental: ({ text, money, date, options }: Helpers) =>
+      m.bk_summary_boat_rental(
         { boat: text("boat"), party: text("party"), date, amount: money("chargedCents") },
         options,
       ),
-    spesa_generica: ({ text, money, options }: Helpers) =>
-      m.bk_summary_spesa_generica(
+    expense: ({ text, money, options }: Helpers) =>
+      m.bk_summary_expense(
         { amount: money("amountCents"), category: text("expenseAccountCode"), notes: text("notes") },
         options,
       ),
-    pagamento_istruttore: ({ text, money, options }: Helpers) =>
+    instructor_payment: ({ text, money, options }: Helpers) =>
       Number(text("receivedCents") || 0) > 0
-        ? m.bk_summary_pagamento_istruttore_collected(
+        ? m.bk_summary_instructor_payment_collected(
             { instructor: text("instructor"), received: money("receivedCents"), netted: money("movedCents") },
             options,
           )
-        : m.bk_summary_pagamento_istruttore(
+        : m.bk_summary_instructor_payment(
             { instructor: text("instructor"), paid: money("paidCents"), netted: money("movedCents") },
             options,
           ),
-    vendita_commerciale: ({ text, money, options }: Helpers) =>
-      m.bk_summary_vendita_commerciale(
+    commercial_sale: ({ text, money, options }: Helpers) =>
+      m.bk_summary_commercial_sale(
         { amount: money("totalCents"), customer: text("customer"), description: text("description") },
         options,
       ),
-    pagamento_fornitore: ({ text, money, options }: Helpers) =>
-      m.bk_summary_pagamento_fornitore({ supplier: text("supplier"), amount: money("paidCents") }, options),
-    storno_fornitore: ({ text, money, options }: Helpers) =>
-      m.bk_summary_storno_fornitore(
+    supplier_payment: ({ text, money, options }: Helpers) =>
+      m.bk_summary_supplier_payment({ supplier: text("supplier"), amount: money("paidCents") }, options),
+    supplier_reduction: ({ text, money, options }: Helpers) =>
+      m.bk_summary_supplier_reduction(
         { supplier: text("supplier"), amount: money("movedCents"), reason: text("reason") },
         options,
       ),
-    versamento_cassa_banca: ({ money, date, options }: Helpers) =>
-      m.bk_summary_versamento_cassa_banca({ amount: money("movedCents"), date }, options),
-    rimborso_socio: ({ text, money, options }: Helpers) =>
-      m.bk_summary_rimborso_socio(
+    cash_deposit: ({ money, date, options }: Helpers) =>
+      m.bk_summary_cash_deposit({ amount: money("movedCents"), date }, options),
+    member_refund: ({ text, money, options }: Helpers) =>
+      m.bk_summary_member_refund(
         { party: text("party"), amount: money("movedCents"), reason: text("reason") },
         options,
       ),
-    regolamento_pos: ({ money, date, options }: Helpers) =>
-      m.bk_summary_regolamento_pos({ amount: money("movedCents"), date }, options),
-    gestione_cauzione: ({ text, money, options }: Helpers) =>
-      m.bk_summary_gestione_cauzione(
+    card_payout: ({ money, date, options }: Helpers) =>
+      m.bk_summary_card_payout({ amount: money("movedCents"), date }, options),
+    deposit_release: ({ text, money, options }: Helpers) =>
+      m.bk_summary_deposit_release(
         { party: text("party"), boat: text("boat"), returned: money("paidCents"), kept: money("movedCents") },
         options,
       ),
-    riversamento_tessere: ({ text, money, options }: Helpers) =>
-      m.bk_summary_riversamento_tessere({ federation: text("federation"), amount: money("paidCents") }, options),
-    stralcio_credito: ({ text, money, options }: Helpers) =>
-      m.bk_summary_stralcio_credito({ party: text("party"), amount: money("movedCents") }, options),
-    scrittura_manuale: ({ text, money, options }: Helpers) =>
-      m.bk_summary_scrittura_manuale({ narration: text("narration"), amount: money("movedCents") }, options),
+    federation_remittance: ({ text, money, options }: Helpers) =>
+      m.bk_summary_federation_remittance({ federation: text("federation"), amount: money("paidCents") }, options),
+    write_off: ({ text, money, options }: Helpers) =>
+      m.bk_summary_write_off({ party: text("party"), amount: money("movedCents") }, options),
+    manual_entry: ({ text, money, options }: Helpers) =>
+      m.bk_summary_manual_entry({ narration: text("narration"), amount: money("movedCents") }, options),
   }),
 );
 

@@ -27,9 +27,9 @@ const outing = {
   ],
 };
 
-test("uscita_vela: price by headcount, cash at the dock, non-members as commercial, instructor accrued", () => {
+test("outing: price by headcount, cash at the dock, non-members as commercial, instructor accrued", () => {
   const ledger = createLedger();
-  const compiled = ledger.post("uscita_vela", outing);
+  const compiled = ledger.post("outing", outing);
 
   expect(legs(compiled.postings)).toEqual([
     ["1200", 5000],
@@ -78,7 +78,7 @@ test("uscita_vela: price by headcount, cash at the dock, non-members as commerci
     },
   ]);
   expect(compiled.summary).toEqual({
-    recipeId: "uscita_vela",
+    recipeId: "outing",
     values: {
       date,
       boat: "Barca 1",
@@ -94,7 +94,7 @@ test("uscita_vela: price by headcount, cash at the dock, non-members as commerci
 });
 
 test("an override replaces the list price for that participant only", () => {
-  const compiled = createLedger().post("uscita_vela", {
+  const compiled = createLedger().post("outing", {
     ...outing,
     participants: [
       { party: "pty_anna", paidCash: false, overrideAmount: 2000, overrideReason: "Prova" },
@@ -104,8 +104,8 @@ test("an override replaces the list price for that participant only", () => {
   expect(compiled.openItems.slice(0, 2).map((item) => item.originalAmountCents)).toEqual([2000, 7500]);
 });
 
-test("tesseramento: composable cards split federation shares, and paying on the spot issues a multi-line receipt", () => {
-  const compiled = createLedger().post("tesseramento", {
+test("membership: composable cards split federation shares, and paying on the spot issues a multi-line receipt", () => {
+  const compiled = createLedger().post("membership", {
     member: "pty_anna",
     date,
     seasonYear: 2026,
@@ -146,10 +146,10 @@ test("tesseramento: composable cards split federation shares, and paying on the 
   ]);
 });
 
-test("incasso_socio: settles the oldest charges first and keeps the rest as credit", () => {
+test("member_payment: settles the oldest charges first and keeps the rest as credit", () => {
   const ledger = createLedger();
-  ledger.post("uscita_vela", outing);
-  ledger.post("uscita_vela", {
+  ledger.post("outing", outing);
+  ledger.post("outing", {
     ...outing,
     date: "2026-06-12",
     participants: [{ party: "pty_bruno", paidCash: false }],
@@ -161,7 +161,7 @@ test("incasso_socio: settles the oldest charges first and keeps the rest as cred
     method: "pos_card",
     providerFeeCents: 90,
   };
-  const compiled = ledger.post("incasso_socio", payment);
+  const compiled = ledger.post("member_payment", payment);
 
   expect(legs(compiled.postings)).toEqual([
     ["1030", 5910],
@@ -175,7 +175,7 @@ test("incasso_socio: settles the oldest charges first and keeps the rest as cred
   ]);
 
   // Paying more than is owed: everything open is settled, the rest is an advance on the receipt.
-  const overpaid = ledger.post("incasso_socio", {
+  const overpaid = ledger.post("member_payment", {
     ...payment,
     amountCents: 20_000,
     method: "bank_transfer",
@@ -187,14 +187,14 @@ test("incasso_socio: settles the oldest charges first and keeps the rest as cred
   ]);
 });
 
-test("incasso_socio: explicit allocations must fit the amount, the item and the party", () => {
+test("member_payment: explicit allocations must fit the amount, the item and the party", () => {
   const ledger = createLedger();
-  ledger.post("uscita_vela", outing);
+  ledger.post("outing", outing);
   const [bruno] = ledger.itemsOf("pty_bruno");
   const [anna] = ledger.itemsOf("pty_anna");
   const [carla] = ledger.itemsOf("pty_carla");
   const pay = (allocations: unknown, amountCents = 3000) =>
-    ledger.post("incasso_socio", { party: "pty_bruno", date, amountCents, method: "cash", allocations });
+    ledger.post("member_payment", { party: "pty_bruno", date, amountCents, method: "cash", allocations });
 
   expect(() => pay([{ openItemId: bruno?.id, amountCents: 4000 }])).toThrow(ValidationError);
   expect(() => pay([{ openItemId: bruno?.id, amountCents: 6000 }], 9000)).toThrow(ValidationError);
@@ -206,15 +206,15 @@ test("incasso_socio: explicit allocations must fit the amount, the item and the 
   expect(() => pay([], 100_000)).toThrow(CashLimitExceededError);
 });
 
-test("pagamento_istruttore: what the instructor owes is netted, only the rest is paid out", () => {
+test("instructor_payment: what the instructor owes is netted, only the rest is paid out", () => {
   const ledger = createLedger();
-  ledger.post("uscita_vela", outing);
-  ledger.post("uscita_vela", { ...outing, date: "2026-06-11" });
+  ledger.post("outing", outing);
+  ledger.post("outing", { ...outing, date: "2026-06-11" });
   // The instructor took a boat out privately: €75 owed to the school.
-  ledger.post("noleggio_barca", { party: "pty_ivo", boat: "bot_4", date });
+  ledger.post("boat_rental", { party: "pty_ivo", boat: "bot_4", date });
   const [payable1, payable2, rental] = ledger.itemsOf("pty_ivo");
 
-  const compiled = ledger.post("pagamento_istruttore", {
+  const compiled = ledger.post("instructor_payment", {
     instructor: "pty_ivo",
     date: "2026-06-30",
     apAllocations: [
@@ -240,9 +240,9 @@ test("pagamento_istruttore: what the instructor owes is netted, only the rest is
   expect(rental).toMatchObject({ originalAmountCents: 7500, allocatedCents: 5000 });
 
   // Netting more than the payables being settled nets what overlaps and collects the rest.
-  ledger.post("uscita_vela", { ...outing, date: "2026-07-01" });
+  ledger.post("outing", { ...outing, date: "2026-07-01" });
   const payable3 = ledger.itemsOf("pty_ivo").at(-1);
-  const twoWay = ledger.post("pagamento_istruttore", {
+  const twoWay = ledger.post("instructor_payment", {
     instructor: "pty_ivo",
     date: "2026-07-02",
     apAllocations: [{ openItemId: payable3?.id, amountCents: 1 }],
@@ -260,15 +260,15 @@ test("pagamento_istruttore: what the instructor owes is netted, only the rest is
 test("references must exist, and a missing price is an error", () => {
   const ledger = createLedger();
   const enrol = { member: "pty_anna", course: "crs_missing", price: "PAT-2026-ENTRO-M", date };
-  expect(() => ledger.post("iscrizione_corso_patente", enrol)).toThrow(NotFoundError);
-  expect(() => ledger.post("uscita_vela", { ...outing, boat: "bot_missing" })).toThrow(NotFoundError);
-  expect(() => ledger.post("uscita_vela", { ...outing, instructor: "pty_missing" })).toThrow(NotFoundError);
+  expect(() => ledger.post("course_enrollment", enrol)).toThrow(NotFoundError);
+  expect(() => ledger.post("outing", { ...outing, boat: "bot_missing" })).toThrow(NotFoundError);
+  expect(() => ledger.post("outing", { ...outing, instructor: "pty_missing" })).toThrow(NotFoundError);
   // An income account is not an expense category.
-  expect(() => ledger.post("spesa_generica", { ...expense, expenseAccountCode: "4010" })).toThrow(ValidationError);
+  expect(() => ledger.post("expense", { ...expense, expenseAccountCode: "4010" })).toThrow(ValidationError);
   // A slip of the finger in the year: the books could never show it again.
-  expect(() => ledger.post("spesa_generica", { ...expense, date: "2206-06-10" })).toThrow(/Date out of range/);
+  expect(() => ledger.post("expense", { ...expense, date: "2206-06-10" })).toThrow(/Date out of range/);
 
-  const rental = findRecipe("noleggio_barca");
+  const rental = findRecipe("boat_rental");
   if (!rental) throw new Error("missing recipe");
   const unpriced = { ...ledger.context(), prices: [] };
   expect(() => compileOperation(rental, { party: "pty_anna", boat: "bot_4", date }, unpriced)).toThrow(
@@ -289,7 +289,7 @@ const expense = {
 /** One valid input per recipe, posted in this order against one ledger. */
 const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (string | number)[][]][] = [
   [
-    "tesseramento",
+    "membership",
     { member: "pty_bruno", date, seasonYear: 2026, cards: ["CLUB"], paidNow: false },
     [
       ["1200", 2000],
@@ -297,7 +297,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "iscrizione_corso_patente",
+    "course_enrollment",
     { member: "pty_anna", course: "crs_entro", track: "entro_motore", price: "PAT-2026-ENTRO-M", date },
     [
       ["1200", 70_000],
@@ -305,7 +305,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "incasso_socio",
+    "member_payment",
     { party: "pty_anna", date, amountCents: 30_000, method: "check" },
     [
       ["1010", 30_000],
@@ -313,7 +313,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "uscita_vela",
+    "outing",
     {
       ...outing,
       boat: "bot_4",
@@ -330,7 +330,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "noleggio_barca",
+    "boat_rental",
     { party: "pty_carla", boat: "bot_4", date, depositCents: 20_000, depositMethod: "cash" },
     [
       ["1210", 18_300],
@@ -341,7 +341,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "spesa_generica",
+    "expense",
     { ...expense, boat: "bot_1" },
     [
       ["5040", 12_000],
@@ -349,7 +349,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "spesa_generica",
+    "expense",
     { ...expense, paidNow: false, paymentMethod: undefined, supplier: "pty_cantiere", invoiceRef: "FT 12" },
     [
       ["5040", 12_000],
@@ -357,7 +357,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "vendita_commerciale",
+    "commercial_sale",
     {
       customer: "pty_cantiere",
       date,
@@ -373,7 +373,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "pagamento_fornitore",
+    "supplier_payment",
     { supplier: "pty_cantiere", date, apAllocations: "payables of pty_cantiere", method: "bank_transfer" },
     [
       ["2020", 12_000],
@@ -381,7 +381,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "spesa_generica",
+    "expense",
     { ...expense, paidNow: false, paymentMethod: undefined, supplier: "pty_cantiere" },
     [
       ["5040", 12_000],
@@ -389,7 +389,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "storno_fornitore",
+    "supplier_reduction",
     { supplier: "pty_cantiere", date, reductions: "payables of pty_cantiere", reason: "Fattura più bassa" },
     [
       ["2020", 12_000],
@@ -397,7 +397,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "pagamento_istruttore",
+    "instructor_payment",
     { instructor: "pty_ivo", date, apAllocations: "payables of pty_ivo", method: "cash" },
     [
       ["2010", 6000],
@@ -405,7 +405,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "versamento_cassa_banca",
+    "cash_deposit",
     { date, amountCents: 20_000 },
     [
       ["1010", 20_000],
@@ -413,7 +413,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "rimborso_socio",
+    "member_refund",
     {
       party: "pty_bruno",
       date,
@@ -431,7 +431,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "rimborso_socio",
+    "member_refund",
     { party: "pty_bruno", date, incomeAccountCode: "4010", amountCents: 500, refundNow: false, reason: "Sconto" },
     [
       ["4010", 500],
@@ -439,7 +439,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "regolamento_pos",
+    "card_payout",
     { date, provider: "satispay", grossCents: 10_000, batchFeeCents: 150 },
     [
       ["1010", 9850],
@@ -448,7 +448,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "gestione_cauzione",
+    "deposit_release",
     {
       party: "pty_carla",
       boat: "bot_4",
@@ -466,7 +466,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "riversamento_tessere",
+    "federation_remittance",
     { federation: "pty_uisp", date, amountCents: 1200, notes: "Primo trimestre" },
     [
       ["2040", 1200],
@@ -474,7 +474,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "stralcio_credito",
+    "write_off",
     { party: "pty_bruno", date, openItems: "receivables of pty_bruno", boardResolutionRef: "CD 3/2026" },
     [
       ["5090", 1500],
@@ -482,7 +482,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
-    "scrittura_manuale",
+    "manual_entry",
     {
       date,
       narration: "Rettifica cassa",
@@ -541,35 +541,35 @@ test("input schemas are derived from the fields: conditions, lists and uniquenes
   };
   const membership = { member: "pty_anna", date, seasonYear: 2026, cards: ["FIV"], paidNow: false };
 
-  expect(parse("tesseramento", membership)).toBe(true);
+  expect(parse("membership", membership)).toBe(true);
   // Paying now needs a method.
-  expect(parse("tesseramento", { ...membership, paidNow: true })).toBe(false);
-  expect(parse("tesseramento", { ...membership, paidNow: true, paymentMethod: "cash" })).toBe(true);
-  expect(parse("tesseramento", { ...membership, cards: ["GOLD"] })).toBe(false);
-  expect(parse("tesseramento", { ...membership, cards: [] })).toBe(false);
-  expect(parse("tesseramento", { ...membership, date: "10/06/2026" })).toBe(false);
+  expect(parse("membership", { ...membership, paidNow: true })).toBe(false);
+  expect(parse("membership", { ...membership, paidNow: true, paymentMethod: "cash" })).toBe(true);
+  expect(parse("membership", { ...membership, cards: ["GOLD"] })).toBe(false);
+  expect(parse("membership", { ...membership, cards: [] })).toBe(false);
+  expect(parse("membership", { ...membership, date: "10/06/2026" })).toBe(false);
 
-  expect(parse("uscita_vela", outing)).toBe(true);
+  expect(parse("outing", outing)).toBe(true);
   // Zero students are allowed (e.g. company team building).
-  expect(parse("uscita_vela", { ...outing, participants: [] })).toBe(true);
+  expect(parse("outing", { ...outing, participants: [] })).toBe(true);
   const thirteen = Array.from({ length: 13 }, (_, n) => ({ party: `pty_${n}`, paidCash: false }));
-  expect(parse("uscita_vela", { ...outing, participants: thirteen })).toBe(false);
+  expect(parse("outing", { ...outing, participants: thirteen })).toBe(false);
   const twice = [outing.participants[0], outing.participants[0]];
-  expect(parse("uscita_vela", { ...outing, participants: twice })).toBe(false);
+  expect(parse("outing", { ...outing, participants: twice })).toBe(false);
   // Override reason is optional ("not the data police").
   expect(
-    parse("uscita_vela", { ...outing, participants: [{ party: "pty_anna", paidCash: false, overrideAmount: 100 }] }),
+    parse("outing", { ...outing, participants: [{ party: "pty_anna", paidCash: false, overrideAmount: 100 }] }),
   ).toBe(true);
 
   // An unpaid expense needs to know who is owed.
-  expect(parse("spesa_generica", expense)).toBe(true);
-  expect(parse("spesa_generica", { ...expense, paidNow: false })).toBe(false);
-  expect(parse("spesa_generica", { ...expense, amountCents: 12.5 })).toBe(false);
-  expect(parse("spesa_generica", { ...expense, paymentMethod: "stripe" })).toBe(false);
+  expect(parse("expense", expense)).toBe(true);
+  expect(parse("expense", { ...expense, paidNow: false })).toBe(false);
+  expect(parse("expense", { ...expense, amountCents: 12.5 })).toBe(false);
+  expect(parse("expense", { ...expense, paymentMethod: "stripe" })).toBe(false);
 });
 
 test("references are collected through lists, and overrides are noticed", () => {
-  const recipe = findRecipe("uscita_vela");
+  const recipe = findRecipe("outing");
   if (!recipe) throw new Error("missing recipe");
   const found = collectReferences(recipe.fields, outing);
   expect([...found.partyIds]).toEqual(["pty_ivo", "pty_anna", "pty_bruno", "pty_carla"]);
@@ -596,9 +596,9 @@ const sale = {
   paidNow: false,
 };
 
-test("vendita_commerciale: a sale on commercial receivables, VAT carved out, due date on the invoice", () => {
+test("commercial_sale: a sale on commercial receivables, VAT carved out, due date on the invoice", () => {
   const ledger = createLedger();
-  const unpaid = ledger.post("vendita_commerciale", { ...sale, dueDate: "2026-07-10", invoiceRef: "FT 7" });
+  const unpaid = ledger.post("commercial_sale", { ...sale, dueDate: "2026-07-10", invoiceRef: "FT 7" });
   expect(legs(unpaid.postings)).toEqual([
     ["1210", 61_000],
     ["4110", -50_000],
@@ -610,7 +610,7 @@ test("vendita_commerciale: a sale on commercial receivables, VAT carved out, due
   expect(unpaid.postings.every((posting) => posting.externalRef === "FT 7")).toBe(true);
 
   // Paid at once, VAT exempt, by a member: still commercial, still no receipt.
-  const paid = ledger.post("vendita_commerciale", {
+  const paid = ledger.post("commercial_sale", {
     ...sale,
     customer: "pty_anna",
     incomeAccountCode: "4120",
@@ -627,22 +627,22 @@ test("vendita_commerciale: a sale on commercial receivables, VAT carved out, due
   expect(paid.receipt).toBeNull();
 
   // Institutional income is not for sale.
-  expect(() => ledger.post("vendita_commerciale", { ...sale, incomeAccountCode: "4030" })).toThrow(ValidationError);
+  expect(() => ledger.post("commercial_sale", { ...sale, incomeAccountCode: "4030" })).toThrow(ValidationError);
 });
 
-test("incasso_socio settles one side at a time: a commercial invoice is collected without a receipt", () => {
+test("member_payment settles one side at a time: a commercial invoice is collected without a receipt", () => {
   const ledger = createLedger();
-  ledger.post("tesseramento", {
+  ledger.post("membership", {
     member: "pty_anna",
     date,
     seasonYear: 2026,
     cards: ["CLUB", "UISP"],
     paidNow: false,
   });
-  ledger.post("vendita_commerciale", { ...sale, customer: "pty_anna", date: "2026-06-11" });
+  ledger.post("commercial_sale", { ...sale, customer: "pty_anna", date: "2026-06-11" });
   const [abCard, uispCard, invoice] = ledger.itemsOf("pty_anna");
   const collect = (allocations: { openItemId: string | undefined; amountCents: number }[], amountCents: number) =>
-    ledger.post("incasso_socio", { party: "pty_anna", date, amountCents, method: "bank_transfer", allocations });
+    ledger.post("member_payment", { party: "pty_anna", date, amountCents, method: "bank_transfer", allocations });
 
   expect(() =>
     collect(
@@ -663,7 +663,7 @@ test("incasso_socio settles one side at a time: a commercial invoice is collecte
   expect(commercial.receipt).toBeNull();
 
   // Without allocations: the oldest debt's side only, here both membership cards, with their receipt.
-  const membership = ledger.post("incasso_socio", { party: "pty_anna", date, amountCents: 5000, method: "cash" });
+  const membership = ledger.post("member_payment", { party: "pty_anna", date, amountCents: 5000, method: "cash" });
   expect(legs(membership.postings)).toEqual([
     ["1000", 5000],
     ["1200", -5000],
@@ -682,7 +682,7 @@ test("a course is charged at the price picked, of a course, in force on the day"
   const ledger = createLedger();
   const enrol = { member: "pty_ivo", course: "crs_base", date };
   // A day of the advanced course for an instructor: whoever records it picks the price.
-  const day = ledger.post("iscrizione_corso_patente", { ...enrol, price: "VELA-AVANZATO-2026-G4" });
+  const day = ledger.post("course_enrollment", { ...enrol, price: "VELA-AVANZATO-2026-G4" });
   expect(legs(day.postings)).toEqual([
     ["1200", 5000],
     ["4030", -5000],
@@ -697,25 +697,25 @@ test("a course is charged at the price picked, of a course, in force on the day"
     },
   ]);
   // The instructors' price is for instructors only.
-  const spinnaker = ledger.post("iscrizione_corso_patente", { ...enrol, price: "VELA-SPINNAKER-2026-IST" });
+  const spinnaker = ledger.post("course_enrollment", { ...enrol, price: "VELA-SPINNAKER-2026-IST" });
   expect(spinnaker.priceSnapshot).toMatchObject([{ grossAmountCents: 10_000 }]);
   expect(() =>
-    ledger.post("iscrizione_corso_patente", { ...enrol, member: "pty_anna", price: "VELA-SPINNAKER-2026-IST" }),
+    ledger.post("course_enrollment", { ...enrol, member: "pty_anna", price: "VELA-SPINNAKER-2026-IST" }),
   ).toThrow(PriceNotFoundError);
   // Not a course's price, not a price at all, or none at all when instance has no defaultPriceCents.
   for (const price of ["USCITA-2026-1", "NOPE"]) {
-    expect(() => ledger.post("iscrizione_corso_patente", { ...enrol, price })).toThrow(PriceNotFoundError);
+    expect(() => ledger.post("course_enrollment", { ...enrol, price })).toThrow(PriceNotFoundError);
   }
-  expect(() => ledger.post("iscrizione_corso_patente", { member: "pty_anna", course: "crs_entro", date })).toThrow(
+  expect(() => ledger.post("course_enrollment", { member: "pty_anna", course: "crs_entro", date })).toThrow(
     PriceNotFoundError,
   );
   // Nothing picked: the course's own price.
-  expect(legs(ledger.post("iscrizione_corso_patente", enrol).postings)).toEqual([
+  expect(legs(ledger.post("course_enrollment", enrol).postings)).toEqual([
     ["1200", 25_000],
     ["4030", -25_000],
   ]);
   // Patente track lookup resolves the track price automatically.
-  const ext = ledger.post("iscrizione_corso_patente", {
+  const ext = ledger.post("course_enrollment", {
     member: "pty_anna",
     course: "crs_entro",
     track: "ext_entro_motore_to_oltre_vela",
@@ -729,7 +729,7 @@ test("a course is charged at the price picked, of a course, in force on the day"
     { type: "enrollment", track: "ext_entro_motore_to_oltre_vela", priceCents: 105_000 },
   ]);
   // The course's own amount comes before the list price of its default price.
-  const course = findRecipe("iscrizione_corso_patente");
+  const course = findRecipe("course_enrollment");
   if (!course) throw new Error("missing recipe");
   const ctxWithOverride = {
     ...ledger.context(),
@@ -761,7 +761,7 @@ describe("a supplier's share of a price is a cost", () => {
 
   test("the whole price stays income, and the partner is owed for that student", () => {
     const federation = { accountCode: "2040", partyCode: "UISP", amountCents: 1000 };
-    const compiled = compile("iscrizione_corso_patente", enrolment, "PAT-2026-ENTRO-M", [federation, share]);
+    const compiled = compile("course_enrollment", enrolment, "PAT-2026-ENTRO-M", [federation, share]);
     expect(legs(compiled.postings)).toEqual([
       ["1200", 70_000],
       ["4020", -69_000],
@@ -782,7 +782,7 @@ describe("a supplier's share of a price is a cost", () => {
 
   test("a discount is the club's to bear, even below what the partner costs", () => {
     const discounted = { ...enrolment, overrideAmount: 10_000 };
-    expect(legs(compile("iscrizione_corso_patente", discounted, "PAT-2026-ENTRO-M").postings)).toEqual([
+    expect(legs(compile("course_enrollment", discounted, "PAT-2026-ENTRO-M").postings)).toEqual([
       ["1200", 10_000],
       ["4020", -10_000],
       ["5070", 25_000],
@@ -791,7 +791,7 @@ describe("a supplier's share of a price is a cost", () => {
   });
 
   test("a sale to a non-member costs the same, on the commercial side", () => {
-    const compiled = compile("noleggio_barca", { party: "pty_carla", boat: "bot_4", date }, "NOLEGGIO-2026-NON-SOCI");
+    const compiled = compile("boat_rental", { party: "pty_carla", boat: "bot_4", date }, "NOLEGGIO-2026-NON-SOCI");
     expect(legs(compiled.postings)).toEqual([
       ["1210", 18_300],
       ["4110", -15_000],
@@ -806,9 +806,9 @@ describe("a supplier's share of a price is a cost", () => {
   });
 });
 
-test("storno_fornitore: what is owed shrinks, and the expense behind it where it was booked", () => {
+test("supplier_reduction: what is owed shrinks, and the expense behind it where it was booked", () => {
   const ledger = createLedger();
-  ledger.post("spesa_generica", {
+  ledger.post("expense", {
     ...expense,
     paidNow: false,
     paymentMethod: undefined,
@@ -818,7 +818,7 @@ test("storno_fornitore: what is owed shrinks, and the expense behind it where it
   });
   const [bill] = ledger.itemsOf("pty_cantiere");
   const reduce = (picked: number, amountCents?: number) =>
-    ledger.post("storno_fornitore", {
+    ledger.post("supplier_reduction", {
       supplier: "pty_cantiere",
       date,
       reductions: [{ openItemId: bill?.id, amountCents: picked }],
@@ -843,7 +843,7 @@ test("storno_fornitore: what is owed shrinks, and the expense behind it where it
 });
 
 describe("an enrolment charges one price, shares included", () => {
-  const recipe = findRecipe("iscrizione_corso_patente");
+  const recipe = findRecipe("course_enrollment");
   if (!recipe) throw new Error("missing recipe");
   const context = createLedger().context();
   const shared = (code: string, amountCents: number) =>
@@ -903,8 +903,8 @@ describe("an enrolment charges one price, shares included", () => {
   });
 });
 
-test("uscita_vela: zero students allowed (team building) with instructor fee override", () => {
-  const compiled = createLedger().post("uscita_vela", {
+test("outing: zero students allowed (team building) with instructor fee override", () => {
+  const compiled = createLedger().post("outing", {
     date,
     boat: "bot_1",
     instructor: "pty_ivo",
@@ -923,10 +923,10 @@ test("uscita_vela: zero students allowed (team building) with instructor fee ove
   expect(compiled.summary.values.participants).toBe(0);
 });
 
-test("scrittura_manuale rejects unbalanced entries", () => {
+test("manual_entry rejects unbalanced entries", () => {
   const ledger = createLedger();
   expect(() =>
-    ledger.post("scrittura_manuale", {
+    ledger.post("manual_entry", {
       date,
       narration: "Sbilanciata",
       lines: [
@@ -937,9 +937,9 @@ test("scrittura_manuale rejects unbalanced entries", () => {
   ).toThrow(UnbalancedEntryError);
 });
 
-test("pagamento_istruttore: partial netting, and a pure netting that pays nothing out needs no method", () => {
+test("instructor_payment: partial netting, and a pure netting that pays nothing out needs no method", () => {
   const ledger = createLedger();
-  ledger.post("iscrizione_corso_patente", {
+  ledger.post("course_enrollment", {
     member: "pty_ivo",
     course: "crs_entro",
     track: "entro_motore",
@@ -947,14 +947,14 @@ test("pagamento_istruttore: partial netting, and a pure netting that pays nothin
     date,
   });
   // The school boat out on a cruise: the rate follows the outing, not the boat.
-  ledger.post("uscita_vela", {
+  ledger.post("outing", {
     ...outing,
     reimbursement: "RIMBORSO-USCITA-2026-CROCIERA",
     participants: [{ party: "pty_anna", paidCash: true }],
   });
   const [course, lesson] = ledger.itemsOf("pty_ivo");
 
-  const netted = ledger.post("pagamento_istruttore", {
+  const netted = ledger.post("instructor_payment", {
     instructor: "pty_ivo",
     date,
     apAllocations: [{ openItemId: lesson?.id, amountCents: 6000 }],
@@ -971,14 +971,14 @@ test("pagamento_istruttore: partial netting, and a pure netting that pays nothin
   // The course stays open for the rest.
   expect(course && course.originalAmountCents - course.allocatedCents).toBe(64_000);
 
-  ledger.post("uscita_vela", {
+  ledger.post("outing", {
     ...outing,
     reimbursement: "RIMBORSO-USCITA-2026-CROCIERA",
     participants: [{ party: "pty_bruno", paidCash: true }],
   });
   const second = ledger.itemsOf("pty_ivo").at(-1);
   expect(() =>
-    ledger.post("pagamento_istruttore", {
+    ledger.post("instructor_payment", {
       instructor: "pty_ivo",
       date,
       apAllocations: [{ openItemId: second?.id, amountCents: 6000 }],

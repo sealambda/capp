@@ -319,9 +319,9 @@ export function createMembershipRequestsService(deps: {
       newId,
       now,
     });
-    // tesseramento with paidNow: false → creates pending_payment cards + open receivable.
+    // A membership with paidNow: false → creates pending_payment cards + open receivable.
     const charge = (member: string) => ({
-      recipeId: "tesseramento",
+      recipeId: "membership",
       input: { member, date: on, seasonYear: row.seasonYear, cards: requestedCards, paidNow: false },
     });
 

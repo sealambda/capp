@@ -636,7 +636,7 @@ export function createBookkeepingService(deps: {
       if (!can(actor, "bk:operation:void", organization)) {
         // Instructors may only take back their own outing of today, and only if no money moved.
         const settled = await repo.listAllocations({ settlementOperationId: id });
-        if (operation.recipeId !== "uscita_vela" || operation.occurredOn !== today(profile) || settled.length > 0) {
+        if (operation.recipeId !== "outing" || operation.occurredOn !== today(profile) || settled.length > 0) {
           throw new ForbiddenError("Only today's own outings without payments can be voided");
         }
       }
@@ -650,7 +650,7 @@ export function createBookkeepingService(deps: {
           id: newId("jrn"),
           fiscalYear: fiscalYearOf(operation.occurredOn, profile.fiscalYearStartMonth),
           entryDate: operation.occurredOn,
-          narration: `storno ${operation.recipeId}`,
+          narration: `reversal ${operation.recipeId}`,
           reversesEntryId: operation.journalEntryId,
         },
         postings: postings.map((posting) => ({

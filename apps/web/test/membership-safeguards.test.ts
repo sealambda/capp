@@ -289,7 +289,7 @@ describe("seasons and cards", () => {
     const items = await rows<{ id: string }>("select id from bk_open_items where party_id = ?", partyId);
     await alice.bookkeeping.submitOperation({
       ...acme,
-      recipeId: "stralcio_credito",
+      recipeId: "write_off",
       idempotencyKey: key(),
       input: {
         party: partyId,

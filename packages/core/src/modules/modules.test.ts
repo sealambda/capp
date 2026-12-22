@@ -152,14 +152,14 @@ describe("modules", () => {
       newId: (prefix) => `${prefix}_1`,
     });
     const { recipes } = await service.listRecipes();
-    expect(recipes.some((r) => r.recipeId === "uscita_vela")).toBe(false);
-    expect(recipes.some((r) => r.recipeId === "iscrizione_corso_patente")).toBe(false);
-    expect(recipes.some((r) => r.recipeId === "tesseramento")).toBe(true);
-    expect(recipes.some((r) => r.recipeId === "incasso_socio")).toBe(true);
+    expect(recipes.some((r) => r.recipeId === "outing")).toBe(false);
+    expect(recipes.some((r) => r.recipeId === "course_enrollment")).toBe(false);
+    expect(recipes.some((r) => r.recipeId === "membership")).toBe(true);
+    expect(recipes.some((r) => r.recipeId === "member_payment")).toBe(true);
 
     await expect(
       service.submit({
-        recipeId: "iscrizione_corso_patente",
+        recipeId: "course_enrollment",
         input: { member: "pty_1", course: "crs_1", price: "VELA-BASE-2026", date: "2026-06-01" },
         idempotencyKey: "key_disabled_1",
       }),

@@ -45,7 +45,7 @@ const outingPrice = lookupPrice("uscita", { headcount: count("participants") });
 const rentalPrice = lookupPrice("noleggio", { role: pricingRole(ref("party")) });
 
 const instructorPayment: Recipe = {
-  recipeId: "pagamento_istruttore",
+  recipeId: "instructor_payment",
   version: 1,
   category: "treasury_ops",
   fields: {
@@ -119,7 +119,7 @@ const outingParticipantLoop = forEach(
 const reimbursementPrice = lookupPrice("rimborso-uscita", {}, ref("reimbursement"));
 
 const membership: Recipe = {
-  recipeId: "tesseramento",
+  recipeId: "membership",
   version: 1,
   module: "jurisdiction:it-asd",
   category: "member_ops",
@@ -169,7 +169,7 @@ const courseDefaultPrice = lookupPrice("corso", enrolmentFacts, ref("course.defa
 
 /** Any course, sailing as well as licence, for anyone: who holds no card is only pointed out. */
 const courseEnrollment: Recipe = {
-  recipeId: "iscrizione_corso_patente",
+  recipeId: "course_enrollment",
   version: 1,
   module: "activity:courses",
   category: "member_ops",
@@ -225,7 +225,7 @@ const courseEnrollment: Recipe = {
 };
 
 const outing: Recipe = {
-  recipeId: "uscita_vela",
+  recipeId: "outing",
   version: 1,
   module: "activity:sailing",
   category: "outing",
@@ -270,7 +270,7 @@ export const RECIPES: readonly Recipe[] = [
   membership,
   courseEnrollment,
   {
-    recipeId: "incasso_socio",
+    recipeId: "member_payment",
     version: 1,
     category: "member_ops",
     fields: {
@@ -301,7 +301,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   outing,
   {
-    recipeId: "noleggio_barca",
+    recipeId: "boat_rental",
     version: 1,
     module: "activity:sailing",
     category: "member_ops",
@@ -338,7 +338,7 @@ export const RECIPES: readonly Recipe[] = [
     ],
   },
   {
-    recipeId: "spesa_generica",
+    recipeId: "expense",
     version: 1,
     category: "treasury_ops",
     fields: {
@@ -378,7 +378,7 @@ export const RECIPES: readonly Recipe[] = [
     ],
   },
   {
-    recipeId: "vendita_commerciale",
+    recipeId: "commercial_sale",
     version: 1,
     category: "treasury_ops",
     fields: {
@@ -421,7 +421,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   instructorPayment,
   {
-    recipeId: "pagamento_fornitore",
+    recipeId: "supplier_payment",
     version: 1,
     category: "treasury_ops",
     fields: {
@@ -444,7 +444,7 @@ export const RECIPES: readonly Recipe[] = [
   },
   {
     // A student who dropped out before the partner school did anything, an invoice lower than expected.
-    recipeId: "storno_fornitore",
+    recipeId: "supplier_reduction",
     version: 1,
     category: "treasury_ops",
     fields: {
@@ -471,14 +471,14 @@ export const RECIPES: readonly Recipe[] = [
     ],
   },
   {
-    recipeId: "versamento_cassa_banca",
+    recipeId: "cash_deposit",
     version: 1,
     category: "treasury_ops",
     fields: { date, amountCents: money, notes: optionalText },
     steps: [{ step: "transfer", from: val("1000"), to: val("1010"), amount: ref("amountCents") }],
   },
   {
-    recipeId: "rimborso_socio",
+    recipeId: "member_refund",
     version: 1,
     category: "treasury_ops",
     fields: {
@@ -523,7 +523,7 @@ export const RECIPES: readonly Recipe[] = [
     ],
   },
   {
-    recipeId: "regolamento_pos",
+    recipeId: "card_payout",
     version: 1,
     category: "treasury_ops",
     fields: {
@@ -537,7 +537,7 @@ export const RECIPES: readonly Recipe[] = [
     ],
   },
   {
-    recipeId: "gestione_cauzione",
+    recipeId: "deposit_release",
     version: 1,
     module: "activity:sailing",
     category: "treasury_ops",
@@ -578,7 +578,7 @@ export const RECIPES: readonly Recipe[] = [
     rules: [{ rule: "held_deposit", party: "party", boat: "boat", amounts: ["returnCents", "forfeitCents"] }],
   },
   {
-    recipeId: "riversamento_tessere",
+    recipeId: "federation_remittance",
     version: 1,
     module: "jurisdiction:it-asd",
     category: "treasury_ops",
@@ -594,7 +594,7 @@ export const RECIPES: readonly Recipe[] = [
     ],
   },
   {
-    recipeId: "stralcio_credito",
+    recipeId: "write_off",
     version: 1,
     category: "treasury_ops",
     fields: { party, date, openItems: { type: "open_items", party: "party" }, boardResolutionRef: text },
@@ -610,7 +610,7 @@ export const RECIPES: readonly Recipe[] = [
     ],
   },
   {
-    recipeId: "scrittura_manuale",
+    recipeId: "manual_entry",
     version: 1,
     category: "treasury_ops",
     fields: {

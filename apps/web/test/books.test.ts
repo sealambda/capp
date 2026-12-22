@@ -54,7 +54,7 @@ beforeAll(async () => {
   // one operation the year after.
   const anna = await actors.person("Anna Libri");
   const company = await actors.person("Velatech S.r.l.", { tags: ["customer"] });
-  await actors.post("tesseramento", {
+  await actors.post("membership", {
     member: anna,
     date: "2026-01-15",
     seasonYear: 2026,
@@ -62,15 +62,15 @@ beforeAll(async () => {
     paidNow: true,
     paymentMethod: "cash",
   });
-  await actors.post("noleggio_barca", {
+  await actors.post("boat_rental", {
     party: anna,
     boat: boat("B4"),
     date: "2026-06-01",
     depositCents: 20_000,
     depositMethod: "bank_transfer",
   });
-  await actors.post("incasso_socio", { party: anna, date: "2026-06-15", amountCents: 5000, method: "cash" });
-  await actors.post("spesa_generica", {
+  await actors.post("member_payment", { party: anna, date: "2026-06-15", amountCents: 5000, method: "cash" });
+  await actors.post("expense", {
     expenseAccountCode: "5040",
     fiscalNature: "institutional",
     notes: "Cime",
@@ -80,7 +80,7 @@ beforeAll(async () => {
     paidNow: true,
     paymentMethod: "bank_transfer",
   });
-  await actors.post("vendita_commerciale", {
+  await actors.post("commercial_sale", {
     customer: company,
     date: "2026-09-10",
     description: "Team building",
@@ -90,7 +90,7 @@ beforeAll(async () => {
     invoiceRef: "FT 2026/1",
     paidNow: false,
   });
-  await actors.post("incasso_socio", { party: anna, date: "2027-02-01", amountCents: 1000, method: "cash" });
+  await actors.post("member_payment", { party: anna, date: "2027-02-01", amountCents: 1000, method: "cash" });
 });
 
 describe("the books", () => {

@@ -89,7 +89,7 @@ describe("golden scenarios", () => {
       cards: ["CLUB", "UISP"],
       paidNow: false,
     };
-    const operation = await actors.post("tesseramento", card);
+    const operation = await actors.post("membership", card);
 
     expect(await postings(operation.id)).toEqual([
       ["1200", 2000],
@@ -113,14 +113,14 @@ describe("golden scenarios", () => {
     expect(await liquid()).toBe(0);
 
     // Repeating an already-held card for the same season is refused.
-    await expect(actors.post("tesseramento", { ...card, cards: ["UISP"] })).rejects.toMatchObject({
+    await expect(actors.post("membership", { ...card, cards: ["UISP"] })).rejects.toMatchObject({
       code: "DUPLICATE_MEMBERSHIP",
       status: 409,
     });
   });
 
   test("GS-02 a minor's full card set paid by a parent by bank transfer: receipt 2026/0001", async () => {
-    const operation = await actors.post("tesseramento", {
+    const operation = await actors.post("membership", {
       member: people.luca,
       date: "2026-01-12",
       seasonYear: 2026,
@@ -173,7 +173,7 @@ describe("golden scenarios", () => {
       price: "PAT-2026-ENTRO-M",
       date: "2026-02-01",
     };
-    const operation = await actors.post("iscrizione_corso_patente", enrolment);
+    const operation = await actors.post("course_enrollment", enrolment);
 
     expect(await postings(operation.id)).toEqual([
       ["1200", 70_000],
@@ -186,7 +186,7 @@ describe("golden scenarios", () => {
     // Non-blocking warning instead of refusal ("not the data police").
     const uncarded = await alice.bookkeeping.submitOperation({
       ...acme,
-      recipeId: "iscrizione_corso_patente",
+      recipeId: "course_enrollment",
       input: { member: people.dario, course, track: "ext_entro_motore_to_oltre_motore", date: "2026-02-01" },
       idempotencyKey: key(),
     });
@@ -198,7 +198,7 @@ describe("golden scenarios", () => {
 
   test("GS-04 outing with three members, one paying cash at the dock", async () => {
     const operation = await actors.post(
-      "uscita_vela",
+      "outing",
       outing("2026-06-10", b1, [[people.anna, true], [people.bruno], [people.carlo]]),
     );
 
@@ -237,10 +237,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-05 outing with a non-member: a commercial sale, 22% VAT carved out", async () => {
-    const operation = await actors.post(
-      "uscita_vela",
-      outing("2026-06-12", b4, [[people.anna], [people.dario]], CROCIERA),
-    );
+    const operation = await actors.post("outing", outing("2026-06-12", b4, [[people.anna], [people.dario]], CROCIERA));
 
     expect(await postings(operation.id)).toEqual([
       ["1200", 7500],
@@ -267,7 +264,7 @@ describe("golden scenarios", () => {
 
   test("GS-06 partial payment by bank transfer settles the oldest charge first", async () => {
     const payment = { party: people.bruno, date: "2026-06-20", amountCents: 3000, method: "bank_transfer" };
-    const operation = await actors.post("incasso_socio", payment);
+    const operation = await actors.post("member_payment", payment);
 
     expect(await postings(operation.id)).toEqual([
       ["1010", 3000],
@@ -290,7 +287,7 @@ describe("golden scenarios", () => {
 
   test("GS-07 card payment with a provider fee, allocated to a chosen charge", async () => {
     const openItemId = await itemId(people.anna, "Uscita in barca Barca 4 del 2026-06-12");
-    const operation = await actors.post("incasso_socio", {
+    const operation = await actors.post("member_payment", {
       party: people.anna,
       date: "2026-06-21",
       amountCents: 7500,
@@ -311,7 +308,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-08 rental to a non-member with a security deposit in cash", async () => {
-    const operation = await actors.post("noleggio_barca", {
+    const operation = await actors.post("boat_rental", {
       party: people.dario,
       boat: b4,
       date: "2026-07-05",
@@ -334,11 +331,11 @@ describe("golden scenarios", () => {
   test("GS-09 the deposit is returned in part and kept in part", async () => {
     const deposit = { party: people.dario, boat: b4, date: "2026-07-06", method: "cash", reason: "Graffio" };
     await expect(
-      actors.post("gestione_cauzione", { ...deposit, returnCents: 20_000, forfeitCents: 1 }),
+      actors.post("deposit_release", { ...deposit, returnCents: 20_000, forfeitCents: 1 }),
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
-    const operation = await actors.post("gestione_cauzione", { ...deposit, returnCents: 15_000, forfeitCents: 5000 });
+    const operation = await actors.post("deposit_release", { ...deposit, returnCents: 15_000, forfeitCents: 5000 });
 
     expect(await postings(operation.id)).toEqual([
       ["2050", 15_000],
@@ -347,16 +344,16 @@ describe("golden scenarios", () => {
       ["4220", -5000],
     ]);
     expect((await statement(people.dario)).depositsHeldCents).toBe(0);
-    await expect(
-      actors.post("gestione_cauzione", { ...deposit, returnCents: 1, forfeitCents: 0 }),
-    ).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-    });
+    await expect(actors.post("deposit_release", { ...deposit, returnCents: 1, forfeitCents: 0 })).rejects.toMatchObject(
+      {
+        code: "BAD_REQUEST",
+      },
+    );
   });
 
   test("GS-10 expenses: paid on the spot, or owed to a supplier and paid later", async () => {
     const expense = { expenseAccountCode: "5040", fiscalNature: "institutional", notes: "Cime e parabordi" };
-    const paid = await actors.post("spesa_generica", {
+    const paid = await actors.post("expense", {
       ...expense,
       date: "2026-07-07",
       amountCents: 8000,
@@ -369,7 +366,7 @@ describe("golden scenarios", () => {
       ["1000", -8000],
     ]);
 
-    const owed = await actors.post("spesa_generica", {
+    const owed = await actors.post("expense", {
       ...expense,
       date: "2026-07-08",
       amountCents: 20_000,
@@ -383,7 +380,7 @@ describe("golden scenarios", () => {
     ]);
     expect(await openItems(cantiere)).toEqual([["Cime e parabordi", 20_000, 20_000]]);
 
-    const payment = await actors.post("pagamento_fornitore", {
+    const payment = await actors.post("supplier_payment", {
       supplier: cantiere,
       date: "2026-07-10",
       apAllocations: [{ openItemId: await itemId(cantiere, "Cime e parabordi"), amountCents: 20_000 }],
@@ -398,7 +395,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-11 an advance payment, later applied to a charge without a new journal entry", async () => {
-    const advance = await actors.post("incasso_socio", {
+    const advance = await actors.post("member_payment", {
       party: people.elena,
       date: "2026-07-11",
       amountCents: 6000,
@@ -412,7 +409,7 @@ describe("golden scenarios", () => {
     const receipt = await alice.bookkeeping.getReceipt({ ...acme, receiptId: advance.receiptId ?? "" });
     expect(receipt.lines).toEqual([{ description: "Acconto su quote e attività", amountCents: 6000 }]);
 
-    await actors.post("uscita_vela", outing("2026-07-12", b1, [[people.elena]]));
+    await actors.post("outing", outing("2026-07-12", b1, [[people.elena]]));
     expect(await statement(people.elena)).toMatchObject({
       openTotalCents: 15_000,
       unallocatedCreditCents: 6000,
@@ -453,7 +450,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-12 paying an instructor: what they owe is netted, the rest goes out by bank", async () => {
-    const rental = await actors.post("noleggio_barca", { party: ivo, boat: b4, date: "2026-07-13" });
+    const rental = await actors.post("boat_rental", { party: ivo, boat: b4, date: "2026-07-13" });
     // Instructors rent at half price.
     expect(await postings(rental.id)).toEqual([
       ["1200", 7500],
@@ -462,7 +459,7 @@ describe("golden scenarios", () => {
 
     const { operation, warnings } = await alice.bookkeeping.submitOperation({
       ...acme,
-      recipeId: "pagamento_istruttore",
+      recipeId: "instructor_payment",
       idempotencyKey: key(),
       input: {
         instructor: ivo,
@@ -519,12 +516,12 @@ describe("golden scenarios", () => {
   });
 
   test("GS-13 cash goes to the bank, and the card provider pays out less its fee", async () => {
-    const deposit = await actors.post("versamento_cassa_banca", { date: "2026-08-01", amountCents: 5000 });
+    const deposit = await actors.post("cash_deposit", { date: "2026-08-01", amountCents: 5000 });
     expect(await postings(deposit.id)).toEqual([
       ["1010", 5000],
       ["1000", -5000],
     ]);
-    const payout = await actors.post("regolamento_pos", {
+    const payout = await actors.post("card_payout", {
       date: "2026-08-02",
       provider: "pos_card",
       grossCents: 7387,
@@ -540,7 +537,7 @@ describe("golden scenarios", () => {
 
   test("GS-14 a discount lowers what is owed; a refund hands money back", async () => {
     const refund = { incomeAccountCode: "4030", reason: "Uscita interrotta per maltempo" };
-    const discount = await actors.post("rimborso_socio", {
+    const discount = await actors.post("member_refund", {
       ...refund,
       party: people.carlo,
       date: "2026-08-03",
@@ -556,7 +553,7 @@ describe("golden scenarios", () => {
       "credit_note",
     );
 
-    const repaid = await actors.post("rimborso_socio", {
+    const repaid = await actors.post("member_refund", {
       ...refund,
       party: people.anna,
       date: "2026-08-04",
@@ -574,13 +571,13 @@ describe("golden scenarios", () => {
   });
 
   test("GS-15 a commercial sale: half the VAT is owed and 3% of proceeds is the IRES base (L. 398/1991)", async () => {
-    const rental = await actors.post("noleggio_barca", { party: people.dario, boat: b4, date: "2026-09-01" });
+    const rental = await actors.post("boat_rental", { party: people.dario, boat: b4, date: "2026-09-01" });
     expect(await postings(rental.id)).toEqual([
       ["1210", 18_300],
       ["4110", -15_000],
       ["2030", -3300],
     ]);
-    const payment = await actors.post("incasso_socio", {
+    const payment = await actors.post("member_payment", {
       party: people.dario,
       date: "2026-09-02",
       amountCents: 18_300,
@@ -620,7 +617,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-16 the federation's share of the cards is forwarded", async () => {
-    const operation = await actors.post("riversamento_tessere", {
+    const operation = await actors.post("federation_remittance", {
       federation: uisp,
       date: "2026-09-05",
       amountCents: 2400,
@@ -634,7 +631,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-17 an uncollectable charge is written off", async () => {
-    const operation = await actors.post("stralcio_credito", {
+    const operation = await actors.post("write_off", {
       party: people.bruno,
       date: "2026-09-10",
       openItems: [await itemId(people.bruno, "Uscita in barca Barca 1 del 2026-06-10")],
@@ -651,8 +648,8 @@ describe("golden scenarios", () => {
   });
 
   test("GS-18 voiding: the payment first, then the charge; the receipt keeps its number", async () => {
-    const charge = await actors.post("uscita_vela", outing("2026-09-15", b1, [[people.fabio]]));
-    const payment = await actors.post("incasso_socio", {
+    const charge = await actors.post("outing", outing("2026-09-15", b1, [[people.fabio]]));
+    const payment = await actors.post("member_payment", {
       party: people.fabio,
       date: "2026-09-16",
       amountCents: 15_000,
@@ -707,7 +704,7 @@ describe("golden scenarios", () => {
       overrideAmount: 60_000,
       overrideReason: "Convenzione",
     };
-    const operation = await actors.post("iscrizione_corso_patente", enrolment, sara);
+    const operation = await actors.post("course_enrollment", enrolment, sara);
     expect(await postings(operation.id)).toEqual([
       ["1200", 60_000],
       ["4020", -60_000],
@@ -721,7 +718,7 @@ describe("golden scenarios", () => {
     await expect(
       ivoClient.bookkeeping.submitOperation({
         ...acme,
-        recipeId: "uscita_vela",
+        recipeId: "outing",
         idempotencyKey: key(),
         input: { date: "2026-10-02", boat: b1, instructor: ivo, reimbursement: SCUOLA, participants: [special] },
       }),
@@ -730,9 +727,9 @@ describe("golden scenarios", () => {
   });
 
   test("GS-20 a 2026 charge paid in 2027: 2026 by accrual, 2027 by cash, and cash ties out", async () => {
-    await actors.post("uscita_vela", outing("2026-12-20", b1, [[people.carlo]]));
+    await actors.post("outing", outing("2026-12-20", b1, [[people.carlo]]));
     const closing2026 = await liquid();
-    await actors.post("incasso_socio", {
+    await actors.post("member_payment", {
       party: people.carlo,
       date: "2027-01-10",
       amountCents: 15_000,
@@ -797,7 +794,7 @@ describe("golden scenarios", () => {
   const teach = async (instructor: string, dates: string[]) => {
     const student = await actors.member(`Allievo ${dates[0]}`, 2027);
     for (const date of dates) {
-      await actors.post("uscita_vela", {
+      await actors.post("outing", {
         date,
         boat: b4,
         instructor,
@@ -811,7 +808,7 @@ describe("golden scenarios", () => {
 
   test("GS-21 an instructor rents a boat and teaches two outings: netted, the rest paid by bank", async () => {
     marta = await actors.member("Marta Istruttrice", 2027, { tags: ["instructor"] });
-    await actors.post("noleggio_barca", { party: marta, boat: b4, date: "2027-03-01" });
+    await actors.post("boat_rental", { party: marta, boat: b4, date: "2027-03-01" });
     await teach(marta, ["2027-03-05", "2027-03-06"]);
 
     expect((await partyStatement(marta, "2027-03")).summary).toMatchObject({
@@ -825,7 +822,7 @@ describe("golden scenarios", () => {
 
     const [rental] = await openOf(marta, "receivable");
     const lessons = await openOf(marta, "payable");
-    const payment = await actors.post("pagamento_istruttore", {
+    const payment = await actors.post("instructor_payment", {
       instructor: marta,
       date: "2027-03-31",
       apAllocations: lessons.map((item) => ({ openItemId: item.id, amountCents: item.openCents })),
@@ -845,7 +842,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-22 the instructor enrols in a course and nets lesson pay against it, no money moving", async () => {
-    await actors.post("iscrizione_corso_patente", {
+    await actors.post("course_enrollment", {
       member: marta,
       course,
       track: "entro_motore",
@@ -862,7 +859,7 @@ describe("golden scenarios", () => {
     const [courseItem] = await openOf(marta, "receivable");
     const lessons = await openOf(marta, "payable");
     const liquidBefore = await liquid();
-    const netting = await actors.post("pagamento_istruttore", {
+    const netting = await actors.post("instructor_payment", {
       instructor: marta,
       date: "2027-04-30",
       apAllocations: lessons.map((item) => ({ openItemId: item.id, amountCents: item.openCents })),
@@ -882,7 +879,7 @@ describe("golden scenarios", () => {
     await expect(
       alice.bookkeeping.submitOperation({
         ...acme,
-        recipeId: "pagamento_istruttore",
+        recipeId: "instructor_payment",
         input: {
           instructor: marta,
           date: "2027-05-03",
@@ -904,7 +901,7 @@ describe("golden scenarios", () => {
         idempotencyKey: key(),
       })
     ).id;
-    const sale = await actors.post("vendita_commerciale", {
+    const sale = await actors.post("commercial_sale", {
       customer: company,
       date: "2027-05-10",
       description: "Team building",
@@ -931,7 +928,7 @@ describe("golden scenarios", () => {
     ]);
 
     const receiptsBefore = await scalar("select count(*) from bk_receipts");
-    const payment = await actors.post("incasso_socio", {
+    const payment = await actors.post("member_payment", {
       party: company,
       date: "2027-06-05",
       amountCents: 122_000,
@@ -947,7 +944,7 @@ describe("golden scenarios", () => {
   });
 
   test("GS-24 outing with zero students assigned (team building) and instructor fee override", async () => {
-    const operation = await actors.post("uscita_vela", {
+    const operation = await actors.post("outing", {
       date: "2027-06-15",
       boat: b4,
       instructor: ivo,
@@ -976,19 +973,19 @@ describe("golden scenarios", () => {
     };
     const draft = await sara.bookkeeping.submitOperation({
       ...acme,
-      recipeId: "scrittura_manuale",
+      recipeId: "manual_entry",
       input: balanced,
       idempotencyKey: key(),
     });
     expect(draft.operation.status).toBe("draft");
 
-    const posted = await actors.post("scrittura_manuale", balanced);
+    const posted = await actors.post("manual_entry", balanced);
     expect(await postings(posted.id)).toEqual([
       ["5050", 2500],
       ["1000", -2500],
     ]);
     await expect(
-      actors.post("scrittura_manuale", {
+      actors.post("manual_entry", {
         ...balanced,
         lines: [
           { accountCode: "5050", side: "debit", amountCents: 2500 },
@@ -1024,7 +1021,7 @@ describe("golden scenarios", () => {
 
   test("GS-23 course enrolment records first-class included outings credit note", async () => {
     const elenaCredit = await actors.member("Elena Credito", 2027);
-    const enrol = await actors.post("iscrizione_corso_patente", {
+    const enrol = await actors.post("course_enrollment", {
       member: elenaCredit,
       course,
       track: "oltre_motore_vela",
@@ -1040,7 +1037,7 @@ describe("golden scenarios", () => {
     ]);
     expect((await partyStatement(elenaCredit)).receivables.unallocatedCreditCents).toBe(20_000);
     // Outing charged to Elena can be settled with the included outings credit note.
-    await actors.post("uscita_vela", {
+    await actors.post("outing", {
       date: "2027-05-05",
       boat: b1,
       instructor: ivo,
@@ -1063,15 +1060,15 @@ describe("golden scenarios", () => {
 
   test("GS-24 instructor settlement nets AP < AR and collects surplus with receipt in one operation", async () => {
     const inst = await actors.member("Carlo Conguaglio", 2027, { tags: ["instructor"] });
-    await actors.post("uscita_vela", {
+    await actors.post("outing", {
       date: "2027-06-01",
       boat: b1,
       instructor: inst,
       reimbursement: "RIMBORSO-USCITA-2026-SCUOLA",
       participants: [],
     });
-    await actors.post("noleggio_barca", { party: inst, boat: b4, date: "2027-06-02" });
-    await actors.post("noleggio_barca", { party: inst, boat: b4, date: "2027-06-03" });
+    await actors.post("boat_rental", { party: inst, boat: b4, date: "2027-06-02" });
+    await actors.post("boat_rental", { party: inst, boat: b4, date: "2027-06-03" });
 
     const [payable] = await openOf(inst, "payable");
     const receivables = await openOf(inst, "receivable");
@@ -1079,7 +1076,7 @@ describe("golden scenarios", () => {
     expect(receivables.reduce((sum, item) => sum + item.openCents, 0)).toBe(15_000);
 
     await expect(
-      actors.post("pagamento_istruttore", {
+      actors.post("instructor_payment", {
         instructor: inst,
         date: "2027-06-10",
         apAllocations: [{ openItemId: payable?.id ?? "", amountCents: 4000 }],
@@ -1087,7 +1084,7 @@ describe("golden scenarios", () => {
       }),
     ).rejects.toMatchObject({ code: "PAYMENT_METHOD_REQUIRED" });
 
-    const settled = await actors.post("pagamento_istruttore", {
+    const settled = await actors.post("instructor_payment", {
       instructor: inst,
       date: "2027-06-10",
       apAllocations: [{ openItemId: payable?.id ?? "", amountCents: 4000 }],
@@ -1126,7 +1123,7 @@ describe("golden scenarios", () => {
     const enrol = async (name: string, extra: object = {}) => {
       const member = await actors.member(name, year);
       const enrolment = { member, course, price: "PAT-2028-PARTNER", date: `${year}-02-01`, ...extra };
-      return { member, operation: await actors.post("iscrizione_corso_patente", enrolment) };
+      return { member, operation: await actors.post("course_enrollment", enrolment) };
     };
     const sofia = await enrol("Sofia Partner");
     await enrol("Tito Ritirato");
@@ -1146,7 +1143,7 @@ describe("golden scenarios", () => {
     // Uma never paid and never came: voiding her enrolment takes both sides back.
     await voidOperation(uma.operation.id);
     // Tito dropped out, and what he owes is settled apart: only the partner's part is taken back.
-    const dropout = await actors.post("storno_fornitore", {
+    const dropout = await actors.post("supplier_reduction", {
       supplier: partner,
       date: `${year}-03-01`,
       reductions: [{ openItemId: await itemId(partner, `${name} – Tito Ritirato`), amountCents: 25_000 }],
@@ -1159,7 +1156,7 @@ describe("golden scenarios", () => {
     expect(dropout.summaryIt).toBe("250,00\u00a0€ in meno da pagare a Scuola Nautica Partner: Ritirato.");
     expect(await openItems(partner)).toEqual([owed("Sofia Partner"), owed("Tito Ritirato", 0)]);
 
-    await actors.post("pagamento_fornitore", {
+    await actors.post("supplier_payment", {
       supplier: partner,
       date: `${year}-04-01`,
       apAllocations: [{ openItemId: await itemId(partner, `${name} – Sofia Partner`), amountCents: 25_000 }],

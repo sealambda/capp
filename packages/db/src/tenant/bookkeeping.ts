@@ -96,7 +96,7 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
       .where(and(tenant(bkOpenItems), ne(bkOpenItems.status, "voided"), where));
 
   /**
-   * Activates `pending_payment` cards whose `tesseramento` open items are now completely paid. A debt
+   * Activates `pending_payment` cards whose `membership` open items are now completely paid. A debt
    * the club gave up on is not a payment: that card stays pending.
    */
   const activateSettledMemberships = (openItemsWhere: SQL) =>

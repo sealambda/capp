@@ -22,7 +22,7 @@ const notFound = { code: "NOT_FOUND", status: 404 };
 const submit = (client: AppRouterClient, recipeId: string, input: Record<string, unknown>, idempotencyKey = key()) =>
   client.bookkeeping.submitOperation({ ...acme, recipeId, input, idempotencyKey });
 const pay = (party: string, date: string, amountCents: number, method = "bank_transfer") =>
-  actors.post("incasso_socio", { party, date, amountCents, method });
+  actors.post("member_payment", { party, date, amountCents, method });
 const count = (table: string) => scalar(`select count(*) from ${table}`);
 const receiptOf = async (operation: { receiptId: string | null }) =>
   alice.bookkeeping.getReceipt({ ...acme, receiptId: operation.receiptId ?? "" });
@@ -60,7 +60,7 @@ describe("database triggers", () => {
 
   beforeAll(async () => {
     // A draft has no journal entry yet: the raw entries below hang off it.
-    const draft = await submit(ivoClient, "incasso_socio", {
+    const draft = await submit(ivoClient, "member_payment", {
       party: ivo,
       date: "2026-03-01",
       amountCents: 100,
@@ -161,7 +161,7 @@ describe("database triggers", () => {
   });
 
   test("an open item cannot be allocated beyond its amount, nor a payment beyond its own", async () => {
-    const rental = await actors.post("noleggio_barca", {
+    const rental = await actors.post("boat_rental", {
       party: ivo,
       boat: String(await scalar("select id from flt_boats where organization_id = 'org_acme' and code = 'B4'")),
       date: "2026-03-03",
@@ -184,7 +184,7 @@ describe("database triggers", () => {
     await expect(allocate(item, settlement, 1)).rejects.toThrow(/OPEN_ITEM_OVERALLOCATED/);
 
     // The first payment of this suite (1000, unallocated) cannot settle more than it brought in.
-    const other = await actors.post("noleggio_barca", {
+    const other = await actors.post("boat_rental", {
       party: ivo,
       boat: String(await scalar("select id from flt_boats where organization_id = 'org_acme' and code = 'B4'")),
       date: "2026-03-05",
@@ -204,11 +204,11 @@ describe("idempotency", () => {
   test("the same key and payload returns the first operation; another payload is a conflict", async () => {
     const idempotencyKey = key();
     const input = { date: "2026-04-01", amountCents: 2500, notes: "Incasso del sabato" };
-    const first = await submit(alice, "versamento_cassa_banca", input, idempotencyKey);
+    const first = await submit(alice, "cash_deposit", input, idempotencyKey);
     // Same content, keys in another order: still the same request.
     const again = await submit(
       alice,
-      "versamento_cassa_banca",
+      "cash_deposit",
       { notes: "Incasso del sabato", amountCents: 2500, date: "2026-04-01" },
       idempotencyKey,
     );
@@ -219,14 +219,12 @@ describe("idempotency", () => {
       await scalar("select count(*) from bk_journal_entries where source_operation_id = ?", first.operation.id),
     ).toBe(1);
 
-    await expect(
-      submit(alice, "versamento_cassa_banca", { ...input, amountCents: 2600 }, idempotencyKey),
-    ).rejects.toMatchObject({
+    await expect(submit(alice, "cash_deposit", { ...input, amountCents: 2600 }, idempotencyKey)).rejects.toMatchObject({
       code: "IDEMPOTENCY_CONFLICT",
       status: 409,
     });
     await expect(
-      submit(alice, "regolamento_pos", { date: "2026-04-01", provider: "stripe", grossCents: 2500 }, idempotencyKey),
+      submit(alice, "card_payout", { date: "2026-04-01", provider: "stripe", grossCents: 2500 }, idempotencyKey),
     ).rejects.toMatchObject({
       code: "IDEMPOTENCY_CONFLICT",
     });
@@ -239,9 +237,7 @@ describe("idempotency", () => {
   test("a double tap, both requests in flight at once, records one operation", async () => {
     const idempotencyKey = key();
     const input = { date: "2026-04-02", amountCents: 700 };
-    const results = await Promise.all(
-      [1, 2, 3].map(() => submit(alice, "versamento_cassa_banca", input, idempotencyKey)),
-    );
+    const results = await Promise.all([1, 2, 3].map(() => submit(alice, "cash_deposit", input, idempotencyKey)));
 
     expect(new Set(results.map((result) => result.operation.id)).size).toBe(1);
     expect(
@@ -255,8 +251,8 @@ describe("idempotency", () => {
   test("the receipt of a replayed payment is the original one", async () => {
     const idempotencyKey = key();
     const input = { party: ivo, date: "2026-04-03", amountCents: 300, method: "bank_transfer" };
-    const first = await submit(alice, "incasso_socio", input, idempotencyKey);
-    const again = await submit(alice, "incasso_socio", input, idempotencyKey);
+    const first = await submit(alice, "member_payment", input, idempotencyKey);
+    const again = await submit(alice, "member_payment", input, idempotencyKey);
     expect(again.operation.receiptId).toBe(first.operation.receiptId);
     expect(first.operation.receiptId).toMatch(/^rcp_/);
   });
@@ -265,11 +261,11 @@ describe("idempotency", () => {
     const idempotencyKey = key();
     const member = await actors.person("Tessera Ripetuta");
     const card = { member, date: "2026-04-04", seasonYear: 2026, cards: ["CLUB", "UISP"], paidNow: false };
-    const first = await submit(alice, "tesseramento", card, idempotencyKey);
+    const first = await submit(alice, "membership", card, idempotencyKey);
     // Sent as new it would be a second card for the season: a retry is answered before it is checked.
-    expect((await submit(alice, "tesseramento", card, idempotencyKey)).operation.id).toBe(first.operation.id);
+    expect((await submit(alice, "membership", card, idempotencyKey)).operation.id).toBe(first.operation.id);
     // Sara records cards too, but the key is Alice's: guessing it shows her nothing.
-    await expect(submit(sara, "tesseramento", card, idempotencyKey)).rejects.toMatchObject({
+    await expect(submit(sara, "membership", card, idempotencyKey)).rejects.toMatchObject({
       code: "IDEMPOTENCY_CONFLICT",
     });
   });
@@ -292,7 +288,7 @@ describe("cash limit", () => {
     // The limit is on cash only.
     expect((await pay(ivo, "2026-04-10", 100_000)).status).toBe("posted");
     await expect(
-      actors.post("spesa_generica", {
+      actors.post("expense", {
         date: "2026-04-11",
         expenseAccountCode: "5040",
         amountCents: 100_000,
@@ -339,7 +335,7 @@ describe("tenant isolation", () => {
     const post = (recipeId: string, input: Record<string, unknown>) =>
       bob.bookkeeping.submitOperation({ ...globex, recipeId, input, idempotencyKey: key() });
     await expect(
-      post("incasso_socio", { party: ivo, date: "2026-05-01", amountCents: 100, method: "cash" }),
+      post("member_payment", { party: ivo, date: "2026-05-01", amountCents: 100, method: "cash" }),
     ).rejects.toMatchObject(notFound);
     const acmeBoat = String(
       await scalar("select id from flt_boats where organization_id = 'org_acme' and code = 'B1'"),
@@ -363,12 +359,12 @@ describe("tenant isolation", () => {
       })
     ).id;
     expect(mario).not.toBe(acmeGuest.id);
-    await expect(post("noleggio_barca", { party: mario, boat: acmeBoat, date: "2026-05-01" })).rejects.toMatchObject(
+    await expect(post("boat_rental", { party: mario, boat: acmeBoat, date: "2026-05-01" })).rejects.toMatchObject(
       notFound,
     );
     const acmeItem = String(await scalar("select id from bk_open_items where organization_id = 'org_acme' limit 1"));
     await expect(
-      post("incasso_socio", {
+      post("member_payment", {
         party: mario,
         date: "2026-05-01",
         amountCents: 100,
@@ -391,7 +387,7 @@ describe("tenant isolation", () => {
     const before = await balance(["1010"]);
     const { operation } = await bob.bookkeeping.submitOperation({
       ...globex,
-      recipeId: "versamento_cassa_banca",
+      recipeId: "cash_deposit",
       input: { date: "2026-05-02", amountCents: 900 },
       idempotencyKey: key(),
     });
@@ -443,7 +439,7 @@ describe("tenant isolation", () => {
     );
     expect(await scalar("select count(*) from crs_courses where organization_id = ?", created?.id ?? "")).toBe(3);
     const { recipes } = await bob.bookkeeping.listRecipes({ orgSlug: "solo-corsi" });
-    expect(recipes.map((recipe) => recipe.recipeId)).not.toContain("uscita_vela");
+    expect(recipes.map((recipe) => recipe.recipeId)).not.toContain("outing");
   });
 
   test("an organization whose books cannot be set up is not left behind without them", async () => {
@@ -565,7 +561,7 @@ describe("receipts", () => {
         }),
       )
       .run();
-    const operation = await actors.post("incasso_socio", {
+    const operation = await actors.post("member_payment", {
       party: luca,
       date: "2032-02-01",
       amountCents: 12_000,
@@ -594,7 +590,7 @@ describe("receipts", () => {
       ],
     });
 
-    const cash = await actors.post("incasso_socio", {
+    const cash = await actors.post("member_payment", {
       party: luca,
       date: "2032-02-02",
       amountCents: 3000,
@@ -609,7 +605,7 @@ describe("receipts", () => {
 
     // Money from someone who is not a member is a commercial advance: no members' receipt.
     const guest = await actors.person("Ospite Senza Tessera");
-    const advance = await actors.post("incasso_socio", {
+    const advance = await actors.post("member_payment", {
       party: guest,
       date: "2032-02-03",
       amountCents: 500,
@@ -645,7 +641,7 @@ describe("instructor reimbursements", () => {
     const boat = String(await scalar("select id from flt_boats where organization_id = 'org_acme' and code = 'B4'"));
     const guest = await actors.person("Ospite Crociera");
     for (let day = 1; day <= 7; day++) {
-      await actors.post("uscita_vela", {
+      await actors.post("outing", {
         date: `2034-05-0${day}`,
         boat,
         instructor: ivo,
@@ -657,7 +653,7 @@ describe("instructor reimbursements", () => {
       (item) => item.itemDate.startsWith("2034-05"),
     );
     const settle = (items: typeof payables, date: string) =>
-      submit(alice, "pagamento_istruttore", {
+      submit(alice, "instructor_payment", {
         instructor: ivo,
         date,
         apAllocations: items.map((item) => ({ openItemId: item.id, amountCents: item.openCents })),
@@ -677,7 +673,7 @@ describe("instructor reimbursements", () => {
 
     // What the same person is paid as a supplier is no reimbursement: it does not count here either.
     await alice.directory.updateParty({ ...acme, id: ivo, tags: ["instructor", "supplier"] });
-    await actors.post("spesa_generica", {
+    await actors.post("expense", {
       date: "2034-06-01",
       expenseAccountCode: "5040",
       amountCents: 50_000,
@@ -687,7 +683,7 @@ describe("instructor reimbursements", () => {
       invoiceRef: "FT 1",
       notes: "Vele",
     });
-    await actors.post("uscita_vela", {
+    await actors.post("outing", {
       date: "2034-06-02",
       boat,
       instructor: ivo,
@@ -699,7 +695,7 @@ describe("instructor reimbursements", () => {
     );
     const allocations = (items: typeof june) =>
       items.map((item) => ({ openItemId: item.id, amountCents: item.openCents }));
-    await submit(alice, "pagamento_fornitore", {
+    await submit(alice, "supplier_payment", {
       supplier: ivo,
       date: "2034-06-10",
       apAllocations: allocations(june.filter((item) => item.itemDate === "2034-06-01")),

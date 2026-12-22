@@ -238,10 +238,10 @@ describe("private API key intake, anti-enumeration, approval and payment finaliz
       matchedParty: { id: approved.partyId },
     });
 
-    // Record payment via incasso_socio → atomically activates cards + issues receipt.
+    // Record payment via member_payment → atomically activates cards + issues receipt.
     const payment = await alice.bookkeeping.submitOperation({
       ...acme,
-      recipeId: "incasso_socio",
+      recipeId: "member_payment",
       idempotencyKey: key(),
       input: {
         party: approved.partyId,
@@ -356,7 +356,7 @@ describe("automated self-service renewal and mid-year card add-on", () => {
     });
     const pay = await alice.bookkeeping.submitOperation({
       ...acme,
-      recipeId: "incasso_socio",
+      recipeId: "member_payment",
       idempotencyKey: key(),
       input: {
         party: "pty_acme_marco",

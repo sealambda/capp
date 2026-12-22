@@ -33,7 +33,7 @@ All procedures mount under `orgProcedure` (`/api/rest/orgs/{orgSlug}/...` and `/
 * **Idempotency key per form mount:** Generate `crypto.randomUUID()` when the form opens and reuse it on retry taps so weak dock signal never double-posts.
 
 
-* **Auto-defaults:** `uscita_vela` pre-selects `instructor` from `directory.getPartyByUserId(session.user.id)`; `incasso_socio` pre-checks open AR items FIFO and fills the total; `versamento_cassa_banca` shows current cash-box balance as a one-tap chip.
+* **Auto-defaults:** `outing` pre-selects `instructor` from `directory.getPartyByUserId(session.user.id)`; `member_payment` pre-checks open AR items FIFO and fills the total; `cash_deposit` shows current cash-box balance as a one-tap chip.
 * **Draft Inbox (`inbox.tsx`):** Lists `status = "draft"` operations showing `summaryIt`, creator/channel badge (`AI` / `Staff`), and a single **Conferma e registra** button alongside **Modifica** / **Scarta**.
 
 ## 3. Ordered Delivery Plan (5 Vertical Slices)
@@ -58,16 +58,16 @@ Build strictly in this order; each slice follows `capp`'s 7-step feature vertica
 
 ### Slice 2 — Dock MVP (Member & Outing Operations)
 
-* **Deliverables:** RBAC rules in `packages/core/src/rbac.ts`, oRPC routes (`directory.*`, `submitOperation`, `listOperations`, `memberStatement`), mobile UI for `uscita_vela`, `tesseramento`, `iscrizione_corso_patente`, `incasso_socio`, `noleggio_barca`, and `members.$partyId.tsx`.
+* **Deliverables:** RBAC rules in `packages/core/src/rbac.ts`, oRPC routes (`directory.*`, `submitOperation`, `listOperations`, `memberStatement`), mobile UI for `outing`, `membership`, `course_enrollment`, `member_payment`, `boat_rental`, and `members.$partyId.tsx`.
 * **Verification:**
-* Playwright E2E test: instructor logs a 3-member `uscita_vela` (1 spot cash) -> member statement shows 0 for cash payer and €50 open for unpaid members -> secretary records partial bank payment -> balance updates accurately.
+* Playwright E2E test: instructor logs a 3-member `outing` (1 spot cash) -> member statement shows 0 for cash payer and €50 open for unpaid members -> secretary records partial bank payment -> balance updates accurately.
 * RBAC test matrix: instructor cannot post another instructor's outing or override prices; non-member outing automatically splits 22% VAT onto `4110` + `2030`.
 
 
 
 ### Slice 3 — Receipts & Treasurer Month-End Close
 
-* **Deliverables:** `receipts.ts` + printable receipt view (`/receipts/$receiptId`), remaining recipes (`spesa_generica`, `pagamento_istruttore` with netting, `pagamento_fornitore`, `versamento_cassa_banca`, `rimborso_socio`, `regolamento_pos`, `gestione_cauzione`, `riversamento_tessere`, `stralcio_credito`), `voidOperation`, `applyCredit`, `instructors.$partyId.tsx` (with €400/mo meter).
+* **Deliverables:** `receipts.ts` + printable receipt view (`/receipts/$receiptId`), remaining recipes (`expense`, `instructor_payment` with netting, `supplier_payment`, `cash_deposit`, `member_refund`, `card_payout`, `deposit_release`, `federation_remittance`, `write_off`), `voidOperation`, `applyCredit`, `instructors.$partyId.tsx` (with €400/mo meter).
 * **Verification:**
 * Sequential gapless receipt numbering verified across concurrent/repeated posts and voids (`voided` receipt keeps its number).
 * Youth-sport receipt test (`payer !== beneficiary`) renders both beneficiary details, payer CF, traceability label, VAT 2036 legend, and Art. 27-bis bollo legend.
