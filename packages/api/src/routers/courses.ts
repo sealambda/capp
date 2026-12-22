@@ -99,6 +99,12 @@ export const coursesRouter = {
     .handler(({ context, input: { orgSlug: _, id, ...participant } }) =>
       context.courses.addParticipant(id, participant),
     ),
+  /** Charges a participant for the course. Safe to repeat: an enrolment is charged once. */
+  chargeParticipant: courses
+    .route({ method: "POST", path: `${path}/{id}/participants/{enrollmentId}/charge`, tags })
+    .input(orgInput.extend({ id: z.string().min(1).max(64), enrollmentId: z.string().min(1).max(64) }))
+    .output(z.object({ participants: z.array(participantOutput), warnings: z.array(z.string()) }))
+    .handler(({ context, input }) => context.courses.chargeParticipant(input.id, input.enrollmentId)),
   /** Removes an unbilled participant from a course instance roster. */
   removeParticipant: courses
     .route({ method: "DELETE", path: `${path}/{id}/participants/{enrollmentId}`, tags })

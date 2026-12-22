@@ -83,7 +83,14 @@ export const createServices = ({
       profile,
     }),
     fleet: createFleetService({ actor, fleet: tenantDb.fleet }),
-    courses: createCoursesService({ actor, courses: tenantDb.courses, newId }),
+    courses: createCoursesService({
+      actor,
+      courses: tenantDb.courses,
+      bookkeeping: tenantDb.bookkeeping,
+      submit: bookkeeping.submit,
+      profile,
+      newId,
+    }),
     bookkeeping,
     books: createBooksService({
       actor,

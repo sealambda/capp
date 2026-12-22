@@ -1,5 +1,7 @@
 import { z } from "zod";
-import type { CourseRef, CoursesPort } from "./bookkeeping/ports.ts";
+import type { BookkeepingRepo, CourseRef, CoursesPort, OrgProfilePort } from "./bookkeeping/ports.ts";
+import type { createBookkeepingService } from "./bookkeeping/service.ts";
+import { todayInTimeZone } from "./bookkeeping/types.ts";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
 import { type Actor, authorize } from "./rbac.ts";
 
@@ -209,10 +211,17 @@ export const instantiateCourseInput = z.object({
 export function createCoursesService({
   actor,
   courses,
+  bookkeeping,
+  submit,
+  profile,
   newId,
 }: {
   actor: Actor;
   courses: CoursesRepo;
+  bookkeeping: Pick<BookkeepingRepo, "findOperation">;
+  /** The bookkeeping service's: what charges someone for a course. */
+  submit: ReturnType<typeof createBookkeepingService>["submit"];
+  profile: OrgProfilePort;
   newId: (prefix: string) => string;
 }) {
   const organization = { organizationId: actor.organizationId };
@@ -315,6 +324,37 @@ export function createCoursesService({
         throw new ConflictError("This person is already enrolled in this course");
       }
       throw new NotFoundError("Person not found");
+    },
+
+    /**
+     * Charges someone on the roster for the course: their own price, or else what the recipe finds.
+     * One key per enrolment, so asking again (a double tap, a lost response) never charges twice.
+     */
+    async chargeParticipant(courseId: string, enrollmentId: string) {
+      authorize(actor, "courses:manage", organization);
+      const course = await courses.getCourse(courseId);
+      if (!course) throw new NotFoundError("Course not found");
+      const idempotencyKey = `enrollment_${enrollmentId}`;
+      const charged = await bookkeeping.findOperation({ idempotencyKey });
+      if (charged?.status === "voided") throw new ConflictError("That charge was cancelled: add the person again");
+      let warnings: string[] = [];
+      if (!charged) {
+        const participant = (await courses.listCourseEnrollments(courseId)).find((row) => row.id === enrollmentId);
+        if (!participant) throw new NotFoundError("Enrollment not found");
+        if (participant.sourceOperationId) throw new ConflictError("This enrollment is already charged");
+        ({ warnings } = await submit({
+          recipeId: "iscrizione_corso_patente",
+          idempotencyKey,
+          input: {
+            member: participant.partyId,
+            course: courseId,
+            date: course.startDate ?? todayInTimeZone((await profile.getProfile()).timeZone),
+            ...(participant.track ? { track: participant.track } : {}),
+            ...(participant.priceCents === null ? {} : { overrideAmount: participant.priceCents }),
+          },
+        }));
+      }
+      return { participants: await courses.listCourseEnrollments(courseId), warnings };
     },
 
     async removeParticipant(courseId: string, enrollmentId: string) {

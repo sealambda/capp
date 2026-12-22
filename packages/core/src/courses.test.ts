@@ -149,7 +149,15 @@ describe("courses service", () => {
   test("creates templates, instantiates courses with price override & participants, and manages roster", async () => {
     let seq = 0;
     const repo = memoryCoursesRepo();
-    const service = createCoursesService({ actor: actor("admin"), courses: repo, newId: (p) => `${p}_${++seq}` });
+    const service = createCoursesService({
+      actor: actor("admin"),
+      courses: repo,
+      newId: (p) => `${p}_${++seq}`,
+      // Charging is covered against the real ledger, in apps/web/test/courses-and-preferences.test.ts.
+      bookkeeping: { findOperation: async () => undefined },
+      submit: () => Promise.reject(new Error("not used")),
+      profile: { getProfile: () => Promise.reject(new Error("not used")) },
+    });
 
     const template = await service.saveTemplate({
       code: "PATENTE",

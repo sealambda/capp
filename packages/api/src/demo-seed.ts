@@ -125,7 +125,14 @@ function createHarness(db: Db, storage: StoragePort) {
       courses: tenantDb.courses,
       staff: staffFor(actor.userId),
     });
-    const courses = createCoursesService({ actor, courses: tenantDb.courses, newId });
+    const courses = createCoursesService({
+      actor,
+      courses: tenantDb.courses,
+      bookkeeping: tenantDb.bookkeeping,
+      submit: bookkeeping.submit,
+      profile,
+      newId,
+    });
     const fleet = createFleetService({ actor, fleet: tenantDb.fleet });
     const membership = createMembershipService({
       actor,

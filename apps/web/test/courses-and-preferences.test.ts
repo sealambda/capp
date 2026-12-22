@@ -3,7 +3,7 @@ import type { AppRouterClient } from "@capp/api";
 import { createDb } from "@capp/api/runtime";
 import { seed } from "@capp/api/testing";
 import { beforeAll, describe, expect, test } from "vitest";
-import { acme, createActors, key, signIn } from "./ledger.ts";
+import { acme, createActors, key, openItems, signIn } from "./ledger.ts";
 
 let alice: AppRouterClient;
 let sara: AppRouterClient;
@@ -107,6 +107,46 @@ describe("course templates and instances", () => {
     // Cross-tenant isolation: Bob cannot see Acme's course.
     await expect(bob.courses.getCourse({ ...acme, id: course.id })).rejects.toMatchObject(forbidden);
     await expect(bob.courses.getCourse({ ...globex, id: course.id })).rejects.toMatchObject(notFound);
+  });
+
+  test("charging someone on the roster twice charges them once, at their own price or the course's", async () => {
+    const member = await actors.member("Doppia Risposta");
+    const discounted = await actors.member("Prezzo Suo");
+    const { course, participants } = await sara.courses.instantiateCourse({
+      ...acme,
+      templateId: null,
+      code: "CARICO",
+      name: "Corso da addebitare",
+      startDate: "2026-07-04",
+      defaultPriceCode: "VELA-BASE-2026",
+      participants: [{ partyId: member }, { partyId: discounted, priceCents: 20_000 }],
+    });
+    const enrollment = (partyId: string) => participants.find((row) => row.partyId === partyId)?.id ?? "";
+    const charge = (client: AppRouterClient, enrollmentId: string, org: { orgSlug: string } = acme) =>
+      client.courses.chargeParticipant({ ...org, id: course.id, enrollmentId });
+
+    // Two taps at once, then a colleague who still sees the old roster.
+    const first = await Promise.all([charge(sara, enrollment(member)), charge(sara, enrollment(member))]);
+    const again = await charge(alice, enrollment(member));
+    expect(again.participants).toEqual(first[0].participants);
+    expect(again.participants.filter((row) => row.partyId === member)).toMatchObject([
+      { sourceOperationId: expect.stringMatching(/^opr_/) },
+    ]);
+    expect(await openItems(member)).toEqual([["Corso da addebitare", 25_000, 25_000]]);
+
+    await charge(sara, enrollment(discounted));
+    expect(await openItems(discounted)).toEqual([["Corso da addebitare", 20_000, 20_000]]);
+
+    // A cancelled charge is not brought back by a late retry.
+    const operationId = again.participants.find((row) => row.partyId === member)?.sourceOperationId ?? "";
+    await alice.bookkeeping.voidOperation({ ...acme, id: operationId, reason: "Errore" });
+    await expect(charge(sara, enrollment(member))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await openItems(member)).toEqual([]);
+
+    await expect(charge(sara, "enr_nobody")).rejects.toMatchObject(notFound);
+    await expect(charge(ivoClient, enrollment(member))).rejects.toMatchObject(forbidden);
+    await expect(charge(bob, enrollment(member))).rejects.toMatchObject(forbidden);
+    await expect(charge(bob, enrollment(member), globex)).rejects.toMatchObject(notFound);
   });
 
   test("a course takes people of its own club only, each of them once", async () => {

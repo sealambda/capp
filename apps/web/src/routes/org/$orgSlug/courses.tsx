@@ -41,7 +41,6 @@ import { client, orpc } from "~/lib/orpc.ts";
 type Course = Awaited<ReturnType<AppRouterClient["courses"]["listCourses"]>>[number];
 type Template = Awaited<ReturnType<AppRouterClient["courses"]["listTemplates"]>>[number];
 type Price = Awaited<ReturnType<AppRouterClient["bookkeeping"]["listPrices"]>>[number];
-type Participant = Awaited<ReturnType<AppRouterClient["courses"]["getCourse"]>>["participants"][number];
 
 const coursesQuery = (orgSlug: string) => orpc.courses.listCourses.queryOptions({ input: { orgSlug } });
 const templatesQuery = (orgSlug: string) => orpc.courses.listTemplates.queryOptions({ input: { orgSlug } });
@@ -418,7 +417,7 @@ function InstantiateCourseForm({
         Boolean(p.partyId),
       );
       try {
-        const { course } = await client.courses.instantiateCourse({
+        const { course, participants: enrolled } = await client.courses.instantiateCourse({
           orgSlug,
           templateId: templateId || null,
           code: value.code,
@@ -432,34 +431,18 @@ function InstantiateCourseForm({
             priceCents: p.priceCents ?? null,
           })),
         });
-        if (chargeNow && validParticipants.length > 0) {
-          const allWarnings: string[] = [];
-          for (const p of validParticipants) {
-            const trackPrice =
-              isPatente && p.track
-                ? prices.find((pr) => pr.tags.includes("patente") && pr.conditions.track === p.track && !pr.retiredOn)
-                : undefined;
-            const override = p.priceCents ?? defaultPriceCents;
-            const result = await client.bookkeeping.submitOperation({
-              orgSlug,
-              recipeId: "iscrizione_corso_patente",
-              idempotencyKey: crypto.randomUUID(),
-              input: {
-                member: p.partyId,
-                course: course.id,
-                date: value.startDate || today(),
-                ...(isPatente && p.track ? { track: p.track } : {}),
-                ...(trackPrice
-                  ? { price: trackPrice.code }
-                  : selectedTemplate?.defaultPriceCode
-                    ? { price: selectedTemplate.defaultPriceCode }
-                    : {}),
-                ...(override !== undefined ? { overrideAmount: override } : {}),
-              },
-            });
-            allWarnings.push(...result.warnings);
+        // The course exists from here on: whoever could not be charged still can be, from its roster.
+        if (chargeNow) {
+          const warnings = new Set<string>();
+          try {
+            for (const { id: enrollmentId } of enrolled) {
+              const charged = await client.courses.chargeParticipant({ orgSlug, id: course.id, enrollmentId });
+              for (const warning of charged.warnings) warnings.add(warning);
+            }
+          } catch (error) {
+            showError(error);
           }
-          showWarnings([...new Set(allWarnings)]);
+          showWarnings([...warnings]);
         }
         await refresh();
         toast.success(m.crs_instance_created({ name: course.name }));
@@ -641,35 +624,20 @@ function CourseRosterDialog({
   const trackPriceOf = (track: string) =>
     prices.find((p) => p.tags.includes("patente") && p.conditions.track === track && !p.retiredOn);
 
-  async function chargeParticipant(p: Participant) {
-    setBusyId(p.id);
+  async function charge(enrollmentId: string) {
+    const { warnings } = await client.courses.chargeParticipant({ orgSlug, id: course.id, enrollmentId });
+    showWarnings(warnings);
+  }
+
+  async function chargeParticipant(enrollmentId: string) {
+    setBusyId(enrollmentId);
     try {
-      const trackPrice = p.track ? trackPriceOf(p.track) : undefined;
-      const override = p.priceCents ?? course.defaultPriceCents ?? undefined;
-      const { warnings } = await client.bookkeeping.submitOperation({
-        orgSlug,
-        recipeId: "iscrizione_corso_patente",
-        idempotencyKey: crypto.randomUUID(),
-        input: {
-          member: p.partyId,
-          course: course.id,
-          date: course.startDate || today(),
-          ...(p.track ? { track: p.track } : {}),
-          ...(trackPrice
-            ? { price: trackPrice.code }
-            : course.defaultPriceCode
-              ? { price: course.defaultPriceCode }
-              : {}),
-          ...(override !== undefined ? { overrideAmount: override } : {}),
-        },
-      });
-      await refresh();
-      await detail.refetch();
+      await charge(enrollmentId);
       toast.success(m.crs_participant_charged());
-      showWarnings(warnings);
     } catch (error) {
       showError(error);
     } finally {
+      await refresh();
       setBusyId(null);
     }
   }
@@ -692,46 +660,25 @@ function CourseRosterDialog({
     if (!newPartyId) return;
     setBusyId("add");
     try {
-      await client.courses.addParticipant({
+      const added = await client.courses.addParticipant({
         orgSlug,
         id: course.id,
         partyId: newPartyId,
         track: isPatente && newTrack ? (newTrack as (typeof PATENTE_TRACK_CODES)[number]) : null,
         priceCents: newPriceCents ?? null,
       });
-      if (newChargeNow) {
-        const trackPrice = isPatente && newTrack ? trackPriceOf(newTrack) : undefined;
-        const override = newPriceCents ?? course.defaultPriceCents ?? undefined;
-        const { warnings } = await client.bookkeeping.submitOperation({
-          orgSlug,
-          recipeId: "iscrizione_corso_patente",
-          idempotencyKey: crypto.randomUUID(),
-          input: {
-            member: newPartyId,
-            course: course.id,
-            date: course.startDate || today(),
-            ...(isPatente && newTrack ? { track: newTrack } : {}),
-            ...(trackPrice
-              ? { price: trackPrice.code }
-              : course.defaultPriceCode
-                ? { price: course.defaultPriceCode }
-                : {}),
-            ...(override !== undefined ? { overrideAmount: override } : {}),
-          },
-        });
-        showWarnings(warnings);
-      }
-      await refresh();
-      await detail.refetch();
       setNewPartyId(undefined);
       setNewTrack("");
       setNewPriceCents(undefined);
       setNewChargeNow(false);
       setAdding(false);
       toast.success(m.crs_participant_added());
+      const enrollment = added.find((row) => row.partyId === newPartyId);
+      if (newChargeNow && enrollment) await charge(enrollment.id);
     } catch (error) {
       showError(error);
     } finally {
+      await refresh();
       setBusyId(null);
     }
   }
@@ -872,7 +819,7 @@ function CourseRosterDialog({
                             variant="outline"
                             size="sm"
                             disabled={busyId === p.id}
-                            onClick={() => void chargeParticipant(p)}
+                            onClick={() => void chargeParticipant(p.id)}
                           >
                             {m.crs_charge_action()}
                           </Button>
