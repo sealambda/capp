@@ -1,269 +1,114 @@
 import { PATENTE_TRACK_CODES } from "../../courses.ts";
-import { OUTGOING_METHODS } from "../primitives.ts";
+import { ACCOUNT, OUTGOING_METHODS } from "../primitives.ts";
 import { PAYMENT_METHODS } from "../types.ts";
-import {
-  type Cond,
-  coalesce,
-  count,
-  type Field,
-  forEach,
-  lookupPrice,
-  pricingRole,
-  type Recipe,
-  ref,
-  val,
-  when,
-} from "./schema.ts";
+import { type Cond, defineRecipe, type Field, type Recipe } from "./schema.ts";
 
 // Every operation a person or an agent can record, each in its current form only: what is posted
 // never reads its recipe again. Raise `version` when a change means a saved draft can no longer be
 // approved as it is: whoever approves it is then asked to open it and save it again.
+//
+// Prices live in the database (`bk_prices`): a recipe names the tag it draws from, and the facts
+// a price's conditions are matched against.
 
-const date: Field = { type: "date" };
-const party: Field = { type: "party" };
-const boat: Field = { type: "boat" };
-const money: Field = { type: "money" };
-const text: Field = { type: "text" };
-const optionalText: Field = { type: "text", optional: true };
-const instructor: Field = { type: "party", tag: "instructor" };
-const supplier: Field = { type: "party", tag: "supplier" };
-const method = (options: readonly string[], cond?: Cond): Field => ({
-  type: "enum",
-  options,
-  ...(cond ? { when: cond } : {}),
-});
+const date = { type: "date" } as const satisfies Field;
+const party = { type: "party" } as const satisfies Field;
+const boat = { type: "boat" } as const satisfies Field;
+const money = { type: "money" } as const satisfies Field;
+const text = { type: "text" } as const satisfies Field;
+const optionalText = { type: "text", optional: true } as const satisfies Field;
+const instructor = { type: "party", tag: "instructor" } as const satisfies Field;
+const supplier = { type: "party", tag: "supplier" } as const satisfies Field;
+const paymentMethod = { type: "enum", options: PAYMENT_METHODS } as const satisfies Field;
+const outgoingMethod = { type: "enum", options: OUTGOING_METHODS } as const satisfies Field;
 const override = {
   overrideAmount: { type: "money", override: true, optional: true },
   overrideReason: { type: "text", optional: true, when: { path: "overrideAmount" } },
-} satisfies Record<string, Field>;
+} as const satisfies Record<string, Field>;
 
 const is = (path: string, value: boolean): Cond => ({ path, is: value });
 
-// Prices live in the database (`bk_prices`): a recipe names the tag it draws from, and the facts
-// a price's conditions are matched against.
-const outingPrice = lookupPrice("uscita", { headcount: count("participants") });
-const rentalPrice = lookupPrice("noleggio", { role: pricingRole(ref("party")) });
-
-const instructorPayment: Recipe = {
-  recipeId: "instructor_payment",
-  version: 1,
-  category: "treasury_ops",
-  fields: {
-    instructor,
-    date,
-    apAllocations: { type: "allocations", party: "instructor", direction: "payable", controlAccount: "2010" },
-    arNettingAllocations: { type: "allocations", party: "instructor", direction: "receivable", optional: true },
-    // Netting may settle everything: with nothing left to pay out or collect, no method is needed.
-    method: { ...method(OUTGOING_METHODS), optional: true, prominent: true },
-  },
-  steps: [
-    // What the instructor owes is netted against what they are owed; then the rest is paid out, or
-    // collected with a receipt, whichever side is left.
-    when(
-      { path: "arNettingAllocations" },
-      {
-        step: "transfer",
-        from: val("1200"),
-        to: val("2010"),
-        kind: "netting",
-        party: ref("instructor"),
-        settleFrom: { mode: "requests", path: "arNettingAllocations" },
-        settleTo: { mode: "requests", path: "apAllocations" },
-        capToTarget: true,
-      },
-    ),
-    {
-      step: "payment_made",
-      party: ref("instructor"),
-      method: ref("method"),
-      counterAccount: val("2010"),
-      settle: { mode: "requests", path: "apAllocations" },
-    },
-    when(
-      { path: "arNettingAllocations" },
-      {
-        step: "payment_received",
-        party: ref("instructor"),
-        method: ref("method"),
-        counter: "receivables",
-        settle: { mode: "requests", path: "arNettingAllocations" },
-        receipt: true,
-      },
-    ),
-  ],
-  rules: [{ rule: "instructor_monthly_cap", party: "instructor" }],
-};
-
-const outingParticipantLoop = forEach(
-  "participants",
-  "p",
-  {
-    step: "charge",
-    party: ref("p.party"),
-    price: outingPrice,
-    amount: coalesce(ref("p.overrideAmount"), outingPrice),
-    routing: "by_role",
-    description: "Uscita in barca {boat.name} del {date}",
-    boat: ref("boat"),
-  },
-  // No receipt: an outing has up to 4/12 payers, a receipt exactly one beneficiary.
-  when(is("p.paidCash", true), {
-    step: "payment_received",
-    party: ref("p.party"),
-    method: val("cash"),
-    counter: "receivables",
-    settle: { mode: "last_charge" },
-  }),
-);
-
-const reimbursementPrice = lookupPrice("rimborso-uscita", {}, ref("reimbursement"));
-
-const membership: Recipe = {
-  recipeId: "membership",
-  version: 1,
-  category: "member_ops",
-  fields: {
-    member: party,
-    date,
-    seasonYear: { type: "int", min: 2000, max: 2100 },
-    // Cards of one season are bought together or added later.
-    cards: { type: "cards", price: { tag: "tessera", condition: "cardType" } },
-    paidNow: { type: "boolean" },
-    paymentMethod: method(PAYMENT_METHODS, is("paidNow", true)),
-    payer: { type: "payer", optional: true, when: is("paidNow", true) },
-  },
-  steps: [
-    forEach("cards", "c", {
-      step: "charge",
-      party: ref("member"),
-      price: lookupPrice("tessera", { cardType: ref("c") }),
-      routing: "institutional",
-      description: "{price.name}",
-    }),
-    when(is("paidNow", true), {
-      step: "payment_received",
-      party: ref("member"),
-      method: ref("paymentMethod"),
-      counter: "receivables",
-      settle: { mode: "all_charges" },
-      receipt: true,
-      payer: ref("payer"),
-    }),
-  ],
-  effects: [{ effect: "membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
-  rules: [{ rule: "unique_membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
-};
-
-// The one price of an enrolment, which says it all (amount, account, shares) whatever is charged in
-// the end: the one picked, else the track's, else the course's own.
-const enrolmentFacts = { role: pricingRole(ref("member")), track: ref("track") };
-const pickedPrice = lookupPrice("corso", enrolmentFacts, ref("price"), true);
-const trackPrice = lookupPrice("patente", { track: ref("track") }, undefined, true);
-const courseDefaultPrice = lookupPrice("corso", enrolmentFacts, ref("course.defaultPriceCode"), true);
-
-/** Any course, sailing as well as licence, for anyone: who holds no card is only pointed out. */
-const courseEnrollment: Recipe = {
-  recipeId: "course_enrollment",
-  version: 1,
-  module: "activity:courses",
-  category: "member_ops",
-  fields: {
-    member: party,
-    course: { type: "course" },
-    track: {
-      type: "enum",
-      options: PATENTE_TRACK_CODES,
-      optional: true,
-      prominent: true,
-      price: { tag: "patente", condition: "track" },
-    },
-    price: { type: "price", tag: "corso", optional: true, prominent: true },
-    date,
-    overrideAmount: { ...override.overrideAmount, prominent: true },
-    overrideReason: override.overrideReason,
-    includedOutingsCreditCents: { type: "money", optional: true, prominent: true },
-  },
-  steps: [
-    {
-      step: "charge",
-      party: ref("member"),
-      price: [pickedPrice, trackPrice, courseDefaultPrice],
-      amount: coalesce(
-        ref("overrideAmount"),
-        pickedPrice,
-        trackPrice,
-        ref("course.defaultPriceCents"),
-        courseDefaultPrice,
-      ),
-      incomeAccount: ref("course.defaultAccountCode"),
-      routing: "institutional",
-      description: "{course.name}",
-      course: ref("course"),
-    },
-    // Outings included in the course (e.g. €200 for 4) stay with the member as credit for them.
-    when(
-      { path: "includedOutingsCreditCents" },
-      {
-        step: "transfer",
-        from: val("1200"),
-        to: ref("course.defaultAccountCode"),
-        amount: ref("includedOutingsCreditCents"),
-        kind: "credit_note",
-        party: ref("member"),
-        course: ref("course"),
-      },
-    ),
-  ],
-  effects: [{ effect: "enrollment", party: "member", course: "course", track: "track" }],
-  rules: [{ rule: "active_membership", party: "member" }],
-};
-
-const outing: Recipe = {
-  recipeId: "outing",
-  version: 1,
-  module: "activity:sailing",
-  category: "outing",
-  ownerField: "instructor",
-  fields: {
-    date,
-    boat,
-    instructor,
-    // What the instructor is reimbursed depends on what the outing was, not on the boat it was on.
-    reimbursement: { type: "price", tag: "rimborso-uscita" },
-    reimbursementOverride: { type: "money", override: true, optional: true, prominent: true },
-    // Nobody on board is fine: a company's team building is billed apart.
-    participants: {
-      type: "list",
-      min: 0,
-      max: 12,
-      uniqueBy: "party",
-      optional: true,
-      prominent: true,
-      fields: { party, paidCash: { type: "boolean" }, ...override },
-    },
-    notes: optionalText,
-  },
-  steps: [
-    outingParticipantLoop,
-    {
-      step: "accrual",
-      party: ref("instructor"),
-      description: "Rimborso uscita {boat.name} del {date}",
-      price: reimbursementPrice,
-      amount: coalesce(ref("reimbursementOverride"), reimbursementPrice),
-      boat: ref("boat"),
-    },
-  ],
-  effects: [
-    { effect: "boat_log", boat: "boat", instructor: "instructor", participants: "participants", notes: "notes" },
-  ],
-};
-
 /** Every recipe, in the order the dashboard shows them. */
 export const RECIPES: readonly Recipe[] = [
-  membership,
-  courseEnrollment,
-  {
+  defineRecipe({
+    recipeId: "membership",
+    version: 1,
+    category: "member_ops",
+    fields: {
+      member: party,
+      date,
+      seasonYear: { type: "int", min: 2000, max: 2100 },
+      // Cards of one season are bought together or added later.
+      cards: { type: "cards", price: { tag: "tessera", condition: "cardType" } },
+      paidNow: { type: "boolean" },
+      paymentMethod: { ...paymentMethod, when: is("paidNow", true) },
+      payer: { type: "payer", optional: true, when: is("paidNow", true) },
+    },
+    post({ member, cards, paidNow, paymentMethod, payer }, book) {
+      const charges = cards.map((cardType) => {
+        const price = book.price("tessera", { cardType });
+        return book.charge({ party: member, price, routing: "institutional", description: price.name });
+      });
+      if (paidNow) book.receive({ party: member, method: paymentMethod, settles: charges, receipt: true, payer });
+    },
+    effects: [{ effect: "membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
+    rules: [{ rule: "unique_membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
+  }),
+
+  // Any course, sailing as well as licence, for anyone: who holds no card is only pointed out.
+  defineRecipe({
+    recipeId: "course_enrollment",
+    version: 1,
+    module: "activity:courses",
+    category: "member_ops",
+    fields: {
+      member: party,
+      course: { type: "course" },
+      track: {
+        type: "enum",
+        options: PATENTE_TRACK_CODES,
+        optional: true,
+        prominent: true,
+        price: { tag: "patente", condition: "track" },
+      },
+      price: { type: "price", tag: "corso", optional: true, prominent: true },
+      date,
+      overrideAmount: { ...override.overrideAmount, prominent: true },
+      overrideReason: override.overrideReason,
+      includedOutingsCreditCents: { type: "money", optional: true, prominent: true },
+    },
+    post({ member, course, track, price: code, overrideAmount, includedOutingsCreditCents }, book) {
+      const { name, defaultAccountCode, defaultPriceCents, defaultPriceCode } = book.course(course);
+      const facts = { role: book.party(member).pricingRole, track };
+      // One price says it all (amount, account, shares) whatever is charged in the end: the one
+      // picked, else the track's, else the course's own.
+      const chosen = code ? book.price("corso", facts, code) : track && book.findPrice("patente", { track });
+      const price = chosen || (defaultPriceCode ? book.price("corso", facts, defaultPriceCode) : undefined);
+      book.charge({
+        party: member,
+        price,
+        amountCents: overrideAmount ?? (chosen ? chosen.grossAmountCents : (defaultPriceCents ?? undefined)),
+        incomeAccount: defaultAccountCode,
+        routing: "institutional",
+        description: name,
+        course,
+      });
+      // Outings included in the course (e.g. €200 for 4) stay with the member as credit for them.
+      if (includedOutingsCreditCents) {
+        book.transfer({
+          from: ACCOUNT.receivablesInstitutional,
+          to: defaultAccountCode,
+          amountCents: includedOutingsCreditCents,
+          kind: "credit_note",
+          party: member,
+          course,
+        });
+      }
+    },
+    effects: [{ effect: "enrollment", party: "member", course: "course", track: "track" }],
+    rules: [{ rule: "active_membership", party: "member" }],
+  }),
+
+  defineRecipe({
     recipeId: "member_payment",
     version: 1,
     category: "member_ops",
@@ -271,30 +116,80 @@ export const RECIPES: readonly Recipe[] = [
       party,
       date,
       amountCents: money,
-      method: method(PAYMENT_METHODS),
+      method: paymentMethod,
       providerFeeCents: { type: "money", optional: true },
       payer: { type: "payer", optional: true },
       allocations: { type: "allocations", party: "party", direction: "receivable", optional: true },
       externalRef: optionalText,
     },
-    steps: [
-      {
-        step: "payment_received",
-        party: ref("party"),
-        method: ref("method"),
-        amount: ref("amountCents"),
-        fee: ref("providerFeeCents"),
-        counter: "receivables",
+    post({ party, amountCents, method, providerFeeCents, payer, allocations, externalRef }, book) {
+      book.receive({
+        party,
+        method,
+        amountCents,
+        feeCents: providerFeeCents,
         // Whatever the allocations leave over stays on the member as credit.
-        settle: { mode: "requests", path: "allocations", fifoDefault: true },
+        settles: allocations ? book.claims(allocations) : book.oldestFirst(party),
         receipt: true,
-        payer: ref("payer"),
-        externalRef: ref("externalRef"),
+        payer,
+        externalRef,
+      });
+    },
+  }),
+
+  defineRecipe({
+    recipeId: "outing",
+    version: 1,
+    module: "activity:sailing",
+    category: "outing",
+    ownerField: "instructor",
+    fields: {
+      date,
+      boat,
+      instructor,
+      // What the instructor is reimbursed depends on what the outing was, not on the boat it was on.
+      reimbursement: { type: "price", tag: "rimborso-uscita" },
+      reimbursementOverride: { type: "money", override: true, optional: true, prominent: true },
+      // Nobody on board is fine: a company's team building is billed apart.
+      participants: {
+        type: "list",
+        min: 0,
+        max: 12,
+        uniqueBy: "party",
+        optional: true,
+        prominent: true,
+        fields: { party, paidCash: { type: "boolean" }, ...override },
       },
+      notes: optionalText,
+    },
+    post({ date, boat, instructor, reimbursement, reimbursementOverride, participants = [] }, book) {
+      const outing = `${book.boat(boat).name} del ${date}`;
+      for (const { party, paidCash, overrideAmount } of participants) {
+        const charge = book.charge({
+          party,
+          price: book.price("uscita", { headcount: participants.length }),
+          amountCents: overrideAmount,
+          routing: "by_role",
+          description: `Uscita in barca ${outing}`,
+          boat,
+        });
+        // No receipt: an outing has up to 12 payers, a receipt exactly one beneficiary.
+        if (paidCash) book.receive({ party, method: "cash", settles: [charge] });
+      }
+      book.accrue({
+        party: instructor,
+        price: book.price("rimborso-uscita", {}, reimbursement),
+        amountCents: reimbursementOverride,
+        description: `Rimborso uscita ${outing}`,
+        boat,
+      });
+    },
+    effects: [
+      { effect: "boat_log", boat: "boat", instructor: "instructor", participants: "participants", notes: "notes" },
     ],
-  },
-  outing,
-  {
+  }),
+
+  defineRecipe({
     recipeId: "boat_rental",
     version: 1,
     module: "activity:sailing",
@@ -305,33 +200,25 @@ export const RECIPES: readonly Recipe[] = [
       date,
       ...override,
       depositCents: { type: "money", optional: true },
-      depositMethod: method(PAYMENT_METHODS, { path: "depositCents" }),
+      depositMethod: { ...paymentMethod, when: { path: "depositCents" } },
     },
-    steps: [
-      {
-        step: "charge",
-        party: ref("party"),
-        price: rentalPrice,
-        amount: coalesce(ref("overrideAmount"), rentalPrice),
+    post({ party, boat, date, overrideAmount, depositCents, depositMethod }, book) {
+      book.charge({
+        party,
+        price: book.price("noleggio", { role: book.party(party).pricingRole }),
+        amountCents: overrideAmount,
         routing: "by_role",
-        description: "Noleggio barca {boat.name} del {date}",
-        boat: ref("boat"),
-      },
+        description: `Noleggio barca ${book.boat(boat).name} del ${date}`,
+        boat,
+      });
       // A security deposit is held, not earned: it goes to 2050 and never onto a receipt.
-      when(
-        { path: "depositCents" },
-        {
-          step: "payment_received",
-          party: ref("party"),
-          method: ref("depositMethod"),
-          amount: ref("depositCents"),
-          counter: "deposit",
-          boat: ref("boat"),
-        },
-      ),
-    ],
-  },
-  {
+      if (depositCents) {
+        book.receive({ party, method: depositMethod, amountCents: depositCents, counter: "deposit", boat });
+      }
+    },
+  }),
+
+  defineRecipe({
     recipeId: "expense",
     version: 1,
     category: "treasury_ops",
@@ -343,35 +230,32 @@ export const RECIPES: readonly Recipe[] = [
       fiscalNature: { type: "enum", options: ["institutional", "commercial"] },
       boat: { type: "boat", optional: true },
       paidNow: { type: "boolean" },
-      paymentMethod: method(OUTGOING_METHODS, is("paidNow", true)),
+      paymentMethod: { ...outgoingMethod, when: is("paidNow", true) },
       invoiceRef: optionalText,
       notes: text,
     },
-    steps: [
-      when(is("paidNow", true), {
-        step: "payment_made",
-        party: ref("supplier"),
-        method: ref("paymentMethod"),
-        amount: ref("amountCents"),
-        counterAccount: ref("expenseAccountCode"),
-        nature: ref("fiscalNature"),
-        boat: ref("boat"),
-        externalRef: ref("invoiceRef"),
-      }),
-      when(is("paidNow", false), {
-        step: "accrual",
-        party: ref("supplier"),
-        description: "{notes}",
-        amount: ref("amountCents"),
-        expenseAccount: ref("expenseAccountCode"),
-        payableAccount: "2020",
-        nature: ref("fiscalNature"),
-        boat: ref("boat"),
-        externalRef: ref("invoiceRef"),
-      }),
-    ],
-  },
-  {
+    post({ supplier, expenseAccountCode, paidNow, paymentMethod, notes, ...input }, book) {
+      const expense = {
+        party: supplier,
+        amountCents: input.amountCents,
+        nature: input.fiscalNature,
+        boat: input.boat,
+        externalRef: input.invoiceRef,
+      };
+      if (paidNow) book.pay({ ...expense, method: paymentMethod, counterAccount: expenseAccountCode });
+      else {
+        book.accrue({
+          ...expense,
+          description: notes,
+          expenseAccount: expenseAccountCode,
+          payableAccount: ACCOUNT.payablesSuppliers,
+        });
+      }
+    },
+  }),
+
+  // Team building, a school's sailing week, a sponsorship: a sale, whoever the customer is.
+  defineRecipe({
     recipeId: "commercial_sale",
     version: 1,
     category: "treasury_ops",
@@ -384,60 +268,83 @@ export const RECIPES: readonly Recipe[] = [
       vatRateBps: { type: "enum", options: ["2200", "1000", "500", "400", "0"], optional: true },
       dueDate: { type: "date", optional: true },
       paidNow: { type: "boolean" },
-      paymentMethod: method(PAYMENT_METHODS, is("paidNow", true)),
+      paymentMethod: { ...paymentMethod, when: is("paidNow", true) },
       boat: { type: "boat", optional: true },
       invoiceRef: optionalText,
     },
-    steps: [
-      // Team building, a school's sailing week, a sponsorship: a sale, whoever the customer is.
-      {
-        step: "charge",
-        party: ref("customer"),
-        amount: ref("totalCents"),
-        incomeAccount: ref("incomeAccountCode"),
-        vatRate: coalesce(ref("vatRateBps"), val("2200")),
+    post({ customer, description, totalCents, vatRateBps = "2200", dueDate, boat, invoiceRef, ...input }, book) {
+      const charge = book.charge({
+        party: customer,
+        amountCents: totalCents,
+        incomeAccount: input.incomeAccountCode,
+        vatRateBps: Number(vatRateBps),
         routing: "commercial",
-        description: "{description}",
-        dueDate: ref("dueDate"),
-        boat: ref("boat"),
-        externalRef: ref("invoiceRef"),
-      },
+        description,
+        dueDate,
+        boat,
+        externalRef: invoiceRef,
+      });
       // No receipt: a commercial sale is invoiced, not receipted.
-      when(is("paidNow", true), {
-        step: "payment_received",
-        party: ref("customer"),
-        method: ref("paymentMethod"),
-        counter: "receivables",
-        settle: { mode: "last_charge" },
-        externalRef: ref("invoiceRef"),
-      }),
-    ],
-  },
-  instructorPayment,
-  {
+      if (input.paidNow) {
+        book.receive({ party: customer, method: input.paymentMethod, settles: [charge], externalRef: invoiceRef });
+      }
+    },
+  }),
+
+  defineRecipe({
+    recipeId: "instructor_payment",
+    version: 1,
+    category: "treasury_ops",
+    fields: {
+      instructor,
+      date,
+      apAllocations: {
+        type: "allocations",
+        party: "instructor",
+        direction: "payable",
+        controlAccount: ACCOUNT.payablesInstructors,
+      },
+      arNettingAllocations: { type: "allocations", party: "instructor", direction: "receivable", optional: true },
+      // Netting may settle everything: with nothing left to pay out or collect, no method is needed.
+      method: { ...outgoingMethod, optional: true, prominent: true },
+    },
+    post({ instructor, apAllocations, arNettingAllocations = [], method }, book) {
+      // What the instructor owes is netted against what they are owed; then the rest is paid out, or
+      // collected with a receipt, whichever side is left.
+      const receivables = book.claims(arNettingAllocations);
+      const payables = book.claims(apAllocations);
+      const payableAccount = ACCOUNT.payablesInstructors;
+      book.net({ party: instructor, receivables, payables, payableAccount });
+      book.pay({ party: instructor, method, counterAccount: payableAccount, settles: payables });
+      book.receive({ party: instructor, method, settles: receivables, receipt: true });
+    },
+    rules: [{ rule: "instructor_monthly_cap", party: "instructor" }],
+  }),
+
+  defineRecipe({
     recipeId: "supplier_payment",
     version: 1,
     category: "treasury_ops",
     fields: {
       supplier,
       date,
-      apAllocations: { type: "allocations", party: "supplier", direction: "payable", controlAccount: "2020" },
-      method: method(OUTGOING_METHODS),
+      apAllocations: {
+        type: "allocations",
+        party: "supplier",
+        direction: "payable",
+        controlAccount: ACCOUNT.payablesSuppliers,
+      },
+      method: outgoingMethod,
       externalRef: optionalText,
     },
-    steps: [
-      {
-        step: "payment_made",
-        party: ref("supplier"),
-        method: ref("method"),
-        counterAccount: val("2020"),
-        settle: { mode: "requests", path: "apAllocations" },
-        externalRef: ref("externalRef"),
-      },
-    ],
-  },
-  {
-    // A student who dropped out before the partner school did anything, an invoice lower than expected.
+    post({ supplier, apAllocations, method, externalRef }, book) {
+      const settles = book.claims(apAllocations);
+      book.pay({ party: supplier, method, counterAccount: ACCOUNT.payablesSuppliers, settles, externalRef });
+    },
+  }),
+
+  // A student who dropped out before the partner school did anything, an invoice lower than expected.
+  defineRecipe({
     recipeId: "supplier_reduction",
     version: 1,
     category: "treasury_ops",
@@ -448,30 +355,29 @@ export const RECIPES: readonly Recipe[] = [
         type: "allocations",
         party: "supplier",
         direction: "payable",
-        controlAccount: "2020",
+        controlAccount: ACCOUNT.payablesSuppliers,
         startEmpty: true,
       },
       amountCents: { type: "money", optional: true, prominent: true },
       reason: text,
     },
-    steps: [
-      {
-        step: "payable_reduced",
-        party: ref("supplier"),
-        controlAccount: val("2020"),
-        amount: ref("amountCents"),
-        settle: { mode: "requests", path: "reductions" },
-      },
-    ],
-  },
-  {
+    post({ supplier, reductions, amountCents }, book) {
+      const settles = book.claims(reductions);
+      book.reduce({ party: supplier, settles, amountCents, payableAccount: ACCOUNT.payablesSuppliers });
+    },
+  }),
+
+  defineRecipe({
     recipeId: "cash_deposit",
     version: 1,
     category: "treasury_ops",
     fields: { date, amountCents: money, notes: optionalText },
-    steps: [{ step: "transfer", from: val("1000"), to: val("1010"), amount: ref("amountCents") }],
-  },
-  {
+    post({ amountCents }, book) {
+      book.transfer({ from: ACCOUNT.cash, to: ACCOUNT.bank, amountCents });
+    },
+  }),
+
+  defineRecipe({
     recipeId: "member_refund",
     version: 1,
     category: "treasury_ops",
@@ -481,42 +387,24 @@ export const RECIPES: readonly Recipe[] = [
       incomeAccountCode: { type: "account", accountType: "income" },
       amountCents: money,
       refundNow: { type: "boolean" },
-      method: method(OUTGOING_METHODS, is("refundNow", true)),
+      method: { ...outgoingMethod, when: is("refundNow", true) },
       reason: text,
     },
-    steps: [
-      // Not refunded: the credit note lowers what the member still owes, oldest charge first.
-      when(is("refundNow", false), {
-        step: "transfer",
-        from: val("1200"),
-        to: ref("incomeAccountCode"),
-        amount: ref("amountCents"),
-        kind: "credit_note",
-        party: ref("party"),
-        settleFrom: { mode: "fifo" },
-      }),
-      // Refunded: the credit note creates the credit and the payment hands it back.
-      when(
-        is("refundNow", true),
-        {
-          step: "transfer",
-          from: val("1200"),
-          to: ref("incomeAccountCode"),
-          amount: ref("amountCents"),
-          kind: "credit_note",
-          party: ref("party"),
-        },
-        {
-          step: "payment_made",
-          party: ref("party"),
-          method: ref("method"),
-          amount: ref("amountCents"),
-          counterAccount: val("1200"),
-        },
-      ),
-    ],
-  },
-  {
+    post({ party, incomeAccountCode, amountCents, refundNow, method }, book) {
+      const counterAccount = ACCOUNT.receivablesInstitutional;
+      const credit = { from: counterAccount, to: incomeAccountCode, amountCents, kind: "credit_note", party } as const;
+      if (refundNow) {
+        // The credit note creates the credit and the payment hands it back.
+        book.transfer(credit);
+        book.pay({ party, method, amountCents, counterAccount });
+      } else {
+        // The credit note lowers what the member still owes, oldest charge first.
+        book.transfer({ ...credit, settles: book.oldestFirst(party) });
+      }
+    },
+  }),
+
+  defineRecipe({
     recipeId: "card_payout",
     version: 1,
     category: "treasury_ops",
@@ -526,11 +414,12 @@ export const RECIPES: readonly Recipe[] = [
       grossCents: money,
       batchFeeCents: { type: "money", optional: true },
     },
-    steps: [
-      { step: "transfer", from: val("1030"), to: val("1010"), amount: ref("grossCents"), fee: ref("batchFeeCents") },
-    ],
-  },
-  {
+    post({ grossCents, batchFeeCents }, book) {
+      book.transfer({ from: ACCOUNT.pos, to: ACCOUNT.bank, amountCents: grossCents, feeCents: batchFeeCents });
+    },
+  }),
+
+  defineRecipe({
     recipeId: "deposit_release",
     version: 1,
     module: "activity:sailing",
@@ -541,69 +430,50 @@ export const RECIPES: readonly Recipe[] = [
       date,
       returnCents: { type: "money", allowZero: true },
       forfeitCents: { type: "money", allowZero: true },
-      method: method(OUTGOING_METHODS, { path: "returnCents" }),
+      method: { ...outgoingMethod, when: { path: "returnCents" } },
       reason: optionalText,
     },
-    steps: [
-      when(
-        { path: "returnCents" },
-        {
-          step: "payment_made",
-          party: ref("party"),
-          method: ref("method"),
-          amount: ref("returnCents"),
-          counterAccount: val("2050"),
-          boat: ref("boat"),
-        },
-      ),
-      // Keeping (part of) a deposit turns it into income: DR 2050, CR 4220.
-      when(
-        { path: "forfeitCents" },
-        {
-          step: "transfer",
-          from: val("4220"),
-          to: val("2050"),
-          amount: ref("forfeitCents"),
-          party: ref("party"),
-          boat: ref("boat"),
-        },
-      ),
-    ],
+    post({ party, boat, returnCents, forfeitCents, method }, book) {
+      const deposits = ACCOUNT.deposits;
+      if (returnCents) book.pay({ party, method, amountCents: returnCents, counterAccount: deposits, boat });
+      // Keeping (part of) a deposit turns it into income.
+      if (forfeitCents) {
+        book.transfer({ from: ACCOUNT.otherIncome, to: deposits, amountCents: forfeitCents, party, boat });
+      }
+    },
     rules: [{ rule: "held_deposit", party: "party", boat: "boat", amounts: ["returnCents", "forfeitCents"] }],
-  },
-  {
+  }),
+
+  defineRecipe({
     recipeId: "federation_remittance",
     version: 1,
     module: "jurisdiction:it-asd",
     category: "treasury_ops",
     fields: { federation: { type: "party", tag: "federation" }, date, amountCents: money, notes: text },
-    steps: [
-      {
-        step: "payment_made",
-        party: ref("federation"),
-        method: val("bank_transfer"),
-        amount: ref("amountCents"),
-        counterAccount: val("2040"),
-      },
-    ],
-  },
-  {
+    post({ federation, amountCents }, book) {
+      const counterAccount = ACCOUNT.payablesFederations;
+      book.pay({ party: federation, method: "bank_transfer", amountCents, counterAccount });
+    },
+  }),
+
+  defineRecipe({
     recipeId: "write_off",
     version: 1,
     category: "treasury_ops",
     fields: { party, date, openItems: { type: "open_items", party: "party" }, boardResolutionRef: text },
-    steps: [
-      {
-        step: "transfer",
-        from: val("1200"),
-        to: val("5090"),
+    post({ party, openItems }, book) {
+      const settles = book.whole(openItems);
+      book.transfer({
+        from: ACCOUNT.receivablesInstitutional,
+        to: ACCOUNT.badDebts,
         kind: "write_off",
-        party: ref("party"),
-        settleFrom: { mode: "items", path: "openItems" },
-      },
-    ],
-  },
-  {
+        party,
+        settles,
+      });
+    },
+  }),
+
+  defineRecipe({
     recipeId: "manual_entry",
     version: 1,
     category: "treasury_ops",
@@ -626,20 +496,12 @@ export const RECIPES: readonly Recipe[] = [
         },
       },
     },
-    steps: [
-      forEach("lines", "l", {
-        step: "journal_line",
-        account: ref("l.accountCode"),
-        side: ref("l.side"),
-        amount: ref("l.amountCents"),
-        nature: ref("l.fiscalNature"),
-        party: ref("l.party"),
-        boat: ref("l.boat"),
-        course: ref("l.course"),
-        externalRef: ref("l.externalRef"),
-      }),
-    ],
-  },
+    post({ lines }, book) {
+      for (const { accountCode, fiscalNature, ...line } of lines) {
+        book.line({ ...line, account: accountCode, nature: fiscalNature });
+      }
+    },
+  }),
 ];
 
 export const findRecipe = (recipeId: string) => RECIPES.find((recipe) => recipe.recipeId === recipeId);

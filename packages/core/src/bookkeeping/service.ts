@@ -28,7 +28,6 @@ import {
   type CompiledOperation,
   collectReferences,
   compileOperation,
-  priceTags,
 } from "./recipes/compiler.ts";
 import { findRecipe, RECIPES } from "./recipes/registry.ts";
 import { buildInputSchema, type Recipe, type RecipeCategory, type RecipeInput } from "./recipes/schema.ts";
@@ -224,12 +223,9 @@ export function createBookkeepingService(deps: {
       partyIds.length > 0 ? repo.listOpenItems({ partyIds }) : [],
       deps.cardTypes.listCardTypes(),
     ]);
-    // Some price shares name their party by code (the federations): resolve the ones in play.
-    const tags = new Set(priceTags(recipe.steps));
+    // Some price shares name their party by code: the federations, so two or three at most.
     const codes = new Set(
-      prices
-        .filter((price) => parseJson<string[]>(price.tagsJson).some((tag) => tags.has(tag)))
-        .flatMap((price) => sharesOf(price).flatMap((share) => ("partyCode" in share ? share.partyCode : []))),
+      prices.flatMap((price) => sharesOf(price).flatMap((share) => ("partyCode" in share ? share.partyCode : []))),
     );
     const byCode = await Promise.all(
       [...codes].map(async (code) => [code, await directory.getPartyByCode(code)] as const),

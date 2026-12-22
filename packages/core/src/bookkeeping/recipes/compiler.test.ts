@@ -10,9 +10,9 @@ import {
 } from "../errors.ts";
 import { createLedger, legs } from "../fixtures.ts";
 import type { PriceRow } from "../types.ts";
-import { collectReferences, compileOperation, priceTags } from "./compiler.ts";
+import { collectReferences, compileOperation } from "./compiler.ts";
 import { findRecipe, RECIPES } from "./registry.ts";
-import { buildInputSchema } from "./schema.ts";
+import { buildInputSchema, defineRecipe } from "./schema.ts";
 
 const date = "2026-06-10";
 const outing = {
@@ -575,6 +575,21 @@ test("input schemas are derived from the fields: conditions, lists and uniquenes
   expect(parse("expense", { ...expense, paymentMethod: "stripe" })).toBe(false);
 });
 
+test("post knows its input from its fields", () => {
+  const base = { recipeId: "typed", version: 1, category: "member_ops" } as const;
+  const party = { type: "party" } as const;
+  // Never run: the typecheck fails if one of these mistakes stops being an error.
+  // @ts-expect-error there is no such field
+  defineRecipe({ ...base, fields: { party }, post: ({ parti }, book) => void book.party(parti) });
+  const maybe = { party, name: { type: "text", when: { path: "party" } } } as const;
+  // @ts-expect-error a field with a condition may be missing
+  defineRecipe({ ...base, fields: maybe, post: ({ name }, book) => void book.party(name) });
+  const method = { type: "enum", options: ["cash", "gold"] } as const;
+  // @ts-expect-error the ledger knows no such method
+  defineRecipe({ ...base, fields: { party, method }, post: (input, book) => book.receive(input) });
+  expect.assertions(0);
+});
+
 test("references are collected through lists, and overrides are noticed", () => {
   const recipe = findRecipe("outing");
   if (!recipe) throw new Error("missing recipe");
@@ -903,10 +918,6 @@ describe("an enrolment charges one price, shares included", () => {
       ["4030", -17_000],
       ["2040", -5000],
     ]);
-  });
-
-  test("the parties of every tag it may draw from are loaded", () => {
-    expect(new Set(priceTags(recipe.steps))).toEqual(new Set(["corso", "patente"]));
   });
 });
 

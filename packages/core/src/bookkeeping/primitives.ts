@@ -12,8 +12,8 @@ import type {
   PostingRow,
 } from "./types.ts";
 
-// The five primitives. This is the only file that writes debits and credits: a recipe is an
-// ordered list of calls to them, and each call emits one balanced group of postings (a "step").
+// The five primitives. This is the only file that writes debits and credits: recipes reach them
+// through the book (`recipes/book.ts`), and each call emits one balanced group of postings (a "step").
 
 /** The accounts the primitives post to by convention (Italian ASD chart of accounts). */
 export const ACCOUNT = {
@@ -28,8 +28,10 @@ export const ACCOUNT = {
   outputVat: "2030",
   payablesFederations: "2040",
   deposits: "2050",
+  otherIncome: "4220",
   fees: "5060",
   partnerServices: "5070",
+  badDebts: "5090",
 } as const;
 
 const LIQUID_BY_METHOD: Record<PaymentMethod, string> = {

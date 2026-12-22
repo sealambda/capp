@@ -1,11 +1,10 @@
 import { z } from "zod";
 import type { RecipeModule } from "../../modules/types.ts";
-import type { AllocationKind } from "../types.ts";
+import type { Book } from "./book.ts";
 
-// A recipe is data: the fields a person fills in, and the primitives those fields compile into.
-// The same field metadata builds the Zod schema, renders the form and resolves an agent's
-// free-text references. Values are computed with six bounded helpers (`lookupPrice`, `count`,
-// `pricingRole`, `coalesce`, `when`, `forEach`) — there is deliberately no expression language.
+// A recipe is the fields a person fills in, and the function that posts them. The fields are data:
+// they build the Zod schema, render the form, resolve an agent's free-text references, and give
+// `post` its input type. What `post` may write is the `Book`; it computes no totals of its own.
 
 /** True when the value at `path` is present (non-empty, non-zero, not false), or equals `is`. */
 export type Cond = { path: string; is?: string | number | boolean };
@@ -61,146 +60,33 @@ export type Field = FieldKind & {
   requiredWhen?: Cond;
 };
 
-export type Expr =
-  | { op: "const"; value: string | number | boolean }
-  /** An input value: `date`, a loop variable (`p.party`), or a referenced record (`boat.name`). */
-  | { op: "ref"; path: string }
-  | PriceLookup
-  | { op: "count"; path: string }
-  | { op: "pricingRole"; party: Expr }
-  | { op: "coalesce"; exprs: Expr[] };
-/** A price of `tag`: the one `pick` names (a price field), or else the best fit for `facts` (see `choosePrice`). */
-export type PriceLookup = {
-  op: "lookupPrice";
-  tag: string;
-  facts: Record<string, Expr>;
-  pick?: Expr;
-  /** When true, missing facts/pick or no match resolves to `undefined` instead of throwing. */
-  optional?: boolean;
+type Fields = Readonly<Record<string, Field>>;
+export type AllocationInput = { openItemId: string; amountCents: number };
+export type Payer = { name: string; taxCode?: string };
+
+type ValueOf<F extends Field> = F extends { type: "money" | "int" }
+  ? number
+  : F extends { type: "boolean" }
+    ? boolean
+    : F extends { type: "enum"; options: readonly (infer Option)[] }
+      ? Option
+      : F extends { type: "cards" | "open_items" }
+        ? string[]
+        : F extends { type: "allocations" }
+          ? AllocationInput[]
+          : F extends { type: "payer" }
+            ? Payer
+            : F extends { type: "list"; fields: infer Row extends Fields }
+              ? InputOf<Row>[]
+              : string;
+
+/** Fields that may be missing from a valid input: as in `objectSchema`, a condition counts as "may". */
+type Maybe = { optional: true } | { when: Cond } | { requiredWhen: Cond };
+
+/** What an input that passed the schema of those fields holds. */
+type InputOf<F extends Fields> = { [K in keyof F as F[K] extends Maybe ? never : K]: ValueOf<F[K]> } & {
+  [K in keyof F as F[K] extends Maybe ? K : never]?: ValueOf<F[K]> | undefined;
 };
-
-/** Which open items a step settles. */
-export type Settle =
-  /** The charge emitted just before, in full. */
-  | { mode: "last_charge" }
-  /** Every charge emitted so far in this operation, in full. */
-  | { mode: "all_charges" }
-  /**
-   * The `[{ openItemId, amountCents }]` list at `path`. Steps sharing a list consume it in order,
-   * so a netting followed by a payment splits one list of payables between them.
-   * `fifoDefault`: when the list is absent, the party's open items oldest first.
-   */
-  | { mode: "requests"; path: string; fifoDefault?: boolean }
-  /** The party's open receivables, oldest first, as far as the amount goes. */
-  | { mode: "fifo" }
-  /** The open-item ids at `path`, each for everything still open on it. */
-  | { mode: "items"; path: string };
-
-export type Step =
-  | {
-      step: "charge";
-      party: Expr;
-      /**
-       * Where amount, accounts, shares and VAT rate come from, unless the three below say otherwise.
-       * Of several lookups, the first that finds a price.
-       */
-      price?: PriceLookup | PriceLookup[];
-      /** Defaults to the price; a `coalesce(override, price)` here is how overrides are written. */
-      amount?: Expr;
-      incomeAccount?: Expr;
-      /** Basis points (2200 = 22%), applied to commercial charges only. */
-      vatRate?: Expr;
-      /**
-       * `by_role`: non-members are commercial customers (1210, VAT); everyone else institutional.
-       * `commercial`: always a commercial sale, whoever buys.
-       */
-      routing: "institutional" | "by_role" | "commercial";
-      /** Italian line text for statements and receipts; `{path}` placeholders are filled in. */
-      description: string;
-      dueDate?: Expr;
-      boat?: Expr;
-      course?: Expr;
-      externalRef?: Expr;
-    }
-  | {
-      step: "payment_received";
-      party: Expr;
-      method: Expr;
-      amount?: Expr;
-      fee?: Expr;
-      counter: "receivables" | "deposit";
-      settle?: Settle;
-      /** Issue a receipt for what lands on members' receivables. */
-      receipt?: boolean;
-      payer?: Expr;
-      boat?: Expr;
-      externalRef?: Expr;
-    }
-  | {
-      step: "accrual";
-      party: Expr;
-      description: string;
-      /** Amount, expense and payable accounts come from the price rule… */
-      price?: PriceLookup;
-      /** …or from these three. */
-      amount?: Expr;
-      expenseAccount?: Expr;
-      payableAccount?: string;
-      nature?: Expr;
-      boat?: Expr;
-      externalRef?: Expr;
-    }
-  | {
-      step: "payment_made";
-      party?: Expr;
-      method: Expr;
-      /** Defaults to the total of what `settle` takes; a step that resolves to zero emits nothing. */
-      amount?: Expr;
-      counterAccount: Expr;
-      settle?: Settle;
-      nature?: Expr;
-      boat?: Expr;
-      externalRef?: Expr;
-    }
-  | {
-      /** Less is owed than was booked: the payables `settle` names shrink, and the expenses behind them. */
-      step: "payable_reduced";
-      party: Expr;
-      controlAccount: Expr;
-      /** Less than all of what `settle` names; without it, all of it. */
-      amount?: Expr;
-      settle: Settle;
-    }
-  | {
-      step: "transfer";
-      from: Expr;
-      to: Expr;
-      amount?: Expr;
-      fee?: Expr;
-      kind?: AllocationKind;
-      party?: Expr;
-      /** Receivables the credit side settles; the amount defaults to their total. */
-      settleFrom?: Settle;
-      /** Payables the debit side settles, which must cover the whole amount. */
-      settleTo?: Settle;
-      /** When true (and `amount` omitted), net `min(remaining settleFrom, remaining settleTo)` leaving surplus queued. */
-      capToTarget?: boolean;
-      boat?: Expr;
-      course?: Expr;
-    }
-  | {
-      step: "journal_line";
-      account: Expr;
-      side: Expr;
-      amount: Expr;
-      nature?: Expr;
-      party?: Expr;
-      boat?: Expr;
-      course?: Expr;
-      externalRef?: Expr;
-    }
-  | { step: "when"; cond: Cond; then: Step[] }
-  | { step: "forEach"; path: string; as: string; do: Step[] };
 
 /** Directory records the operation creates; every value is the name of an input field. */
 type EffectSpec =
@@ -227,32 +113,16 @@ export interface Recipe {
   /** The party field whose linked user "owns" the operation, for the policy's `own` rules. */
   ownerField?: string;
   fields: Record<string, Field>;
-  steps: Step[];
+  /** Writes the operation; its input has passed the schema and every record it names exists. */
+  post(input: RecipeInput, book: Book): void;
   effects?: EffectSpec[];
   rules?: RuleSpec[];
 }
 
-// ── The helpers recipes are written with ──
-
-export const ref = (path: string): Expr => ({ op: "ref", path });
-export const val = (value: string | number | boolean): Expr => ({ op: "const", value });
-export const lookupPrice = (
-  tag: string,
-  facts: Record<string, Expr>,
-  pick?: Expr,
-  optional?: boolean,
-): PriceLookup => ({
-  op: "lookupPrice",
-  tag,
-  facts,
-  ...(pick ? { pick } : {}),
-  ...(optional ? { optional } : {}),
-});
-export const count = (path: string): Expr => ({ op: "count", path });
-export const pricingRole = (party: Expr): Expr => ({ op: "pricingRole", party });
-export const coalesce = (...exprs: Expr[]): Expr => ({ op: "coalesce", exprs });
-export const when = (cond: Cond, ...then: Step[]): Step => ({ step: "when", cond, then });
-export const forEach = (path: string, as: string, ...body: Step[]): Step => ({ step: "forEach", path, as, do: body });
+/** A recipe whose `post` knows its input from its fields. */
+export const defineRecipe = <const F extends Fields>(
+  recipe: Omit<Recipe, "fields" | "post"> & { fields: F; post(input: InputOf<F>, book: Book): void },
+): Recipe => recipe;
 
 // ── Input validation ──
 
@@ -264,7 +134,7 @@ const isPresent = (value: unknown) =>
   value !== "" &&
   !(Array.isArray(value) && value.length === 0);
 
-/** `resolve` reads the value at the condition's path: a sibling key for fields, a scope path for steps. */
+/** `resolve` reads the value at the condition's path: a sibling field's name. */
 export const holds = (cond: Cond, resolve: (path: string) => unknown) =>
   cond.is === undefined ? isPresent(resolve(cond.path)) : resolve(cond.path) === cond.is;
 

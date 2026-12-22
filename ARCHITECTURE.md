@@ -203,11 +203,13 @@ this is where each part of it lives.
 
 How a tap becomes journal entries:
 
-1. **A recipe is data** (`recipes/registry.ts`): the fields a person fills in, and the steps
-   those fields turn into. Steps are five primitives (`charge`, `payment_received`, `accrual`,
-   `payment_made`, `transfer`) plus `when` and `forEach`. There is no expression language.
+1. **A recipe** (`recipes/registry.ts`) is the fields a person fills in, which are data, and a
+   function, `post(input, book)`, whose input is typed from those fields. It writes through the
+   book (`recipes/book.ts`) in the club's words: `charge`, `receive`, `accrue`, `pay`, `net`,
+   `reduce`, `transfer`. The book looks up prices and open items and calls the five primitives.
 2. **The compiler** (`recipes/compiler.ts`) is pure: recipe + input + what the input refers to
-   (parties, prices, open items) → postings, open items, allocations, a receipt, effects.
+   (parties, prices, open items) → postings, open items, allocations, a receipt, effects. It
+   refuses whatever does not balance. `post` must stay pure too: no clock, no database.
 3. **The service** (`service.ts`) authorizes, loads what the compiler needs, checks the rules
    that need the database, and hands the compiled operation to the repository.
 4. **The repository** writes it as one `db.batch`: the entry is inserted as `staging`, its postings

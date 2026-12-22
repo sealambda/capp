@@ -1,6 +1,6 @@
 ## 1. The 5 Primitives (`packages/core/src/bookkeeping/primitives.ts`)
 
-Every recipe compiles strictly into an ordered array of these 5 primitives. No raw debits/credits exist outside this file.
+Every recipe compiles strictly into an ordered list of calls to these 5 primitives, made through the book (`recipes/book.ts`). No raw debits/credits exist outside this file.
 
 | Primitive | Postings Emitted | Subledger Side Effects |
 | --- | --- | --- |
@@ -10,16 +10,16 @@ Every recipe compiles strictly into an ordered array of these 5 primitives. No r
 | **`payment_made`** | `DR counterAccount amount` (`2010`/`2020`/`2040` payable, `5xxx` direct expense, `1200` refund, or `2050` deposit return); `CR 1000` (cash) or `CR 1010` (bank). | Enforces cash limit. Creates AP `Allocation`s if settling `2010`/`2020`. |
 | **`transfer`** | If `feeCents > 0`: `DR toAccount (amount - feeCents)`, `DR 5060 feeCents`, `CR fromAccount amount`; else `DR toAccount amount`, `CR fromAccount amount`. | Creates optional AR/AP `Allocation`s (`credit_note`, `netting`, `write_off`). |
 
-## 2. Declarative Recipe Registry (`packages/core/src/bookkeeping/recipes/registry.ts`)
+## 2. Recipe Registry (`packages/core/src/bookkeeping/recipes/registry.ts`)
 
-Every recipe is one TypeScript object, in its current form only (a raised `version` sends drafts saved before it back to be saved again), using only 6 bounded helper constructs (`lookupPrice`, `count`, `pricingRole`, `coalesce`, `when`, `forEach`). Never add an expression parser.
+Every recipe is one TypeScript object, in its current form only (a raised `version` sends drafts saved before it back to be saved again), with its `fields`, `effects` and `rules` as data and one function, `post(input, book)`, that writes it. `post` is plain TypeScript, typed from the fields, and only moves money through the `book`: it reads no clock and no database.
 
 | `recipeId` | Fields (Zod validated) | Primitives Emitted | Side Effects & Key Rules |
 | --- | --- | --- | --- |
 | `membership` | `member`, `date`, `seasonYear`, `cards[]` (the organization's own active card types, `mem_card_types`), `paidNow`, `paymentMethod?`, `payer?` | `charge(tessera, {cardType})` per card + conditional `payment_received` | Unique active membership per `(member, seasonYear, card)`. Creates `dir_memberships`. |
 | `course_enrollment` | `member`, `course`, `track?`, `price?` (a price tagged `corso`), `date`, `overrideAmount?`, `overrideReason?`, `includedOutingsCreditCents?` | `charge` at one price, which gives amount, account and shares: the one picked, else the track's (`patente`), else the course's default; + conditional `transfer(from: "1200", kind: "credit_note")` for the outings included | Warns without an active membership on `date`. Creates `crs_enrollments`. |
 | `member_payment` | `party`, `date`, `amountCents`, `method`, `providerFeeCents?`, `payer?`, `allocations?` (defaults FIFO), `externalRef?` | `payment_received` | `sum(allocations) <= amountCents`; excess stays unallocated credit on AR. |
-| `outing` | `date`, `boat`, `instructor`, `reimbursement` (a price tagged `rimborso-uscita`), `reimbursementOverride?`, `participants?[{party, paidCash, overrideAmount?, overrideReason?}]` (`0..12`), `notes?` | `forEach(participants)`: `charge(uscita, {headcount})` + conditional `payment_received(cash)`; plus 1 `accrual(rimborso-uscita, pick: reimbursement)` | Unique participants. Non-members auto-route to `commercial` (`1210`/`4110`/`2030`). Creates `flt_boat_logs`. |
+| `outing` | `date`, `boat`, `instructor`, `reimbursement` (a price tagged `rimborso-uscita`), `reimbursementOverride?`, `participants?[{party, paidCash, overrideAmount?, overrideReason?}]` (`0..12`), `notes?` | Per participant: `charge(uscita, {headcount})` + conditional `payment_received(cash)`; plus 1 `accrual` at the `reimbursement` price | Unique participants. Non-members auto-route to `commercial` (`1210`/`4110`/`2030`). Creates `flt_boat_logs`. |
 | `boat_rental` | `party`, `boat`, `date`, `overrideAmount?`, `overrideReason?`, `depositCents?`, `depositMethod?` | `charge(noleggio, {role: pricingRole(party)})` + conditional `payment_received(counterAccount: "2050", generateReceipt: false)` | Instructor pays €75, member €150, non-member commercial + 22% VAT. |
 | `expense` | `date`, `supplier?`, `expenseAccountCode`, `amountCents`, `fiscalNature`, `boat?`, `paidNow`, `paymentMethod?`, `invoiceRef?`, `notes` | If `paidNow`: `payment_made(counterAccount: expenseAccountCode)`; else `accrual(payableAccount: "2020")` | `supplier` required when `paidNow === false`. |
 | `instructor_payment` | `instructor`, `date`, `apAllocations[]`, `arNettingAllocations?[]`, `method?` | Conditional `transfer(from: "1200", to: "2010", kind: "netting")` of what overlaps + `payment_made(counterAccount: "2010")` or `payment_received` of what is left on either side | No `method` when they net out in full. Returns non-blocking warning if `monthSettledGross > 40_000` (€400/mo RASD cap). |
