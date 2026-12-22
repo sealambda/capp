@@ -178,6 +178,17 @@ describe("roles", () => {
     await expect(sara.bookkeeping.closePeriod({ ...acme, year: 2026 })).rejects.toMatchObject(forbidden);
   });
 
+  test("a draft saved under another version of its operation is opened and saved again, not approved", async () => {
+    const draft = await submit(ivoClient, "tesseramento", card(await actors.person("Bozza Vecchia")));
+    await env.DB.prepare("update bk_operations set recipe_version = 0 where id = ?").bind(draft.operation.id).run();
+    await expect(sara.bookkeeping.approveDraft(mutation(draft.operation.id))).rejects.toMatchObject({
+      code: "DRAFT_OUTDATED",
+      status: 409,
+    });
+    expect(await entriesOf(draft.operation.id)).toBe(0);
+    await sara.bookkeeping.discardDraft(mutation(draft.operation.id));
+  });
+
   test("the secretary approves an instructor's draft, which is checked again as of now", async () => {
     const person = await actors.person("Bozza Due");
     const draft = await submit(ivoClient, "tesseramento", card(person));

@@ -239,7 +239,7 @@ test("pagamento_istruttore: what the instructor owes is netted, only the rest is
   ]);
   expect(rental).toMatchObject({ originalAmountCents: 7500, allocatedCents: 5000 });
 
-  // Under v3, netting more than the payables being settled nets what overlaps and collects the rest.
+  // Netting more than the payables being settled nets what overlaps and collects the rest.
   ledger.post("uscita_vela", { ...outing, date: "2026-07-01" });
   const payable3 = ledger.itemsOf("pty_ivo").at(-1);
   const twoWay = ledger.post("pagamento_istruttore", {
@@ -582,13 +582,9 @@ test("references are collected through lists, and overrides are noticed", () => 
   expect(collectReferences(recipe.fields, overridden).override).toBe(true);
 });
 
-test("the registry offers each recipe once, at its latest version; drafts find the version they were saved with", () => {
+test("the registry holds each recipe once", () => {
   const ids = RECIPES.map((recipe) => recipe.recipeId);
   expect(new Set(ids).size).toBe(ids.length);
-  expect(findRecipe("pagamento_istruttore")?.version).toBe(3);
-  expect(findRecipe("pagamento_istruttore", 1)?.version).toBe(1);
-  expect(findRecipe("pagamento_istruttore", 2)?.version).toBe(2);
-  expect(findRecipe("pagamento_istruttore", 4)).toBeUndefined();
 });
 
 const sale = {
@@ -907,7 +903,7 @@ describe("an enrolment charges one price, shares included", () => {
   });
 });
 
-test("uscita_vela v2: zero students allowed (team building) with instructor fee override", () => {
+test("uscita_vela: zero students allowed (team building) with instructor fee override", () => {
   const compiled = createLedger().post("uscita_vela", {
     date,
     boat: "bot_1",
@@ -941,7 +937,7 @@ test("scrittura_manuale rejects unbalanced entries", () => {
   ).toThrow(UnbalancedEntryError);
 });
 
-test("pagamento_istruttore v2: partial netting, and a pure netting that pays nothing out needs no method", () => {
+test("pagamento_istruttore: partial netting, and a pure netting that pays nothing out needs no method", () => {
   const ledger = createLedger();
   ledger.post("iscrizione_corso_patente", {
     member: "pty_ivo",

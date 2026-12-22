@@ -845,14 +845,13 @@ describe("golden scenarios", () => {
   });
 
   test("GS-22 the instructor enrols in a course and nets lesson pay against it, no money moving", async () => {
-    const enrolment = await actors.post("iscrizione_corso_patente", {
+    await actors.post("iscrizione_corso_patente", {
       member: marta,
       course,
       track: "entro_motore",
       price: "PAT-2026-ENTRO-M",
       date: "2027-04-01",
     });
-    expect(enrolment.recipeVersion).toBe(4);
     await teach(marta, ["2027-04-05", "2027-04-06"]);
     expect((await partyStatement(marta)).summary).toMatchObject({
       receivableDueCents: 70_000,
@@ -1033,7 +1032,6 @@ describe("golden scenarios", () => {
       date: "2027-05-01",
       includedOutingsCreditCents: 20_000,
     });
-    expect(enrol.recipeVersion).toBe(4);
     expect(await postings(enrol.id)).toEqual([
       ["1200", 135_000],
       ["4020", -135_000],
@@ -1063,7 +1061,7 @@ describe("golden scenarios", () => {
     expect((await partyStatement(elenaCredit)).receivables.unallocatedCreditCents).toBe(5000);
   });
 
-  test("GS-24 instructor settlement v3 nets AP < AR and collects surplus with receipt in one operation", async () => {
+  test("GS-24 instructor settlement nets AP < AR and collects surplus with receipt in one operation", async () => {
     const inst = await actors.member("Carlo Conguaglio", 2027, { tags: ["instructor"] });
     await actors.post("uscita_vela", {
       date: "2027-06-01",
@@ -1096,7 +1094,6 @@ describe("golden scenarios", () => {
       arNettingAllocations: receivables.map((item) => ({ openItemId: item.id, amountCents: item.openCents })),
       method: "bank_transfer",
     });
-    expect(settled.recipeVersion).toBe(3);
     expect(await postings(settled.id)).toEqual([
       ["2010", 4000],
       ["1200", -4000],

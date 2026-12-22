@@ -37,7 +37,6 @@ type FieldKind =
   | { type: "payer" }
   /**
    * `[{ openItemId, amountCents }]` on open items of the party named by the sibling field `party`.
-   * `cap`: a sibling allocations field whose total this one never exceeds (a netting stops at what is owed).
    * `startEmpty`: the form ticks nothing by itself, because taking everything is the exception.
    */
   | {
@@ -45,7 +44,6 @@ type FieldKind =
       party: string;
       direction: "receivable" | "payable";
       controlAccount?: string;
-      cap?: string;
       startEmpty?: boolean;
     }
   /** Ids of receivable open items of that party, each taken for its whole open amount. */
@@ -206,14 +204,14 @@ export type Step =
 
 /** Directory records the operation creates; every value is the name of an input field. */
 type EffectSpec =
-  | { effect: "membership"; party: string; seasonYear: string; cardType?: string; cards?: string }
+  | { effect: "membership"; party: string; seasonYear: string; cards: string }
   | { effect: "enrollment"; party: string; course: string; track?: string }
   | { effect: "boat_log"; boat: string; instructor: string; participants: string; notes: string };
 
 /** Checks that need more than the input; a closed set, implemented in the service. */
 type RuleSpec =
-  | { rule: "unique_membership"; party: string; seasonYear: string; cardType?: string; cards?: string }
-  | { rule: "active_membership"; party: string; warnOnly?: boolean }
+  | { rule: "unique_membership"; party: string; seasonYear: string; cards: string }
+  | { rule: "active_membership"; party: string }
   | { rule: "held_deposit"; party: string; boat: string; amounts: string[] }
   | { rule: "instructor_monthly_cap"; party: string };
 

@@ -58,7 +58,6 @@ export const fieldLabel = lookup({
   member: m.bk_field_member,
   date: m.bk_field_date,
   seasonYear: m.bk_field_season_year,
-  cardType: m.bk_field_card_type,
   cards: m.bk_field_cards,
   paidNow: m.bk_field_paid_now,
   paymentMethod: m.bk_field_payment_method,
@@ -124,7 +123,6 @@ export const optionLabel = lookup({
   CLUB: m.bk_option_club,
   UISP: m.bk_option_uisp,
   FIV: m.bk_option_fiv,
-  NON_PRATICANTE: m.bk_option_non_praticante,
   institutional: m.bk_option_institutional,
   commercial: m.bk_option_commercial,
   none: m.bk_option_none,
@@ -178,8 +176,7 @@ type Helpers = {
 const summaries = new Map<string, (values: Helpers) => string>(
   Object.entries({
     tesseramento: ({ text, money, flag, options }: Helpers) => {
-      const rawCards = text("cards") || text("cardType");
-      const cardLabel = rawCards
+      const cardLabel = text("cards")
         .split(",")
         .filter(Boolean)
         .map((code) => optionLabel(code, options))

@@ -127,7 +127,7 @@
   "invites_pending_label": "Pending invitations",
 
   "error_cash_limit": "Cash payments must stay under €1,000. Use a traceable method.",
-  "error_membership_required": "This person needs a valid membership card on that date.",
+  "error_draft_outdated": "This draft was saved before this operation changed. Open it, check it and save it again.",
   "error_amount_below_shares": "The amount is lower than the share of this price owed to a federation.",
   "error_price_not_found": "No price in force on that day fits this.",
   "error_duplicate_membership": "This person already has a card for that season.",
@@ -189,7 +189,6 @@
   "bk_field_member": "Member",
   "bk_field_date": "Date",
   "bk_field_season_year": "Season",
-  "bk_field_card_type": "Card",
   "bk_field_paid_now": "Paid now",
   "bk_field_payment_method": "Payment method",
   "bk_field_payer": "Paid by someone else",
@@ -240,7 +239,6 @@
   "bk_option_stripe": "Online card",
   "bk_option_uisp": "UISP",
   "bk_option_fiv": "FIV",
-  "bk_option_non_praticante": "Non-sailing",
   "bk_option_institutional": "For members",
   "bk_option_commercial": "Commercial",
 

@@ -15,8 +15,9 @@ import {
   when,
 } from "./schema.ts";
 
-// Every operation a person or an agent can record. Recipes are immutable: to change one, add the
-// next `version` to `revisions`, so stored operations keep pointing at the rules they were posted under.
+// Every operation a person or an agent can record, each in its current form only: what is posted
+// never reads its recipe again. Raise `version` when a change means a saved draft can no longer be
+// approved as it is: whoever approves it is then asked to open it and save it again.
 
 const date: Field = { type: "date" };
 const party: Field = { type: "party" };
@@ -42,24 +43,6 @@ const is = (path: string, value: boolean): Cond => ({ path, is: value });
 // a price's conditions are matched against.
 const outingPrice = lookupPrice("uscita", { headcount: count("participants") });
 const rentalPrice = lookupPrice("noleggio", { role: pricingRole(ref("party")) });
-// A course's price is picked: a session, a licence, a day of a course. A price for instructors
-// only (`{"role":"instructor"}`) is refused for anyone else.
-const coursePrice = lookupPrice("corso", { role: pricingRole(ref("member")) }, ref("price"));
-
-const instructorNettingStep = (capToTarget?: boolean) =>
-  when(
-    { path: "arNettingAllocations" },
-    {
-      step: "transfer",
-      from: val("1200"),
-      to: val("2010"),
-      kind: "netting",
-      party: ref("instructor"),
-      settleFrom: { mode: "requests", path: "arNettingAllocations" },
-      settleTo: { mode: "requests", path: "apAllocations" },
-      ...(capToTarget ? { capToTarget: true } : {}),
-    },
-  );
 
 const instructorPayment: Recipe = {
   recipeId: "pagamento_istruttore",
@@ -70,11 +53,25 @@ const instructorPayment: Recipe = {
     date,
     apAllocations: { type: "allocations", party: "instructor", direction: "payable", controlAccount: "2010" },
     arNettingAllocations: { type: "allocations", party: "instructor", direction: "receivable", optional: true },
-    method: method(OUTGOING_METHODS),
+    // Netting may settle everything: with nothing left to pay out or collect, no method is needed.
+    method: { ...method(OUTGOING_METHODS), optional: true, prominent: true },
   },
   steps: [
-    // What the instructor owes is netted against what they are owed; only the rest is paid out.
-    instructorNettingStep(),
+    // What the instructor owes is netted against what they are owed; then the rest is paid out, or
+    // collected with a receipt, whichever side is left.
+    when(
+      { path: "arNettingAllocations" },
+      {
+        step: "transfer",
+        from: val("1200"),
+        to: val("2010"),
+        kind: "netting",
+        party: ref("instructor"),
+        settleFrom: { mode: "requests", path: "arNettingAllocations" },
+        settleTo: { mode: "requests", path: "apAllocations" },
+        capToTarget: true,
+      },
+    ),
     {
       step: "payment_made",
       party: ref("instructor"),
@@ -82,14 +79,19 @@ const instructorPayment: Recipe = {
       counterAccount: val("2010"),
       settle: { mode: "requests", path: "apAllocations" },
     },
+    when(
+      { path: "arNettingAllocations" },
+      {
+        step: "payment_received",
+        party: ref("instructor"),
+        method: ref("method"),
+        counter: "receivables",
+        settle: { mode: "requests", path: "arNettingAllocations" },
+        receipt: true,
+      },
+    ),
   ],
   rules: [{ rule: "instructor_monthly_cap", party: "instructor" }],
-};
-
-const membershipPayment = {
-  paidNow: { type: "boolean" as const },
-  paymentMethod: method(PAYMENT_METHODS, is("paidNow", true)),
-  payer: { type: "payer" as const, optional: true, when: is("paidNow", true) },
 };
 
 const outingParticipantLoop = forEach(
@@ -114,15 +116,9 @@ const outingParticipantLoop = forEach(
   }),
 );
 
-const outingReimbursement = {
-  step: "accrual" as const,
-  party: ref("instructor"),
-  description: "Rimborso uscita {boat.name} del {date}",
-  price: lookupPrice("rimborso-uscita", {}, ref("reimbursement")),
-  boat: ref("boat"),
-};
+const reimbursementPrice = lookupPrice("rimborso-uscita", {}, ref("reimbursement"));
 
-const membershipV1 = {
+const membership: Recipe = {
   recipeId: "tesseramento",
   version: 1,
   module: "jurisdiction:it-asd",
@@ -131,57 +127,104 @@ const membershipV1 = {
     member: party,
     date,
     seasonYear: { type: "int", min: 2000, max: 2100 },
-    cardType: {
-      type: "enum",
-      options: ["UISP", "FIV", "NON_PRATICANTE"],
+    // Cards of one season are bought together or added later.
+    cards: {
+      type: "multi_enum",
+      options: ["CLUB", "UISP", "FIV"],
+      min: 1,
       price: { tag: "tessera", condition: "cardType" },
     },
-    ...membershipPayment,
+    paidNow: { type: "boolean" },
+    paymentMethod: method(PAYMENT_METHODS, is("paidNow", true)),
+    payer: { type: "payer", optional: true, when: is("paidNow", true) },
   },
   steps: [
-    {
+    forEach("cards", "c", {
       step: "charge",
       party: ref("member"),
-      price: lookupPrice("tessera", { cardType: ref("cardType") }),
+      price: lookupPrice("tessera", { cardType: ref("c") }),
       routing: "institutional",
-      description: "Tessera {cardType} {seasonYear}",
-    },
+      description: "{price.name}",
+    }),
     when(is("paidNow", true), {
       step: "payment_received",
       party: ref("member"),
       method: ref("paymentMethod"),
       counter: "receivables",
-      settle: { mode: "last_charge" },
+      settle: { mode: "all_charges" },
       receipt: true,
       payer: ref("payer"),
     }),
   ],
-  effects: [{ effect: "membership", party: "member", seasonYear: "seasonYear", cardType: "cardType" }],
-  rules: [{ rule: "unique_membership", party: "member", seasonYear: "seasonYear" }],
-} satisfies Recipe;
+  effects: [{ effect: "membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
+  rules: [{ rule: "unique_membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
+};
 
-const courseEnrollmentV1 = {
+// The one price of an enrolment, which says it all (amount, account, shares) whatever is charged in
+// the end: the one picked, else the track's, else the course's own.
+const enrolmentFacts = { role: pricingRole(ref("member")), track: ref("track") };
+const pickedPrice = lookupPrice("corso", enrolmentFacts, ref("price"), true);
+const trackPrice = lookupPrice("patente", { track: ref("track") }, undefined, true);
+const courseDefaultPrice = lookupPrice("corso", enrolmentFacts, ref("course.defaultPriceCode"), true);
+
+/** Any course, sailing as well as licence, for anyone: who holds no card is only pointed out. */
+const courseEnrollment: Recipe = {
   recipeId: "iscrizione_corso_patente",
   version: 1,
   module: "activity:courses",
   category: "member_ops",
-  fields: { member: party, course: { type: "course" }, price: { type: "price", tag: "corso" }, date, ...override },
+  fields: {
+    member: party,
+    course: { type: "course" },
+    track: {
+      type: "enum",
+      options: PATENTE_TRACK_CODES,
+      optional: true,
+      prominent: true,
+      price: { tag: "patente", condition: "track" },
+    },
+    price: { type: "price", tag: "corso", optional: true, prominent: true },
+    date,
+    overrideAmount: { ...override.overrideAmount, prominent: true },
+    overrideReason: override.overrideReason,
+    includedOutingsCreditCents: { type: "money", optional: true, prominent: true },
+  },
   steps: [
     {
       step: "charge",
       party: ref("member"),
-      price: coursePrice,
-      amount: coalesce(ref("overrideAmount"), coursePrice),
+      price: [pickedPrice, trackPrice, courseDefaultPrice],
+      amount: coalesce(
+        ref("overrideAmount"),
+        pickedPrice,
+        trackPrice,
+        ref("course.defaultPriceCents"),
+        courseDefaultPrice,
+      ),
+      incomeAccount: ref("course.defaultAccountCode"),
       routing: "institutional",
-      description: "{price.name}",
+      description: "{course.name}",
       course: ref("course"),
     },
+    // Outings included in the course (e.g. €200 for 4) stay with the member as credit for them.
+    when(
+      { path: "includedOutingsCreditCents" },
+      {
+        step: "transfer",
+        from: val("1200"),
+        to: ref("course.defaultAccountCode"),
+        amount: ref("includedOutingsCreditCents"),
+        kind: "credit_note",
+        party: ref("member"),
+        course: ref("course"),
+      },
+    ),
   ],
-  effects: [{ effect: "enrollment", party: "member", course: "course" }],
+  effects: [{ effect: "enrollment", party: "member", course: "course", track: "track" }],
   rules: [{ rule: "active_membership", party: "member" }],
-} satisfies Recipe;
+};
 
-const outingV1 = {
+const outing: Recipe = {
   recipeId: "uscita_vela",
   version: 1,
   module: "activity:sailing",
@@ -193,25 +236,39 @@ const outingV1 = {
     instructor,
     // What the instructor is reimbursed depends on what the outing was, not on the boat it was on.
     reimbursement: { type: "price", tag: "rimborso-uscita" },
+    reimbursementOverride: { type: "money", override: true, optional: true, prominent: true },
+    // Nobody on board is fine: a company's team building is billed apart.
     participants: {
       type: "list",
-      min: 1,
-      max: 4,
+      min: 0,
+      max: 12,
       uniqueBy: "party",
+      optional: true,
+      prominent: true,
       fields: { party, paidCash: { type: "boolean" }, ...override },
     },
     notes: optionalText,
   },
-  steps: [outingParticipantLoop, outingReimbursement],
+  steps: [
+    outingParticipantLoop,
+    {
+      step: "accrual",
+      party: ref("instructor"),
+      description: "Rimborso uscita {boat.name} del {date}",
+      price: reimbursementPrice,
+      amount: coalesce(ref("reimbursementOverride"), reimbursementPrice),
+      boat: ref("boat"),
+    },
+  ],
   effects: [
     { effect: "boat_log", boat: "boat", instructor: "instructor", participants: "participants", notes: "notes" },
   ],
-} satisfies Recipe;
+};
 
-const recipes: Recipe[] = [
-  membershipV1,
-  // Any course, sailing as well as licence; whoever holds a membership, instructors included.
-  courseEnrollmentV1,
+/** Every recipe, in the order the dashboard shows them. */
+export const RECIPES: readonly Recipe[] = [
+  membership,
+  courseEnrollment,
   {
     recipeId: "incasso_socio",
     version: 1,
@@ -242,7 +299,7 @@ const recipes: Recipe[] = [
       },
     ],
   },
-  outingV1,
+  outing,
   {
     recipeId: "noleggio_barca",
     version: 1,
@@ -591,233 +648,4 @@ const recipes: Recipe[] = [
   },
 ];
 
-const courseEnrollmentV2 = {
-  ...courseEnrollmentV1,
-  version: 2,
-  fields: {
-    member: party,
-    course: { type: "course" },
-    track: {
-      type: "enum",
-      options: PATENTE_TRACK_CODES,
-      optional: true,
-      prominent: true,
-      price: { tag: "patente", condition: "track" },
-    },
-    price: { type: "price", tag: "corso", optional: true, prominent: true },
-    date,
-    overrideAmount: { type: "money", override: true, optional: true, prominent: true },
-    overrideReason: { type: "text", optional: true, when: { path: "overrideAmount" } },
-  },
-  steps: [
-    {
-      step: "charge",
-      party: ref("member"),
-      price: lookupPrice("corso", { role: pricingRole(ref("member")), track: ref("track") }, ref("price"), true),
-      amount: coalesce(
-        ref("overrideAmount"),
-        lookupPrice("patente", { track: ref("track") }, undefined, true),
-        lookupPrice("corso", { role: pricingRole(ref("member")), track: ref("track") }, ref("price"), true),
-        ref("course.defaultPriceCents"),
-      ),
-      incomeAccount: ref("course.defaultAccountCode"),
-      routing: "institutional",
-      description: "{course.name}",
-      course: ref("course"),
-    },
-  ],
-  effects: [{ effect: "enrollment", party: "member", course: "course", track: "track" }],
-  rules: [{ rule: "active_membership", party: "member", warnOnly: true }],
-} satisfies Recipe;
-
-const courseEnrollmentV3 = {
-  ...courseEnrollmentV2,
-  version: 3,
-  fields: {
-    ...courseEnrollmentV2.fields,
-    includedOutingsCreditCents: { type: "money", optional: true, prominent: true },
-  },
-  steps: [
-    ...courseEnrollmentV2.steps,
-    when(
-      { path: "includedOutingsCreditCents" },
-      {
-        step: "transfer",
-        from: val("1200"),
-        to: ref("course.defaultAccountCode"),
-        amount: ref("includedOutingsCreditCents"),
-        kind: "credit_note",
-        party: ref("member"),
-        course: ref("course"),
-      },
-    ),
-  ],
-} satisfies Recipe;
-
-// The one price of an enrolment: the one picked, else the track's, else the course's own.
-const enrolmentFacts = { role: pricingRole(ref("member")), track: ref("track") };
-const pickedPrice = lookupPrice("corso", enrolmentFacts, ref("price"), true);
-const trackPrice = lookupPrice("patente", { track: ref("track") }, undefined, true);
-const courseDefaultPrice = lookupPrice("corso", enrolmentFacts, ref("course.defaultPriceCode"), true);
-
-/** Later versions of the recipes above. */
-const revisions: Recipe[] = [
-  // Netting may settle everything: with nothing left to pay out, no payment method is needed.
-  {
-    ...instructorPayment,
-    version: 2,
-    fields: {
-      ...instructorPayment.fields,
-      arNettingAllocations: {
-        type: "allocations",
-        party: "instructor",
-        direction: "receivable",
-        optional: true,
-        cap: "apAllocations",
-      },
-      method: { ...method(OUTGOING_METHODS), optional: true, prominent: true },
-    },
-  },
-  // Two-way net settlement: nets min(AP, AR), pays out AP surplus OR collects AR surplus (with receipt) in one entry.
-  {
-    ...instructorPayment,
-    version: 3,
-    fields: {
-      ...instructorPayment.fields,
-      arNettingAllocations: {
-        type: "allocations",
-        party: "instructor",
-        direction: "receivable",
-        optional: true,
-      },
-      method: { ...method(OUTGOING_METHODS), optional: true, prominent: true },
-    },
-    steps: [
-      instructorNettingStep(true),
-      {
-        step: "payment_made",
-        party: ref("instructor"),
-        method: ref("method"),
-        counterAccount: val("2010"),
-        settle: { mode: "requests", path: "apAllocations" },
-      },
-      when(
-        { path: "arNettingAllocations" },
-        {
-          step: "payment_received",
-          party: ref("instructor"),
-          method: ref("method"),
-          counter: "receivables",
-          settle: { mode: "requests", path: "arNettingAllocations" },
-          receipt: true,
-        },
-      ),
-    ],
-  },
-  // Composable cards: Club (€20), UISP (+€30), FIV (+€30) can be bought together or added later.
-  {
-    ...membershipV1,
-    version: 2,
-    fields: {
-      member: party,
-      date,
-      seasonYear: { type: "int", min: 2000, max: 2100 },
-      cards: {
-        type: "multi_enum",
-        options: ["CLUB", "UISP", "FIV"],
-        min: 1,
-        price: { tag: "tessera", condition: "cardType" },
-      },
-      ...membershipPayment,
-    },
-    steps: [
-      forEach("cards", "c", {
-        step: "charge",
-        party: ref("member"),
-        price: lookupPrice("tessera", { cardType: ref("c") }),
-        routing: "institutional",
-        description: "{price.name}",
-      }),
-      when(is("paidNow", true), {
-        step: "payment_received",
-        party: ref("member"),
-        method: ref("paymentMethod"),
-        counter: "receivables",
-        settle: { mode: "all_charges" },
-        receipt: true,
-        payer: ref("payer"),
-      }),
-    ],
-    effects: [{ effect: "membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
-    rules: [{ rule: "unique_membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
-  },
-  // Flexible course enrollment: supports course instance default price, Patente tracks, override, and warn-only membership check.
-  courseEnrollmentV2,
-  // First-class included outings credit note (e.g. €200 for 4 included outings), leaving it as member credit to apply to outings.
-  courseEnrollmentV3,
-  // One price says it all: amount, account and shares, whatever amount is charged in the end.
-  {
-    ...courseEnrollmentV3,
-    version: 4,
-    steps: courseEnrollmentV3.steps.map((step) =>
-      step.step === "charge"
-        ? {
-            ...step,
-            price: [pickedPrice, trackPrice, courseDefaultPrice],
-            amount: coalesce(
-              ref("overrideAmount"),
-              pickedPrice,
-              trackPrice,
-              ref("course.defaultPriceCents"),
-              courseDefaultPrice,
-            ),
-          }
-        : step,
-    ),
-  },
-  // Flexible outings: 0..12 students (e.g. bulk team building) and optional instructor fee override.
-  {
-    ...outingV1,
-    version: 2,
-    fields: {
-      date,
-      boat,
-      instructor,
-      reimbursement: { type: "price", tag: "rimborso-uscita" },
-      reimbursementOverride: { type: "money", override: true, optional: true, prominent: true },
-      participants: {
-        type: "list",
-        min: 0,
-        max: 12,
-        uniqueBy: "party",
-        optional: true,
-        prominent: true,
-        fields: { party, paidCash: { type: "boolean" }, ...override },
-      },
-      notes: optionalText,
-    },
-    steps: [
-      outingParticipantLoop,
-      {
-        ...outingReimbursement,
-        amount: coalesce(ref("reimbursementOverride"), outingReimbursement.price),
-      },
-    ],
-  },
-];
-
-/** Every version of every recipe: a draft is approved under the version it was saved with. */
-const ALL: readonly Recipe[] = [...recipes, ...revisions];
-
-/** The current version of every recipe, in the order the dashboard shows them. */
-export const RECIPES: readonly Recipe[] = recipes.map((first) =>
-  ALL.filter((recipe) => recipe.recipeId === first.recipeId).reduce((latest, recipe) =>
-    recipe.version > latest.version ? recipe : latest,
-  ),
-);
-
-/** The current version, or the one asked for. */
-export const findRecipe = (recipeId: string, version?: number) =>
-  (version === undefined ? RECIPES : ALL).find(
-    (recipe) => recipe.recipeId === recipeId && (version === undefined || recipe.version === version),
-  );
+export const findRecipe = (recipeId: string) => RECIPES.find((recipe) => recipe.recipeId === recipeId);

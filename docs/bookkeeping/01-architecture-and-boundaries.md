@@ -88,7 +88,7 @@ packages/core/src/
     primitives.ts            # Pure compilers for the 5 primitives (charge, payment_received, accrual, payment_made, transfer)
     recipes/
       schema.ts              # Declarative recipe types + Zod input schema builder
-      registry.ts            # All 13 versioned recipes
+      registry.ts            # Every recipe, in its current form
       compiler.ts            # Pure function: (recipe, input, context) -> CompiledOperation
     statements.ts            # Pure derivations: memberStatement, instructorStatement, cashBasisRendiconto, registroIvaMinori
     receipts.ts              # Pure receipt document builder (DM 28/03/2007 + Art. 27-bis)

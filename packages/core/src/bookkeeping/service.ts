@@ -4,9 +4,9 @@ import type { CardTypeRule } from "../membership/cards.ts";
 import { isRecipeModuleEnabled, orgModulesSchema, resolveModules } from "../modules/index.ts";
 import { type Actor, authorize, can } from "../rbac.ts";
 import {
+  DraftOutdatedError,
   DuplicateMembershipError,
   IdempotencyConflictError,
-  MembershipRequiredError,
   PeriodClosedError,
   rethrowLedgerError,
 } from "./errors.ts";
@@ -300,12 +300,7 @@ export function createBookkeepingService(deps: {
       const partyId = String(input[rule.party]);
       if (rule.rule === "unique_membership") {
         const seasonYear = Number(input[rule.seasonYear]);
-        const cardList = rule.cards
-          ? (input[rule.cards] as string[])
-          : rule.cardType
-            ? [String(input[rule.cardType])]
-            : [undefined];
-        for (const cardType of cardList) {
+        for (const cardType of input[rule.cards] as string[]) {
           // A card sold after its season's end date lasts through the next one: same card, other year.
           const card = compiled.effects.find((effect) => effect.type === "membership" && effect.cardType === cardType);
           const validTo = card?.type === "membership" ? card.validTo : undefined;
@@ -315,8 +310,7 @@ export function createBookkeepingService(deps: {
         }
       } else if (rule.rule === "active_membership") {
         if (!context.parties.find((entry) => entry.party.id === partyId)?.isActiveMember) {
-          if (rule.warnOnly) warnings.push("MEMBERSHIP_NOT_ACTIVE");
-          else throw new MembershipRequiredError();
+          warnings.push("MEMBERSHIP_NOT_ACTIVE");
         }
       } else if (rule.rule === "held_deposit") {
         const deposits = new Set(
@@ -592,8 +586,9 @@ export function createBookkeepingService(deps: {
       const draft = await find(id);
       authorize(actor, "bk:draft:approve", organization);
       if (draft.status === "posted") return { operation: await withReceipt(draft), warnings: [] as string[] };
-      const recipe = findRecipe(draft.recipeId, draft.recipeVersion);
-      if (draft.status !== "draft" || !recipe) throw new ConflictError("Only drafts can be approved");
+      const recipe = findRecipe(draft.recipeId);
+      if (draft.status !== "draft") throw new ConflictError("Only drafts can be approved");
+      if (recipe?.version !== draft.recipeVersion) throw new DraftOutdatedError();
       const { context, compiled, warnings, mode } = await prepare(
         recipe,
         parseInput(recipe, parseJson(draft.inputPayloadJson)),

@@ -662,12 +662,7 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
       const seasonYear = Number(input[spec.seasonYear]);
       const paidNow = Boolean(input.paidNow);
       const cardDefs = new Map((context.cardTypes ?? []).map((rule) => [rule.code, rule]));
-      const cardList = spec.cards
-        ? (input[spec.cards] as string[])
-        : spec.cardType
-          ? [String(input[spec.cardType])]
-          : [];
-      return cardList.map((cardType) => {
+      return (input[spec.cards] as string[]).map((cardType) => {
         const rule = cardDefs.get(cardType);
         const calendarYear = { periodEndMonth: 12, periodEndDay: 31, graceDays: 0 };
         const validity = computeCardValidity(rule ?? calendarYear, seasonYear, date);

@@ -178,10 +178,7 @@ function clean(fields: Fields, values: Values): Values {
       // With an amount typed, it is spread over the ticked items in order; whatever is left stays
       // as credit. Nothing ticked is sent as nothing: the server then settles oldest first.
       const budget = typeof values.amountCents === "number" ? values.amountCents : Number.POSITIVE_INFINITY;
-      // A netting never takes more than what is being paid. Cut here, on the way out, and not in
-      // the form: there the ticks keep their whole amount, whichever side was ticked first.
-      const cap = field.cap ? tickedCents(values[field.cap]) : Number.POSITIVE_INFINITY;
-      const allocations = allocateInOrder(value as Allocation[], Math.min(budget, cap));
+      const allocations = allocateInOrder(value as Allocation[], budget);
       if (allocations.length > 0) input[name] = allocations;
     } else {
       input[name] = typeof value === "string" ? value.trim() : value;
@@ -835,8 +832,8 @@ function FieldInput({
               />
             );
             // Show two-way netting summary whenever AR netting items are ticked.
-            if ((field.cap || name === "arNettingAllocations") && ticked.length > 0) {
-              const ap = tickedCents(values[field.cap ?? "apAllocations"]);
+            if (name === "arNettingAllocations" && ticked.length > 0) {
+              const ap = tickedCents(values.apAllocations);
               const ar = tickedCents(ticked);
               const netted = Math.min(ap, ar);
               control = (
@@ -844,8 +841,8 @@ function FieldInput({
                   {control}
                   <FieldDescription className="flex flex-wrap gap-x-3">
                     <span>{m.bk_netted_total({ amount: formatCents(netted) })}</span>
-                    {!field.cap && ar > ap && <span>{m.bk_net_to_collect({ amount: formatCents(ar - ap) })}</span>}
-                    {!field.cap && ap > ar && <span>{m.bk_net_to_pay({ amount: formatCents(ap - ar) })}</span>}
+                    {ar > ap && <span>{m.bk_net_to_collect({ amount: formatCents(ar - ap) })}</span>}
+                    {ap > ar && <span>{m.bk_net_to_pay({ amount: formatCents(ap - ar) })}</span>}
                   </FieldDescription>
                 </>
               );

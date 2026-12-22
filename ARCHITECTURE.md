@@ -215,8 +215,9 @@ How a tap becomes journal entries:
 
 To add an operation, add a recipe to the registry, name its fields in `@capp/i18n`, and write its
 golden scenario. The form, the validation schema, the API and the agent tool all derive from the
-recipe. To change one, add the next `version` beside it: stored operations keep the version they
-were recorded under.
+recipe. To change one, edit it: what is posted never reads its recipe again, and a void mirrors the
+stored postings. Raise its `version` when a saved draft would no longer mean the same: approving such
+a draft fails with `DRAFT_OUTDATED` until someone opens it and saves it again.
 
 Rules that are easy to break by accident:
 

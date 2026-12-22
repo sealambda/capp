@@ -32,9 +32,9 @@ export class IdempotencyConflictError extends DomainError {
   }
 }
 
-export class MembershipRequiredError extends DomainError {
-  constructor(message = "An active membership is required on that date") {
-    super("MEMBERSHIP_REQUIRED", message);
+export class DraftOutdatedError extends DomainError {
+  constructor(message = "This draft was saved before the operation changed: open it and save it again") {
+    super("DRAFT_OUTDATED", message);
   }
 }
 

@@ -27,7 +27,7 @@ const DESCRIPTIONS: Record<string, string> = {
   iscrizione_corso_patente: "Enrol a member in a course (licence or sailing), at a course price named by code or name.",
   incasso_socio: "Record money received from a member or customer.",
   uscita_vela:
-    "Log a sailing outing: boat, instructor, the instructor's reimbursement rate and up to four participants.",
+    "Log a sailing outing: boat, instructor, the instructor's reimbursement rate and up to twelve participants.",
   noleggio_barca: "Record a boat rental, optionally with a security deposit.",
   spesa_generica: "Record an expense, paid now or owed to a supplier.",
   pagamento_istruttore: "Pay an instructor what they are owed, netting what they owe.",
