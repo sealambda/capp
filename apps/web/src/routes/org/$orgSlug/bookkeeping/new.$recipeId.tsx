@@ -120,6 +120,10 @@ const tickedCents = (allocations: unknown) =>
     ? (allocations as Allocation[]).reduce((sum, allocation) => sum + allocation.amountCents, 0)
     : 0;
 
+/** The items whose total the recipe's amount follows. */
+const itemsField = (fields: Fields) =>
+  Object.entries(fields).find(([, field]) => field.type === "allocations")?.[0] ?? "";
+
 /** What a required field left empty asks for, by its kind: the thing to do, where "required" only names the problem. */
 const askFor = (field: Field) => {
   switch (field.type) {
@@ -270,7 +274,8 @@ function useRecordForm({
   onSubmit: (values: Values) => Promise<void>;
 }) {
   // What was ticked before the change at hand: the amount follows the ticks while it still equals it.
-  const tickedBefore = useRef(tickedCents(initial.allocations));
+  const items = itemsField(recipe.fields);
+  const tickedBefore = useRef(tickedCents(initial[items]));
   return useAppForm({
     defaultValues: initial,
     validators: {
@@ -317,9 +322,9 @@ function useRecordForm({
           put("price", match?.code);
         }
         // The amount follows what is ticked, until someone types an amount of their own.
-        const ticked = tickedCents(next.allocations);
+        const ticked = tickedCents(next[items]);
         const follows = next.amountCents === undefined || next.amountCents === tickedBefore.current;
-        if (fieldApi.name === "allocations" && hasAmount && follows) put("amountCents", ticked || undefined);
+        if (fieldApi.name === items && hasAmount && follows) put("amountCents", ticked || undefined);
         tickedBefore.current = ticked;
       },
     },
@@ -420,7 +425,7 @@ function RecordForm({
   }, [enrolMember, enrolCourse, priorEnrollments, prices, shared.pickers.courses, values.price, form]);
 
   // One tap fills the amount with what is in the cash box, or brings it back to what is ticked.
-  const ticked = tickedCents(values.allocations);
+  const ticked = tickedCents(values[itemsField(recipe.fields)]);
   const cashBox = recipe.recipeId === "versamento_cassa_banca" ? (catalog.cashBoxCents ?? 0) : 0;
   const shortcut =
     cashBox > 0
@@ -824,7 +829,7 @@ function FieldInput({
                 controlAccount={field.controlAccount}
                 selected={ticked.map((allocation) => allocation.openItemId)}
                 // What must be settled, or is being paid for, starts ticked; an optional offset does not.
-                preselect={!field.optional || shared.hasAmount}
+                preselect={!field.startEmpty && (!field.optional || shared.hasAmount)}
                 onChange={(items) => set(items.map((item) => ({ openItemId: item.id, amountCents: item.openCents })))}
                 invalid={invalid}
               />

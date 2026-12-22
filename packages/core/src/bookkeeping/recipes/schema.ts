@@ -38,6 +38,7 @@ type FieldKind =
   /**
    * `[{ openItemId, amountCents }]` on open items of the party named by the sibling field `party`.
    * `cap`: a sibling allocations field whose total this one never exceeds (a netting stops at what is owed).
+   * `startEmpty`: the form ticks nothing by itself, because taking everything is the exception.
    */
   | {
       type: "allocations";
@@ -45,6 +46,7 @@ type FieldKind =
       direction: "receivable" | "payable";
       controlAccount?: string;
       cap?: string;
+      startEmpty?: boolean;
     }
   /** Ids of receivable open items of that party, each taken for its whole open amount. */
   | { type: "open_items"; party: string }
@@ -161,6 +163,15 @@ export type Step =
       nature?: Expr;
       boat?: Expr;
       externalRef?: Expr;
+    }
+  | {
+      /** Less is owed than was booked: the payables `settle` names shrink, and the expenses behind them. */
+      step: "payable_reduced";
+      party: Expr;
+      controlAccount: Expr;
+      /** Less than all of what `settle` names; without it, all of it. */
+      amount?: Expr;
+      settle: Settle;
     }
   | {
       step: "transfer";

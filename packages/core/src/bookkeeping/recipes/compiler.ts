@@ -9,9 +9,11 @@ import {
 import type { ActivityRef, CourseRef, PartyFiscalContext } from "../ports.ts";
 import { asOffer, choosePrice, inForce, sharesOf } from "../prices.ts";
 import { ACCOUNT, createPrimitives, type Settlement } from "../primitives.ts";
+import { allocateProportional } from "../statements.ts";
 import {
   type Account,
   type AllocationRow,
+  type CategorySplit,
   type DomainEffect,
   type FiscalNature,
   hasTag,
@@ -23,6 +25,8 @@ import {
   type PaymentMethod,
   type PostingRow,
   type PriceRow,
+  type PriceShare,
+  parseJson,
   type ReceiptLine,
 } from "../types.ts";
 import {
@@ -148,6 +152,12 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     if (!found) throw new NotFoundError(`Party ${partyId} not found`);
     return found;
   };
+
+  function sharePartyId(share: PriceShare) {
+    const id = "partyId" in share ? share.partyId : context.partyIdsByCode[share.partyCode];
+    if (!id) throw new ValidationError("A price is shared with a party that no longer exists");
+    return id;
+  }
 
   function resolve(path: string, vars: Vars): unknown {
     const [head = "", ...rest] = path.split(".");
@@ -364,26 +374,37 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
           if (!incomeAccountCode) {
             throw new Error(`Recipe ${recipe.recipeId}: the charge lacks an account`);
           }
-          const shares = (rule && !commercial ? sharesOf(rule) : []).map(({ accountCode, amountCents, partyCode }) => {
-            const sharePartyId = context.partyIdsByCode[partyCode];
-            if (!sharePartyId) throw new ValidationError(`Unknown party code "${partyCode}"`);
-            return { accountCode, amountCents, partyId: sharePartyId };
-          });
+          const shares = (rule ? sharesOf(rule) : []).map((share) => ({ ...share, partyId: sharePartyId(share) }));
+          const isCost = (share: PriceShare) => accountsByCode.get(share.accountCode)?.type === "expense";
           const descVars = rule && vars.price === undefined ? { ...vars, price: rule } : vars;
+          const description = describe(step.description, descVars);
+          const dimensions = { boatId: text(step.boat, vars), courseId: text(step.course, vars) };
           lastCharge = primitives.charge({
+            ...dimensions,
             partyId,
-            description: describe(step.description, descVars),
+            description,
             grossCents,
             commercial,
             incomeAccountCode,
             vatRateBps: Number(optional(step.vatRate, vars) ?? rule?.commercialVatRateBps ?? 0),
-            shares,
+            shares: commercial ? [] : shares.filter((share) => !isCost(share)),
             dueDate: text(step.dueDate, vars),
-            boatId: text(step.boat, vars),
-            courseId: text(step.course, vars),
             externalRef: text(step.externalRef, vars),
           });
           charges.push(lastCharge);
+          // Their part is fixed: what is charged, or whether it is ever paid, does not change it.
+          for (const cost of shares.filter(isCost)) {
+            primitives.accrual({
+              ...dimensions,
+              partyId: cost.partyId,
+              // Whose it is, so the partner's invoice can be ticked off person by person.
+              description: `${description} – ${fiscal(partyId).party.displayName}`,
+              amountCents: cost.amountCents,
+              expenseAccountCode: cost.accountCode,
+              payableAccountCode: ACCOUNT.payablesSuppliers,
+              nature: commercial ? "commercial" : undefined,
+            });
+          }
           totals.chargedCents += grossCents;
           break;
         }
@@ -493,6 +514,42 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
           });
           totals.paidCents += amountCents;
           paymentMeta ??= { method, ...(externalRef ? { externalRef } : {}) };
+          break;
+        }
+
+        case "payable_reduced": {
+          const partyId = String(evaluate(step.party, vars));
+          const controlAccountCode = String(evaluate(step.controlAccount, vars));
+          const wanted = cents(step.amount, vars);
+          const settlements = settle(step.settle, { partyId, direction: "payable", controlAccountCode }, wanted, vars);
+          assertConsumed(step.settle);
+          if (wanted !== undefined && total(settlements) !== wanted) {
+            throw new ValidationError("The amount is more than what is owed on what was picked");
+          }
+          for (const { openItemId, amountCents } of settlements) {
+            // Each expense shrinks where it was booked: same account, nature, boat and course.
+            const booked = parseJson<CategorySplit[]>(existing(openItemId).categorySplitsJson);
+            const parts = allocateProportional(
+              amountCents,
+              booked.map((split) => split.amountCents),
+            );
+            booked.forEach((split, index) => {
+              const part = parts[index];
+              if (!part) return;
+              primitives.transfer({
+                amountCents: part,
+                fromAccountCode: accountsById.get(split.accountId)?.code ?? split.accountId,
+                toAccountCode: controlAccountCode,
+                kind: "credit_note",
+                partyId,
+                settlementsTo: [{ openItemId, amountCents: part, controlAccountCode }],
+                nature: split.fiscalNature,
+                boatId: split.boatId,
+                courseId: split.courseId,
+              });
+            });
+            totals.movedCents += amountCents;
+          }
           break;
         }
 

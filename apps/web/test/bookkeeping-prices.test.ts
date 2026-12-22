@@ -6,7 +6,7 @@ import { beforeAll, expect, test } from "vitest";
 import { acme, createActors, key, postings, rows, signIn } from "./ledger.ts";
 
 // Every price is a row of its own. Owners and admins can add (from scratch or cloned from an
-// existing price), edit (amount, federation pass-through shares, dates, tags, conditions), and
+// existing price), edit (amount, shares, dates, tags, conditions), and
 // delete prices. Past operations keep their own price snapshot.
 
 let alice: AppRouterClient;
@@ -15,6 +15,10 @@ let ivo: AppRouterClient;
 /** Auditor of Acme, and owner of Globex. */
 let bob: AppRouterClient;
 let actors: ReturnType<typeof createActors>;
+/** Party ids: two federations, and a supplier. */
+let uispId: string;
+let fivId: string;
+const cantiere = "pty_acme_cantiere";
 const globex = { orgSlug: "globex" } as const;
 const forbidden = { code: "FORBIDDEN", status: 403 };
 const invalid = { code: "BAD_REQUEST" };
@@ -41,6 +45,9 @@ beforeAll(async () => {
   ivo = await signIn("ivo@example.com");
   bob = await signIn("bob@example.com");
   actors = createActors(alice);
+  const { federations } = await alice.bookkeeping.getPickers(acme);
+  uispId = federations.find((party) => party.code === "UISP")?.id ?? "";
+  fivId = federations.find((party) => party.code === "FIV")?.id ?? "";
 });
 
 test("everyone sees the prices, without accounts; owners and admins manage them", async () => {
@@ -58,7 +65,7 @@ test("everyone sees the prices, without accounts; owners and admins manage them"
     retiredOn: null,
     tags: ["tessera"],
     conditions: { cardType: "UISP" },
-    shares: [{ partyCode: "UISP", amountCents: 1200 }],
+    shares: [{ partyId: uispId, name: "UISP", amountCents: 1200 }],
   });
 
   const copy = {
@@ -86,7 +93,7 @@ test("everyone sees the prices, without accounts; owners and admins manage them"
       grossAmountCents: 4000,
       validFrom: "2045-01-01",
       conditions: { cardType: "TEST_ADMIN" },
-      shares: { UISP: 1500 },
+      shares: { [uispId]: 1500 },
     },
     sara,
   );
@@ -94,7 +101,7 @@ test("everyone sees the prices, without accounts; owners and admins manage them"
     code: "TESSERA-TEST-ADMIN",
     grossAmountCents: 4000,
     tags: ["tessera"],
-    shares: [{ partyCode: "UISP", amountCents: 1500 }],
+    shares: [{ partyId: uispId, amountCents: 1500 }],
   });
 
   const edited = await sara.bookkeeping.updatePrice({
@@ -102,14 +109,14 @@ test("everyone sees the prices, without accounts; owners and admins manage them"
     code: "TESSERA-TEST-ADMIN",
     name: "Tessera test admin (mod)",
     grossAmountCents: 4500,
-    shares: { UISP: 1800, FIV: 1000 },
+    shares: { [uispId]: 1800, [fivId]: 1000 },
   });
   expect(edited).toMatchObject({
     name: "Tessera test admin (mod)",
     grossAmountCents: 4500,
     shares: [
-      { partyCode: "UISP", amountCents: 1800 },
-      { partyCode: "FIV", amountCents: 1000 },
+      { partyId: uispId, amountCents: 1800 },
+      { partyId: fivId, amountCents: 1000 },
     ],
   });
 
@@ -127,14 +134,14 @@ test("a new price applies from its date on; the one it replaces, and what is rec
     name: "Tessera UISP 2040",
     grossAmountCents: 3500,
     validFrom: "2040-06-01",
-    shares: { UISP: 1300 },
+    shares: { [uispId]: 1300 },
     replace: true,
   });
   expect(next).toMatchObject({
     code: "TESSERA-UISP-2040",
     tags: ["tessera"],
     conditions: { cardType: "UISP" },
-    shares: [{ partyCode: "UISP", amountCents: 1300 }],
+    shares: [{ partyId: uispId, amountCents: 1300 }],
   });
   expect(await priceOf("TESSERA-UISP-2026")).toMatchObject({ grossAmountCents: 3000, retiredOn: "2040-06-01" });
 
@@ -193,7 +200,7 @@ test("a share is owed whatever amount is charged, and whether the price is picke
     validFrom: "2042-01-01",
     tags: ["patente"],
     conditions: { track: "entro_motore" },
-    shares: { FIV: 20_000 },
+    shares: { [fivId]: 20_000 },
   });
   const enrolment = { member, course: course?.id, track: "entro_motore", date: "2042-03-01" };
   const discounted = await actors.post("iscrizione_corso_patente", { ...enrolment, overrideAmount: 50_000 });
@@ -217,11 +224,16 @@ test("a share is owed whatever amount is charged, and whether the price is picke
 test("what does not fit is refused and changes nothing", async () => {
   const count = (await alice.bookkeeping.listPrices(acme)).length;
   const uisp = { from: "TESSERA-UISP-2026", code: "UISP-BAD", name: "x", validFrom: "2041-01-01" };
+  const elsewhere = (await bob.bookkeeping.getPickers(globex)).federations[0]?.id ?? "";
+  const member = await actors.member("Socia Qualunque", 2041);
   for (const input of [
     // Share exceeds gross.
-    { ...uisp, grossAmountCents: 1000, shares: { UISP: 1200 } },
-    // Unknown federation code.
+    { ...uisp, grossAmountCents: 1000, shares: { [uispId]: 1200 } },
+    { ...uisp, grossAmountCents: 3000, shares: { [uispId]: 2000, [cantiere]: 1001 } },
+    // Nobody, somebody of another organization, someone who is neither a federation nor a supplier.
     { ...uisp, grossAmountCents: 3000, shares: { NOPE: 100 } },
+    { ...uisp, grossAmountCents: 3000, shares: { [elsewhere]: 100 } },
+    { ...uisp, grossAmountCents: 3000, shares: { [member]: 100 } },
     { ...uisp, grossAmountCents: 0 },
     { ...uisp, grossAmountCents: 3000, code: "with space" },
     { ...uisp, grossAmountCents: 3000, validFrom: "01/01/2041" },
@@ -235,6 +247,31 @@ test("what does not fit is refused and changes nothing", async () => {
   ).rejects.toMatchObject(invalid);
   expect(await alice.bookkeeping.listPrices(acme)).toHaveLength(count);
   expect(await priceOf("VELA-PERF-2026")).toMatchObject({ retiredOn: null });
+});
+
+test("a supplier's share is a cost: officers and auditors see it, instructors do not", async () => {
+  const code = "PAT-2043-PARTNER";
+  const created = await create({
+    kind: "licence_course",
+    code,
+    name: "Patente con scuola partner",
+    grossAmountCents: 70_000,
+    validFrom: "2043-01-01",
+    shares: { [cantiere]: 25_000, [fivId]: 1000, [uispId]: 0 },
+  });
+  expect(created.shares).toMatchObject([{ partyId: cantiere, amountCents: 25_000 }, { partyId: fivId }]);
+  for (const client of [alice, sara, bob]) expect((await priceOf(code, client))?.shares).toHaveLength(2);
+  expect((await priceOf(code, ivo))?.shares).toMatchObject([{ partyId: fivId, amountCents: 1000 }]);
+
+  // A new amount, and a copy, keep the shares they are not told about.
+  const dearer = await alice.bookkeeping.updatePrice({ ...acme, code, grossAmountCents: 80_000 });
+  expect(dearer.shares).toHaveLength(2);
+  const copy = { from: code, code: `${code}-B`, name: "Copia", grossAmountCents: 60_000, validFrom: "2044-01-01" };
+  expect((await create(copy)).shares.map((share) => share.amountCents)).toEqual([25_000, 1000]);
+  await expect(alice.bookkeeping.updatePrice({ ...acme, code, grossAmountCents: 25_999 })).rejects.toMatchObject(
+    invalid,
+  );
+  for (const old of [code, copy.code]) await alice.bookkeeping.deletePrice({ ...acme, code: old });
 });
 
 test("each organization has its own prices", async () => {

@@ -1114,6 +1114,72 @@ describe("golden scenarios", () => {
     });
   });
 
+  test("GS-26 a partner school's share: owed per student, taken back for a dropout, paid by invoice", async () => {
+    const year = 2028;
+    const partner = await actors.person("Scuola Nautica Partner", { tags: ["supplier"] });
+    await alice.bookkeeping.createPrice({
+      ...acme,
+      kind: "licence_course",
+      code: "PAT-2028-PARTNER",
+      name: "Patente 2028 con scuola partner",
+      grossAmountCents: 70_000,
+      validFrom: `${year}-01-01`,
+      shares: { [partner]: 25_000 },
+    });
+    const enrol = async (name: string, extra: object = {}) => {
+      const member = await actors.member(name, year);
+      const enrolment = { member, course, price: "PAT-2028-PARTNER", date: `${year}-02-01`, ...extra };
+      return { member, operation: await actors.post("iscrizione_corso_patente", enrolment) };
+    };
+    const sofia = await enrol("Sofia Partner");
+    await enrol("Tito Ritirato");
+    // The discount is the club's: the partner is owed the same.
+    const uma = await enrol("Uma Sconto", { overrideAmount: 60_000, overrideReason: "Convenzione" });
+
+    expect(await postings(sofia.operation.id)).toEqual([
+      ["1200", 70_000],
+      ["4020", -70_000],
+      ["5070", 25_000],
+      ["2020", -25_000],
+    ]);
+    const name = "Patente nautica ottobre 2026";
+    const owed = (student: string, open = 25_000) => [`${name} – ${student}`, 25_000, open];
+    expect(await openItems(partner)).toEqual([owed("Sofia Partner"), owed("Tito Ritirato"), owed("Uma Sconto")]);
+
+    // Uma never paid and never came: voiding her enrolment takes both sides back.
+    await voidOperation(uma.operation.id);
+    // Tito dropped out, and what he owes is settled apart: only the partner's part is taken back.
+    const dropout = await actors.post("storno_fornitore", {
+      supplier: partner,
+      date: `${year}-03-01`,
+      reductions: [{ openItemId: await itemId(partner, `${name} – Tito Ritirato`), amountCents: 25_000 }],
+      reason: "Ritirato",
+    });
+    expect(await postings(dropout.id)).toEqual([
+      ["2020", 25_000],
+      ["5070", -25_000],
+    ]);
+    expect(dropout.summaryIt).toBe("250,00\u00a0€ in meno da pagare a Scuola Nautica Partner: Ritirato.");
+    expect(await openItems(partner)).toEqual([owed("Sofia Partner"), owed("Tito Ritirato", 0)]);
+
+    await actors.post("pagamento_fornitore", {
+      supplier: partner,
+      date: `${year}-04-01`,
+      apAllocations: [{ openItemId: await itemId(partner, `${name} – Sofia Partner`), amountCents: 25_000 }],
+      method: "bank_transfer",
+      externalRef: "FT 7",
+    });
+    expect(await balance(["2020"], partner)).toBe(0);
+    // Paid for: the enrolment cannot be voided from under the payment.
+    await expect(voidOperation(sofia.operation.id)).rejects.toMatchObject({ code: "DOWNSTREAM_ALLOCATIONS" });
+
+    const extract = await alice.bookkeeping.activityExtract({ ...acme, year });
+    expect(extract.courses).toMatchObject([{ id: course, incomeCents: 140_000, expenseCents: 25_000 }]);
+    const cash = await alice.bookkeeping.rendiconto({ ...acme, year, mode: "cash" });
+    expect(cash.outflows).toMatchObject([{ accountCode: "5070", totalCents: 25_000 }]);
+    expect(cash.tieOut?.ok).toBe(true);
+  });
+
   test("every party's statement and directory row equal the raw sums of its postings", async () => {
     const listed = new Map(
       (await alice.directory.listParties({ ...acme, includeArchived: true })).map((row) => [row.id, row.balances]),

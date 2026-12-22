@@ -45,12 +45,13 @@ import { submit, useAppForm } from "~/components/form.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
 
 // Every price, each under its own code. Owners and admins can add (from scratch or from an
-// existing price), edit (amount, federation pass-through shares, dates, tags, conditions), and
+// existing price), edit (amount, shares, dates, tags, conditions), and
 // delete prices. Recorded operations carry their own price snapshot so history never shifts.
 
 type Price = Awaited<ReturnType<AppRouterClient["bookkeeping"]["listPrices"]>>[number];
+type Federation = Awaited<ReturnType<AppRouterClient["bookkeeping"]["getPickers"]>>["federations"][number];
 type PriceKind = keyof typeof PRICE_KINDS;
-type ShareDraft = { partyCode: string; amountCents: number | undefined };
+type ShareDraft = { partyId: string; name: string; amountCents: number | undefined };
 
 const searchSchema = z.object({
   q: z.string().max(120).optional(),
@@ -112,8 +113,8 @@ const isRetired = (price: Price) => price.retiredOn !== null && price.retiredOn 
 const sharesPayload = (shares: ShareDraft[]) =>
   Object.fromEntries(
     shares
-      .filter((share) => share.partyCode && typeof share.amountCents === "number" && share.amountCents > 0)
-      .map((share) => [share.partyCode, share.amountCents ?? 0]),
+      .filter((share) => typeof share.amountCents === "number" && share.amountCents > 0)
+      .map((share) => [share.partyId, share.amountCents ?? 0]),
   );
 
 function PricesPage() {
@@ -126,10 +127,6 @@ function PricesPage() {
   const canManage = role === "owner" || role === "admin";
   const { data: prices } = useSuspenseQuery(pricesQuery(orgSlug));
   const { data: pickers } = useSuspenseQuery(pickersQuery(orgSlug));
-  const federationCodes = useMemo(
-    () => pickers.federations.flatMap((federation) => federation.code ?? []),
-    [pickers.federations],
-  );
   const [editing, setEditing] = useState<
     { mode: "create" } | { mode: "copy"; price: Price } | { mode: "edit"; price: Price } | null
   >(null);
@@ -222,13 +219,13 @@ function PricesPage() {
             </DialogTitle>
           </DialogHeader>
           {editing?.mode === "create" && (
-            <NewPriceForm orgSlug={orgSlug} federationCodes={federationCodes} onDone={() => setEditing(null)} />
+            <NewPriceForm orgSlug={orgSlug} federations={pickers.federations} onDone={() => setEditing(null)} />
           )}
           {editing?.mode === "copy" && (
             <NewPriceForm
               orgSlug={orgSlug}
               source={editing.price}
-              federationCodes={federationCodes}
+              federations={pickers.federations}
               onDone={() => setEditing(null)}
             />
           )}
@@ -236,7 +233,7 @@ function PricesPage() {
             <EditPriceForm
               orgSlug={orgSlug}
               price={editing.price}
-              federationCodes={federationCodes}
+              federations={pickers.federations}
               onDone={() => setEditing(null)}
             />
           )}
@@ -297,9 +294,7 @@ function PriceTable({
               <span className="tabular-nums">{formatCents(row.original.grossAmountCents)}</span>
               {row.original.shares.length > 0 && (
                 <span className="text-muted-foreground text-xs tabular-nums">
-                  {row.original.shares
-                    .map((share) => `${share.partyCode} ${formatCents(share.amountCents)}`)
-                    .join(" · ")}
+                  {row.original.shares.map((share) => `${share.name} ${formatCents(share.amountCents)}`).join(" · ")}
                 </span>
               )}
             </div>
@@ -384,31 +379,31 @@ function PriceTable({
   );
 }
 
-/** Editor for optional federation pass-through shares on a price. */
+/** Who gets a part of a price, and how much. */
 function SharesEditor({
   grossCents,
   shares,
-  federationCodes,
+  federations,
   onChange,
 }: {
   grossCents: number | undefined;
   shares: ShareDraft[];
-  federationCodes: string[];
+  federations: Federation[];
   onChange: (next: ShareDraft[]) => void;
 }) {
-  const used = new Set(shares.map((share) => share.partyCode));
-  const available = federationCodes.filter((code) => !used.has(code));
+  const used = new Set(shares.map((share) => share.partyId));
+  const available = federations.filter((federation) => !used.has(federation.id));
   const totalShares = shares.reduce((sum, share) => sum + (share.amountCents ?? 0), 0);
   const clubKeeps = typeof grossCents === "number" ? grossCents - totalShares : undefined;
 
   return (
     <div className="grid gap-3">
       {shares.map((share, at) => (
-        <div key={`${share.partyCode}-${at}`} className="grid gap-2 border-s-2 ps-3">
+        <div key={share.partyId} className="grid gap-2 border-s-2 ps-3">
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <MoneyField
-                label={m.bk_prices_share({ party: share.partyCode })}
+                label={m.bk_prices_share({ party: share.name })}
                 value={share.amountCents}
                 onChange={(amountCents) =>
                   onChange(shares.map((row, idx) => (idx === at ? { ...row, amountCents } : row)))
@@ -434,15 +429,15 @@ function SharesEditor({
       )}
       {available.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {available.map((code) => (
+          {available.map(({ id, displayName }) => (
             <Button
-              key={code}
+              key={id}
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => onChange([...shares, { partyCode: code, amountCents: undefined }])}
+              onClick={() => onChange([...shares, { partyId: id, name: displayName, amountCents: undefined }])}
             >
-              <Plus aria-hidden /> {m.bk_prices_add_share()} ({code})
+              <Plus aria-hidden /> {m.bk_prices_add_share()} ({displayName})
             </Button>
           ))}
         </div>
@@ -468,20 +463,18 @@ const newPriceSchema = z.object({
 function NewPriceForm({
   orgSlug,
   source,
-  federationCodes,
+  federations,
   onDone,
 }: {
   orgSlug: string;
   source?: Price;
-  federationCodes: string[];
+  federations: Federation[];
   onDone: () => void;
 }) {
   const refresh = useRefreshBooks();
   const replaceId = useId();
   const kindId = useId();
-  const [shares, setShares] = useState<ShareDraft[]>(
-    source ? source.shares.map((share) => ({ partyCode: share.partyCode, amountCents: share.amountCents })) : [],
-  );
+  const [shares, setShares] = useState<ShareDraft[]>(source?.shares ?? []);
 
   const form = useAppForm({
     defaultValues: {
@@ -568,12 +561,7 @@ function NewPriceForm({
             />
           )}
         </form.AppField>
-        <SharesEditor
-          grossCents={values.amount}
-          shares={shares}
-          federationCodes={federationCodes}
-          onChange={setShares}
-        />
+        <SharesEditor grossCents={values.amount} shares={shares} federations={federations} onChange={setShares} />
         <form.AppField name="validFrom">
           {(field) => <field.TextField label={m.bk_prices_valid_from()} type="date" />}
         </form.AppField>
@@ -627,18 +615,16 @@ const editPriceSchema = z.object({
 function EditPriceForm({
   orgSlug,
   price,
-  federationCodes,
+  federations,
   onDone,
 }: {
   orgSlug: string;
   price: Price;
-  federationCodes: string[];
+  federations: Federation[];
   onDone: () => void;
 }) {
   const refresh = useRefreshBooks();
-  const [shares, setShares] = useState<ShareDraft[]>(
-    price.shares.map((share) => ({ partyCode: share.partyCode, amountCents: share.amountCents })),
-  );
+  const [shares, setShares] = useState<ShareDraft[]>(price.shares);
 
   const form = useAppForm({
     defaultValues: {
@@ -689,12 +675,7 @@ function EditPriceForm({
             />
           )}
         </form.AppField>
-        <SharesEditor
-          grossCents={values.amount}
-          shares={shares}
-          federationCodes={federationCodes}
-          onChange={setShares}
-        />
+        <SharesEditor grossCents={values.amount} shares={shares} federations={federations} onChange={setShares} />
         <div className="grid gap-4 sm:grid-cols-2">
           <form.AppField name="validFrom">
             {(field) => <field.TextField label={m.bk_prices_valid_from()} type="date" />}

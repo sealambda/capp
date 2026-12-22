@@ -26,6 +26,7 @@ export const recipeTitle = lookup({
   spesa_generica: m.bk_recipe_spesa_generica,
   pagamento_istruttore: m.bk_recipe_pagamento_istruttore,
   pagamento_fornitore: m.bk_recipe_pagamento_fornitore,
+  storno_fornitore: m.bk_recipe_storno_fornitore,
   versamento_cassa_banca: m.bk_recipe_versamento_cassa_banca,
   rimborso_socio: m.bk_recipe_rimborso_socio,
   regolamento_pos: m.bk_recipe_regolamento_pos,
@@ -40,6 +41,7 @@ export const recipeTitle = lookup({
 const recipeHints = new Map<string, Label>(
   Object.entries({
     pagamento_istruttore: m.bk_recipe_hint_pagamento_istruttore,
+    storno_fornitore: m.bk_recipe_hint_storno_fornitore,
     versamento_cassa_banca: m.bk_recipe_hint_versamento_cassa_banca,
     rimborso_socio: m.bk_recipe_hint_rimborso_socio,
     regolamento_pos: m.bk_recipe_hint_regolamento_pos,
@@ -89,6 +91,7 @@ export const fieldLabel = lookup({
   fiscalNature: m.bk_field_fiscal_nature,
   invoiceRef: m.bk_field_invoice_ref,
   apAllocations: m.bk_field_ap_allocations,
+  reductions: m.bk_field_reductions,
   arNettingAllocations: m.bk_field_ar_netting,
   refundNow: m.bk_field_refund_now,
   reason: m.bk_field_reason,
@@ -245,6 +248,11 @@ const summaries = new Map<string, (values: Helpers) => string>(
       ),
     pagamento_fornitore: ({ text, money, options }: Helpers) =>
       m.bk_summary_pagamento_fornitore({ supplier: text("supplier"), amount: money("paidCents") }, options),
+    storno_fornitore: ({ text, money, options }: Helpers) =>
+      m.bk_summary_storno_fornitore(
+        { supplier: text("supplier"), amount: money("movedCents"), reason: text("reason") },
+        options,
+      ),
     versamento_cassa_banca: ({ money, date, options }: Helpers) =>
       m.bk_summary_versamento_cassa_banca({ amount: money("movedCents"), date }, options),
     rimborso_socio: ({ text, money, options }: Helpers) =>

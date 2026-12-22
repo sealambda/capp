@@ -9,6 +9,7 @@ import {
   UnbalancedEntryError,
 } from "../errors.ts";
 import { createLedger, legs } from "../fixtures.ts";
+import type { PriceRow } from "../types.ts";
 import { collectReferences, compileOperation, priceTags } from "./compiler.ts";
 import { findRecipe, RECIPES } from "./registry.ts";
 import { buildInputSchema } from "./schema.ts";
@@ -380,6 +381,22 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
     ],
   ],
   [
+    "spesa_generica",
+    { ...expense, paidNow: false, paymentMethod: undefined, supplier: "pty_cantiere" },
+    [
+      ["5040", 12_000],
+      ["2020", -12_000],
+    ],
+  ],
+  [
+    "storno_fornitore",
+    { supplier: "pty_cantiere", date, reductions: "payables of pty_cantiere", reason: "Fattura più bassa" },
+    [
+      ["2020", 12_000],
+      ["5040", -12_000],
+    ],
+  ],
+  [
     "pagamento_istruttore",
     { instructor: "pty_ivo", date, apAllocations: "payables of pty_ivo", method: "cash" },
     [
@@ -732,6 +749,101 @@ test("a course is charged at the price picked, of a course, in force on the day"
   expect(() =>
     compileOperation(course, { ...enrol, price: "VELA-BASE-2026" }, { ...ledger.context(), prices: retired }),
   ).toThrow(PriceNotFoundError);
+});
+
+describe("a supplier's share of a price is a cost", () => {
+  const share = { accountCode: "5070", partyId: "pty_cantiere", amountCents: 25_000 };
+  const sharing = (code: string, shares: object[]) => (price: PriceRow) =>
+    price.code === code ? { ...price, splitsJson: JSON.stringify(shares) } : price;
+  const compile = (recipeId: string, input: Record<string, unknown>, code: string, shares: object[] = [share]) => {
+    const recipe = findRecipe(recipeId);
+    if (!recipe) throw new Error("missing recipe");
+    const context = createLedger().context();
+    return compileOperation(recipe, input, { ...context, prices: context.prices.map(sharing(code, shares)) });
+  };
+  const enrolment = { member: "pty_anna", course: "crs_entro", track: "entro_motore", date };
+
+  test("the whole price stays income, and the partner is owed for that student", () => {
+    const federation = { accountCode: "2040", partyCode: "UISP", amountCents: 1000 };
+    const compiled = compile("iscrizione_corso_patente", enrolment, "PAT-2026-ENTRO-M", [federation, share]);
+    expect(legs(compiled.postings)).toEqual([
+      ["1200", 70_000],
+      ["4020", -69_000],
+      ["2040", -1000],
+      ["5070", 25_000],
+      ["2020", -25_000],
+    ]);
+    expect(compiled.postings.find((posting) => posting.accountId === "acc_5070")).toMatchObject({
+      partyId: "pty_cantiere",
+      courseId: "crs_entro",
+      fiscalNature: "institutional",
+    });
+    expect(compiled.openItems.map((item) => [item.direction, item.partyId, item.description])).toEqual([
+      ["receivable", "pty_anna", "Patente entro 12 miglia"],
+      ["payable", "pty_cantiere", "Patente entro 12 miglia – Anna Verdi"],
+    ]);
+  });
+
+  test("a discount is the club's to bear, even below what the partner costs", () => {
+    const discounted = { ...enrolment, overrideAmount: 10_000 };
+    expect(legs(compile("iscrizione_corso_patente", discounted, "PAT-2026-ENTRO-M").postings)).toEqual([
+      ["1200", 10_000],
+      ["4020", -10_000],
+      ["5070", 25_000],
+      ["2020", -25_000],
+    ]);
+  });
+
+  test("a sale to a non-member costs the same, on the commercial side", () => {
+    const compiled = compile("noleggio_barca", { party: "pty_carla", boat: "bot_4", date }, "NOLEGGIO-2026-NON-SOCI");
+    expect(legs(compiled.postings)).toEqual([
+      ["1210", 18_300],
+      ["4110", -15_000],
+      ["2030", -3300],
+      ["5070", 25_000],
+      ["2020", -25_000],
+    ]);
+    expect(compiled.postings.find((posting) => posting.accountId === "acc_5070")).toMatchObject({
+      fiscalNature: "commercial",
+      boatId: "bot_4",
+    });
+  });
+});
+
+test("storno_fornitore: what is owed shrinks, and the expense behind it where it was booked", () => {
+  const ledger = createLedger();
+  ledger.post("spesa_generica", {
+    ...expense,
+    paidNow: false,
+    paymentMethod: undefined,
+    supplier: "pty_cantiere",
+    fiscalNature: "commercial",
+    boat: "bot_1",
+  });
+  const [bill] = ledger.itemsOf("pty_cantiere");
+  const reduce = (picked: number, amountCents?: number) =>
+    ledger.post("storno_fornitore", {
+      supplier: "pty_cantiere",
+      date,
+      reductions: [{ openItemId: bill?.id, amountCents: picked }],
+      amountCents,
+      reason: "Fattura più bassa",
+    });
+  const compiled = reduce(5000);
+  expect(legs(compiled.postings)).toEqual([
+    ["2020", 5000],
+    ["5040", -5000],
+  ]);
+  expect(compiled.postings[1]).toMatchObject({ fiscalNature: "commercial", boatId: "bot_1", partyId: "pty_cantiere" });
+  expect(compiled.allocations).toMatchObject([{ openItemId: bill?.id, kind: "credit_note", amountCents: 5000 }]);
+  expect(compiled.summary.values).toMatchObject({ movedCents: 5000, paidCents: 0 });
+  // No more than is still owed, and an amount that is exactly what was picked.
+  expect(() => reduce(7001)).toThrow(ValidationError);
+  for (const amountCents of [2999, 3001]) expect(() => reduce(3000, amountCents)).toThrow(ValidationError);
+  expect(legs(reduce(7000).postings)).toEqual([
+    ["2020", 7000],
+    ["5040", -7000],
+  ]);
 });
 
 describe("an enrolment charges one price, shares included", () => {

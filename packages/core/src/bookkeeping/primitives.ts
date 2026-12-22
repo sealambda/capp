@@ -24,9 +24,12 @@ export const ACCOUNT = {
   receivablesCommercial: "1210",
   inputVat: "1300",
   payablesInstructors: "2010",
+  payablesSuppliers: "2020",
   outputVat: "2030",
+  payablesFederations: "2040",
   deposits: "2050",
   fees: "5060",
+  partnerServices: "5070",
 } as const;
 
 const LIQUID_BY_METHOD: Record<PaymentMethod, string> = {
@@ -377,6 +380,8 @@ export function createPrimitives(env: {
       settlementsFrom?: Settlement[] | undefined;
       /** Payables settled by the debit side. */
       settlementsTo?: Settlement[] | undefined;
+      /** Of the credit side, when it is not the account's own. */
+      nature?: FiscalNature | undefined;
       boatId?: string | null | undefined;
       courseId?: string | null | undefined;
     }) {
@@ -389,7 +394,7 @@ export function createPrimitives(env: {
       if (input.settlementsFrom?.length) {
         creditReceivables(stepIndex, total, input.settlementsFrom, input.fromAccountCode, input.kind, dimensions);
       } else {
-        post(stepIndex, input.fromAccountCode, -total, dimensions);
+        post(stepIndex, input.fromAccountCode, -total, { ...dimensions, nature: input.nature });
       }
       allocate(input.settlementsTo ?? [], debit, input.kind);
     },

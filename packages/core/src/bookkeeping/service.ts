@@ -20,15 +20,7 @@ import type {
   PartyDirectoryPort,
   PartyRef,
 } from "./ports.ts";
-import {
-  buildSplits,
-  PRICE_KINDS,
-  type priceInput,
-  type pricePatch,
-  priceView,
-  sharesMapOf,
-  sharesOf,
-} from "./prices.ts";
+import { buildSplits, PRICE_KINDS, type priceInput, type pricePatch, priceView, sharesOf } from "./prices.ts";
 import { ACCOUNT } from "./primitives.ts";
 import { buildReceipt, receiptDocument } from "./receipts.ts";
 import {
@@ -59,6 +51,7 @@ import {
   type OperationSummary,
   type OrgBookkeepingProfile,
   type PriceRow,
+  type PriceShare,
   parseJson,
   todayInTimeZone,
   type VoidPlan,
@@ -231,12 +224,12 @@ export function createBookkeepingService(deps: {
       partyIds.length > 0 ? repo.listOpenItems({ partyIds }) : [],
       deps.cardTypes ? deps.cardTypes.listCardTypes(false) : Promise.resolve([]),
     ]);
-    // Price shares name their counterparty by code (the federations): resolve the ones in play.
+    // Some price shares name their party by code (the federations): resolve the ones in play.
     const tags = new Set(priceTags(recipe.steps));
     const codes = new Set(
       prices
         .filter((price) => parseJson<string[]>(price.tagsJson).some((tag) => tags.has(tag)))
-        .flatMap((price) => sharesOf(price).map((share) => share.partyCode)),
+        .flatMap((price) => sharesOf(price).flatMap((share) => ("partyCode" in share ? share.partyCode : []))),
     );
     const byCode = await Promise.all(
       [...codes].map(async (code) => [code, await directory.getPartyByCode(code)] as const),
@@ -265,13 +258,40 @@ export function createBookkeepingService(deps: {
     return post || draft ? "draft" : "none";
   }
 
-  const assertSharePartiesExist = async (shares: Record<string, number>) => {
-    for (const [partyCode, amount] of Object.entries(shares)) {
-      if (amount > 0 && !(await directory.getPartyByCode(partyCode))) {
-        throw new ValidationError(`Unknown party code "${partyCode}"`);
-      }
-    }
-  };
+  /** Shares as they are stored: a federation's is collected on its behalf, a supplier's is a cost of ours. */
+  const toShares = (shares: Record<string, MoneyCents>): Promise<PriceShare[]> =>
+    Promise.all(
+      Object.entries(shares)
+        .filter(([, amountCents]) => amountCents !== 0)
+        .map(async ([partyId, amountCents]) => {
+          const tags = (await directory.getPartyById(partyId))?.tags ?? [];
+          if (tags.includes("federation")) return { accountCode: ACCOUNT.payablesFederations, partyId, amountCents };
+          if (tags.includes("supplier")) return { accountCode: ACCOUNT.partnerServices, partyId, amountCents };
+          throw new ValidationError("A share goes to a federation or a supplier");
+        }),
+    );
+
+  /** How this actor sees those prices: what a supplier costs the club is for officers and auditors only. */
+  async function priceViewer(prices: PriceRow[]) {
+    const seesCosts = can(actor, "bk:prices:manage", organization) || can(actor, "bk:books:read", organization);
+    const visible = (share: PriceShare) => seesCosts || share.accountCode === ACCOUNT.payablesFederations;
+    const keyOf = (share: PriceShare) => ("partyId" in share ? share.partyId : share.partyCode);
+    const shares = new Map(
+      prices
+        .flatMap(sharesOf)
+        .filter(visible)
+        .map((share) => [keyOf(share), share]),
+    );
+    const parties = new Map(
+      await Promise.all(
+        [...shares].map(async ([key, share]) => {
+          const party = "partyId" in share ? directory.getPartyById(key) : directory.getPartyByCode(key);
+          return [key, (await party) ?? undefined] as const;
+        }),
+      ),
+    );
+    return (price: PriceRow) => priceView(price, (share) => (visible(share) ? parties.get(keyOf(share)) : undefined));
+  }
 
   /** The checks a recipe declares that need more than its input. Returns non-blocking warnings. */
   async function runRules(recipe: Recipe, input: RecipeInput, context: CompileContext, compiled: CompiledOperation) {
@@ -906,7 +926,8 @@ export function createBookkeepingService(deps: {
     /** Every price, retired ones included: the forms pick theirs by tag and date. */
     async listPrices() {
       authorize(actor, "bk:prices:read", organization);
-      return (await repo.listPrices()).map(priceView);
+      const prices = await repo.listPrices();
+      return prices.map(await priceViewer(prices));
     },
 
     /**
@@ -928,8 +949,7 @@ export function createBookkeepingService(deps: {
       const preset = input.kind ? PRICE_KINDS[input.kind] : undefined;
       const defaultAccountCode = source?.defaultAccountCode ?? preset?.defaultAccountCode;
       if (!defaultAccountCode) throw new ValidationError("Choose a price kind or copy an existing price");
-      const shares = input.shares ?? (source ? sharesMapOf(source) : {});
-      await assertSharePartiesExist(shares);
+      const shares = input.shares ? await toShares(input.shares) : source ? sharesOf(source) : [];
       const price: PriceRow = {
         id: newId("prc"),
         code: input.code,
@@ -946,10 +966,10 @@ export function createBookkeepingService(deps: {
         splitsJson: buildSplits(input.grossAmountCents, shares),
       };
       await repo.insertPrice(price, input.replace && source ? source.code : undefined);
-      return priceView(price);
+      return (await priceViewer([price]))(price);
     },
 
-    /** Edits a price's name, amount, federation shares, dates, tags, or conditions. */
+    /** Edits a price's name, amount, shares, dates, tags, or conditions. */
     async updatePrice(code: string, patch: z.output<typeof pricePatch>) {
       requirePerson();
       authorize(actor, "bk:prices:manage", organization);
@@ -963,9 +983,7 @@ export function createBookkeepingService(deps: {
       const nextGross = patch.grossAmountCents ?? price.grossAmountCents;
       let splitsJson = price.splitsJson;
       if (patch.shares !== undefined || patch.grossAmountCents !== undefined) {
-        const shares = patch.shares ?? sharesMapOf(price);
-        await assertSharePartiesExist(shares);
-        splitsJson = buildSplits(nextGross, shares);
+        splitsJson = buildSplits(nextGross, patch.shares ? await toShares(patch.shares) : sharesOf(price));
       }
       const changes = {
         ...(patch.name !== undefined ? { name: patch.name } : {}),
@@ -977,7 +995,8 @@ export function createBookkeepingService(deps: {
         ...(patch.shares !== undefined || patch.grossAmountCents !== undefined ? { splitsJson } : {}),
       };
       await repo.updatePrice(code, changes);
-      return priceView({ ...price, ...changes });
+      const saved = { ...price, ...changes };
+      return (await priceViewer([saved]))(saved);
     },
 
     /** Deletes a price. Past operations keep their own price snapshot. */

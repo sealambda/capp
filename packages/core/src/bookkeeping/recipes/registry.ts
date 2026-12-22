@@ -386,6 +386,34 @@ const recipes: Recipe[] = [
     ],
   },
   {
+    // A student who dropped out before the partner school did anything, an invoice lower than expected.
+    recipeId: "storno_fornitore",
+    version: 1,
+    category: "treasury_ops",
+    fields: {
+      supplier,
+      date,
+      reductions: {
+        type: "allocations",
+        party: "supplier",
+        direction: "payable",
+        controlAccount: "2020",
+        startEmpty: true,
+      },
+      amountCents: { type: "money", optional: true, prominent: true },
+      reason: text,
+    },
+    steps: [
+      {
+        step: "payable_reduced",
+        party: ref("supplier"),
+        controlAccount: val("2020"),
+        amount: ref("amountCents"),
+        settle: { mode: "requests", path: "reductions" },
+      },
+    ],
+  },
+  {
     recipeId: "versamento_cassa_banca",
     version: 1,
     category: "treasury_ops",

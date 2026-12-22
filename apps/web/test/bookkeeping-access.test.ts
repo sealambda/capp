@@ -325,7 +325,7 @@ describe("AI agent tools", () => {
         "pagamento_istruttore",
       ]),
     );
-    expect(tools.filter((tool) => tool.recipeId)).toHaveLength(16);
+    expect(tools.filter((tool) => tool.recipeId)).toHaveLength(17);
     expect(tools.find((tool) => tool.name === "log_sailing_outing")?.fields).toHaveProperty("participants");
   });
 

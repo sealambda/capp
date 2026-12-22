@@ -33,6 +33,8 @@ const DESCRIPTIONS: Record<string, string> = {
   pagamento_istruttore: "Pay an instructor what they are owed, netting what they owe.",
   vendita_commerciale: "Record a commercial sale to a customer, with VAT, paid now or invoiced.",
   pagamento_fornitore: "Pay a supplier's open invoices.",
+  storno_fornitore:
+    "Lower what is owed to a supplier, e.g. a partner school's share for a student who dropped out, or an invoice lower than expected.",
   versamento_cassa_banca: "Record cash from the cash box deposited at the bank.",
   rimborso_socio: "Credit or refund a member.",
   regolamento_pos: "Record a card / app provider payout reaching the bank.",

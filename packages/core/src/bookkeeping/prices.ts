@@ -8,9 +8,7 @@ import { type MoneyCents, type PriceRow, type PriceShare, parseJson } from "./ty
 
 /** Who a price is shared with. Rows written before 2026-12-22 also list the club's own part, without a party. */
 export const sharesOf = (price: PriceRow): PriceShare[] =>
-  parseJson<(Omit<PriceShare, "partyCode"> & { partyCode?: string })[]>(price.splitsJson ?? "[]").flatMap(
-    ({ partyCode, ...share }) => (partyCode ? [{ ...share, partyCode }] : []),
-  );
+  parseJson<PriceShare[]>(price.splitsJson ?? "[]").filter((share) => "partyId" in share || "partyCode" in share);
 const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
 
 /** Preset account/tag/VAT mappings when creating a price from scratch. */
@@ -97,8 +95,14 @@ export const asOffer = (price: PriceRow) => ({
   conditions: parseJson<Record<string, string>>(price.conditionsJson),
 });
 
-/** What people see of a price: never its accounts, only the federations' shares. */
-export const priceView = (price: PriceRow) => {
+/**
+ * What people see of a price: never its accounts, only who gets a share of it. `partyOf` leaves out
+ * the shares that are not the viewer's to see.
+ */
+export const priceView = (
+  price: PriceRow,
+  partyOf: (share: PriceShare) => { id: string; displayName: string } | undefined,
+) => {
   const { code, name, grossAmountCents, validFrom, retiredOn, tags, conditions } = asOffer(price);
   return {
     code,
@@ -108,36 +112,27 @@ export const priceView = (price: PriceRow) => {
     retiredOn,
     tags,
     conditions,
-    shares: sharesOf(price).map(({ partyCode, amountCents }) => ({ partyCode, amountCents })),
+    shares: sharesOf(price).flatMap((share) => {
+      const party = partyOf(share);
+      return party ? [{ partyId: party.id, name: party.displayName, amountCents: share.amountCents }] : [];
+    }),
   };
 };
 
-/**
- * Builds `splitsJson` for a price of `gross` cents with federation pass-through `shares`.
- * Zero-valued shares are dropped; remaining shares must be positive and fit within `gross`.
- * What the association keeps is worked out when the price is charged.
- */
-export function buildSplits(gross: MoneyCents, shares: Record<string, MoneyCents>): string | null {
+/** `splitsJson` for a price of `gross` cents: its shares, which must be positive and fit within it. */
+export function buildSplits(gross: MoneyCents, shares: PriceShare[]): string | null {
   if (!Number.isInteger(gross) || gross <= 0) {
     throw new ValidationError("A price must be positive, and its shares must fit within it");
   }
-  const active = Object.entries(shares).filter(([, amountCents]) => amountCents !== 0);
-  if (active.length === 0) return null;
-  if (active.some(([, amountCents]) => !Number.isInteger(amountCents) || amountCents < 0)) {
+  if (shares.length === 0) return null;
+  if (shares.some(({ amountCents }) => !Number.isInteger(amountCents) || amountCents <= 0)) {
     throw new ValidationError("A price must be positive, and its shares must fit within it");
   }
-  const owed = sum(active.map(([, amountCents]) => amountCents));
-  if (owed > gross) {
+  if (sum(shares.map(({ amountCents }) => amountCents)) > gross) {
     throw new ValidationError("A price must be positive, and its shares must fit within it");
   }
-  return JSON.stringify(
-    active.map(([partyCode, amountCents]): PriceShare => ({ accountCode: "2040", partyCode, amountCents })),
-  );
+  return JSON.stringify(shares);
 }
-
-/** Existing federation shares map on a stored price row. */
-export const sharesMapOf = (price: PriceRow): Record<string, MoneyCents> =>
-  Object.fromEntries(sharesOf(price).map(({ partyCode, amountCents }) => [partyCode, amountCents]));
 
 const day = z.iso.date();
 const name = z.string().trim().min(1).max(120);
@@ -177,8 +172,8 @@ export const priceInput = z
     validFrom: day,
     tags: tags.optional(),
     conditions: conditions.optional(),
-    /** The part owed onwards to a federation, by its code (0 drops that share). */
-    shares: z.record(z.string().max(32), shareCents).optional(),
+    /** The part owed to a federation or a supplier, by its party id (0 drops that share). */
+    shares: z.record(z.string().max(64), shareCents).optional(),
     /** Retire `from` on the day the new price starts. */
     replace: z.boolean().default(false),
   })
@@ -192,7 +187,7 @@ export const pricePatch = z
     validFrom: day,
     tags,
     conditions,
-    shares: z.record(z.string().max(32), shareCents),
+    shares: z.record(z.string().max(64), shareCents),
     retiredOn: day.nullable(),
   })
   .partial();

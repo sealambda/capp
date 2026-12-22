@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ValidationError } from "../errors.ts";
-import { asOffer, buildSplits, choosePrice, inForce, priceView, sharesMapOf } from "./prices.ts";
+import { asOffer, buildSplits, choosePrice, inForce, priceView, sharesOf } from "./prices.ts";
 import type { PriceRow } from "./types.ts";
 
 const price = (code: string, overrides: Partial<PriceRow> = {}): PriceRow => ({
@@ -77,37 +77,31 @@ describe("choosePrice", () => {
 });
 
 describe("buildSplits", () => {
-  const parse = (json: string | null) =>
-    JSON.parse(json ?? "[]") as { accountCode: string; partyCode?: string; amountCents: number }[];
+  const share = (partyId: string, amountCents: number, accountCode = "2040") => ({ accountCode, partyId, amountCents });
 
-  test("stores each federation's share, not what the association keeps", () => {
-    expect(parse(buildSplits(3000, { UISP: 3000 }))).toEqual([
-      { accountCode: "2040", partyCode: "UISP", amountCents: 3000 },
-    ]);
-    expect(parse(buildSplits(3000, { UISP: 1000, FIV: 1500 }))).toEqual([
-      { accountCode: "2040", partyCode: "UISP", amountCents: 1000 },
-      { accountCode: "2040", partyCode: "FIV", amountCents: 1500 },
-    ]);
-    // Zero shares are dropped; no active shares yields null.
-    expect(buildSplits(2000, {})).toBeNull();
-    expect(buildSplits(2000, { UISP: 0 })).toBeNull();
+  test("stores who is owed what, not what the association keeps", () => {
+    const shares = [share("pty_uisp", 1000), share("pty_partner", 2000, "5070")];
+    expect(JSON.parse(buildSplits(3000, shares) ?? "[]")).toEqual(shares);
+    expect(buildSplits(2000, [])).toBeNull();
   });
 
   test("refuses shares that exceed gross or are negative/non-integer", () => {
-    expect(() => buildSplits(3000, { UISP: 3001 })).toThrow(ValidationError);
-    expect(() => buildSplits(3000, { UISP: -100 })).toThrow(ValidationError);
-    expect(() => buildSplits(0, {})).toThrow(ValidationError);
-    expect(() => buildSplits(10.5, {})).toThrow(ValidationError);
+    expect(() => buildSplits(3000, [share("pty_uisp", 1500), share("pty_partner", 1501, "5070")])).toThrow(
+      ValidationError,
+    );
+    expect(() => buildSplits(3000, [share("pty_uisp", -100)])).toThrow(ValidationError);
+    expect(() => buildSplits(0, [])).toThrow(ValidationError);
+    expect(() => buildSplits(10.5, [])).toThrow(ValidationError);
   });
 
-  test("sharesMapOf extracts federation shares, also from a row that lists the association's own part", () => {
-    expect(sharesMapOf(uisp)).toEqual({ UISP: 1200 });
-    expect(sharesMapOf(price("PLAIN"))).toEqual({});
+  test("sharesOf leaves out the association's own part, which older rows list", () => {
+    expect(sharesOf(uisp)).toEqual([{ accountCode: "2040", partyCode: "UISP", amountCents: 1200 }]);
+    expect(sharesOf(price("PLAIN"))).toEqual([]);
   });
 });
 
 test("a price is shown with its tags, conditions and shares, without accounts", () => {
-  const view = priceView(uisp);
+  const view = priceView(uisp, () => ({ id: "pty_uisp", displayName: "UISP" }));
   expect(view).toEqual({
     code: "UISP-2026",
     name: "UISP-2026",
@@ -116,7 +110,8 @@ test("a price is shown with its tags, conditions and shares, without accounts", 
     retiredOn: null,
     tags: ["tessera"],
     conditions: {},
-    shares: [{ partyCode: "UISP", amountCents: 1200 }],
+    shares: [{ partyId: "pty_uisp", name: "UISP", amountCents: 1200 }],
   });
+  expect(priceView(uisp, () => undefined).shares).toEqual([]);
   expect(JSON.stringify(view)).not.toMatch(/4010|2040|accountCode/);
 });

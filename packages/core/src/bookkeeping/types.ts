@@ -73,8 +73,16 @@ export interface PriceRow {
   commercialVatRateBps: number;
   splitsJson: string | null;
 }
-/** The part of a price that is owed onwards. What the club keeps is never stored: it is the rest of what is charged. */
-export type PriceShare = { accountCode: string; partyCode: string; amountCents: MoneyCents };
+/**
+ * The part of a price that is owed to someone else, named by id, or by code where the seed wrote it
+ * (`UISP`). Its account says how it is booked: on a liability it is collected on their behalf and is
+ * never income (a federation's part of a card); on an expense it is a cost of ours, and the whole
+ * price is income (a partner school's part of a course). What the club keeps is never stored.
+ */
+export type PriceShare = { accountCode: string; amountCents: MoneyCents } & (
+  | { partyId: string }
+  | { partyCode: string }
+);
 
 export interface OperationRow {
   id: string;

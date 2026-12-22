@@ -4,7 +4,7 @@ Every recipe compiles strictly into an ordered array of these 5 primitives. No r
 
 | Primitive | Postings Emitted | Subledger Side Effects |
 | --- | --- | --- |
-| **`charge`** | `DR 1200` (institutional) or `DR 1210` (commercial) for `gross`; `CR` each of the price's shares on its own account and party, and the income account for the rest (a discount lowers the rest, never a share). If `fiscalNature === "commercial"` and `vatRateBps > 0`: `net = Math.round((gross * 10000) / (10000 + vatRateBps))`, `vat = gross - net` -> `CR commercialAccount net`, `CR 2030 vat`. | Creates 1 AR `OpenItem` (`direction: "receivable"`) with `categorySplits` recording each credit leg's `(accountId, fiscalNature, boatId, courseId, amountCents)`. |
+| **`charge`** | `DR 1200` (institutional) or `DR 1210` (commercial) for `gross`; `CR` each of the price's federation shares on `2040` and its party, and the income account for the rest (a discount lowers the rest, never a share). A supplier's share is no part of the charge: it is one `accrual` more (`DR 5070`, `CR 2020`), for its full amount whatever is charged, commercial sales included. If `fiscalNature === "commercial"` and `vatRateBps > 0`: `net = Math.round((gross * 10000) / (10000 + vatRateBps))`, `vat = gross - net` -> `CR commercialAccount net`, `CR 2030 vat`. | Creates 1 AR `OpenItem` (`direction: "receivable"`) with `categorySplits` recording each credit leg's `(accountId, fiscalNature, boatId, courseId, amountCents)`. |
 | **`payment_received`** | Liquid asset account: `cash -> 1000`, `bank_transfer | check -> 1010`, `pos_card | satispay | stripe -> 1030`. If `feeCents > 0`: `DR asset (amount - feeCents)`, `DR 5060 feeCents`; else `DR asset amount`. `CR counterAccount` (`1200` or `1210` default; `2050` for security deposit). | Creates `Allocation` rows (`cash_payment | bank_payment | pos_payment`) for `settles[]`. Enforces `cash < cashLimitCents` (99,999). Triggers `Receipt` when `counterAccount === "1200"`. |
 | **`accrual`** | `DR expenseAccount amount` (if `!hasTag(profile, "regime-398")` and `inputVatCents > 0`, splits `DR 1300 inputVatCents` + `DR expenseAccount net`); `CR payableAccount` (`2010` instructor, `2020` supplier, `2040` federation). | Creates 1 AP `OpenItem` (`direction: "payable"`) with `categorySplits`. |
 | **`payment_made`** | `DR counterAccount amount` (`2010`/`2020`/`2040` payable, `5xxx` direct expense, `1200` refund, or `2050` deposit return); `CR 1000` (cash) or `CR 1010` (bank). | Enforces cash limit. Creates AP `Allocation`s if settling `2010`/`2020`. |
@@ -24,6 +24,7 @@ All 13 recipes are immutable versioned TypeScript objects (`recipeId`, `version:
 | `spesa_generica` | `date`, `supplier?`, `expenseAccountCode`, `amountCents`, `fiscalNature`, `boat?`, `paidNow`, `paymentMethod?`, `invoiceRef?`, `notes` | If `paidNow`: `payment_made(counterAccount: expenseAccountCode)`; else `accrual(payableAccount: "2020")` | `supplier` required when `paidNow === false`. |
 | `pagamento_istruttore` | `instructor`, `date`, `apAllocations[]`, `arNettingAllocations?[]`, `method` | Conditional `transfer(from: "1200", to: "2010", kind: "netting")` + conditional `payment_made(counterAccount: "2010", amount: apTotal - nettingTotal)` | `nettingTotal <= apTotal`. Returns non-blocking warning if `monthSettledGross > 40_000` (€400/mo RASD cap). |
 | `pagamento_fornitore` | `supplier`, `date`, `apAllocations[]`, `method`, `externalRef?` | `payment_made(counterAccount: "2020")` | Settles `2020` AP open items. |
+| `storno_fornitore` | `supplier`, `date`, `reductions[]`, `amountCents?`, `reason` | `transfer(from: the expense behind each item, to: "2020", kind: "credit_note")` | Less is owed than was booked: a student who dropped out before the partner school did anything, an invoice lower than expected. Keeps each item's nature, boat and course. |
 | `versamento_cassa_banca` | `date`, `amountCents`, `notes?` | `transfer(from: "1000", to: "1010")` | Internal cash deposit. |
 | `rimborso_socio` | `party`, `date`, `incomeAccountCode`, `amountCents`, `refundNow`, `method?`, `reason` | `transfer(from: "1200", to: incomeAccountCode, kind: "credit_note")` + conditional `payment_made(counterAccount: "1200")` | Handles post-payment refunds & partial credit notes. |
 | `regolamento_pos` | `date`, `provider`, `grossCents`, `batchFeeCents?` | `transfer(from: "1030", to: "1010", feeCents: batchFeeCents)` | Clears POS/App batch payout to bank. |
@@ -44,7 +45,9 @@ Seed these exact **22 accounts** for every new Italian ASD tenant:
 * **Equity:** `3000` Fondo comune / Risultati portati a nuovo
 * **Institutional Income (`institutional`):** `4010` Quote associative, `4020` Corrispettivi corsi patente, `4030` Corrispettivi uscite e corsi vela, `4040` Corrispettivi noleggio barche soci, `4220` Proventi vari e rimborsi danni
 * **Commercial Income (`commercial`):** `4110` Ricavi commerciali (uscite/noleggi terzi), `4120` Ricavi commerciali (sponsorizzazioni/pubblicità)
-* **Expenses (`institutional` default):** `5010` Rimborsi istruttori e volontari, `5020` Personale dipendente e contributi, `5030` Affiliazioni e assicurazioni, `5040` Manutenzione, ormeggi e materiali barche, `5050` Sede, utenze e spese amministrative, `5060` Commissioni bancarie e POS, `5090` Perdite su crediti
+* **Expenses (`institutional` default):** `5010` Rimborsi istruttori e volontari, `5020` Personale dipendente e contributi, `5030` Affiliazioni e assicurazioni, `5040` Manutenzione, ormeggi e materiali barche, `5050` Sede, utenze e spese amministrative, `5060` Commissioni bancarie e POS, `5070` Servizi di scuole e fornitori partner (suppliers' shares of prices), `5090` Perdite su crediti
+
+**Shares of a price.** A price says who else gets a part of it, as a fixed amount per party. The party's tag decides what that means: a `federation` (it wins when a party is both) is paid through the club, a `supplier` is a cost of the club. A supplier's share is owed from the charge on, per person, and is settled like any supplier bill (`pagamento_fornitore`) or taken back (`storno_fornitore`). Only officers and auditors see suppliers' shares.
 
 Seed **2026 prices** (`bk_prices`, `validFrom: "2026-01-01"`, amounts in cents), each under its own code. They only start an organization off: the treasurer adds the next ones from the Prices tab.
 
@@ -92,7 +95,7 @@ Extend `capp`'s single policy table using Better Auth's organization roles (`own
 | --- | --- | --- | --- | --- |
 | `bk:outing:post` | Yes | Yes | Own outings only (`input.instructor === actorPartyId`) | No |
 | `bk:member_ops:post` (`tesseramento`, `iscrizione_corso_patente`, `incasso_socio`, `noleggio_barca`) | Yes | Yes | Draft only | No |
-| `bk:treasury_ops:post` (`spesa_generica`, `pagamento_*`, `versamento_*`, `rimborso_*`, `regolamento_pos`, `gestione_cauzione`, `riversamento_tessere`, `stralcio_credito`) | Yes | Draft only | No | No |
+| `bk:treasury_ops:post` (`spesa_generica`, `pagamento_*`, `storno_fornitore`, `versamento_*`, `rimborso_*`, `regolamento_pos`, `gestione_cauzione`, `riversamento_tessere`, `stralcio_credito`) | Yes | Draft only | No | No |
 | `bk:price:override` | Yes | Yes | No | No |
 | `bk:draft:approve` | All drafts | `member_ops` & `outing` drafts | No | No |
 | `bk:operation:void` | Any in open period | No | Own same-day `uscita_vela` (if no cash/allocs) | No |

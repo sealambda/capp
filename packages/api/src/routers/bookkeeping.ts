@@ -102,7 +102,8 @@ const priceOutput = z.object({
   retiredOn: z.string().nullable(),
   tags: z.array(z.string()),
   conditions: z.record(z.string(), z.string()),
-  shares: z.array(z.object({ partyCode: z.string(), amountCents: cents })),
+  /** Who gets a part of it. What a supplier gets is shown to officers and auditors only. */
+  shares: z.array(z.object({ partyId: z.string(), name: z.string(), amountCents: cents })),
 });
 
 const bookkeeping = orgProcedure.use(({ context, next }) =>
@@ -399,7 +400,7 @@ export const bookkeepingRouter = {
     .input(orgInput.extend(priceInput.shape).superRefine(checkPriceInput))
     .output(priceOutput)
     .handler(({ context, input: { orgSlug: _, ...price } }) => context.bookkeeping.createPrice(price)),
-  /** Edits a price's name, amount, federation shares, dates, tags or conditions. */
+  /** Edits a price's name, amount, shares, dates, tags or conditions. */
   updatePrice: bookkeeping
     .route({ method: "PATCH", path: `${base}/prices/{code}`, tags })
     .input(orgInput.extend({ code: id, ...pricePatch.shape }))

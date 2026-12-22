@@ -415,7 +415,7 @@ describe("tenant isolation", () => {
 
     expect(await scalar("select count(*) from bk_accounts where organization_id = ?", created?.id ?? "")).toBe(27);
     const { recipes } = await bob.bookkeeping.listRecipes({ orgSlug: "vela-nuova" });
-    expect(recipes).toHaveLength(16);
+    expect(recipes).toHaveLength(17);
     const prices = await bob.bookkeeping.listPrices({ orgSlug: "vela-nuova" });
     expect(prices.find((price) => price.code === "TESSERA-UISP-2026")?.grossAmountCents).toBe(3000);
     expect(prices.find((price) => price.code === "TESSERA-CLUB-2026")?.grossAmountCents).toBe(2000);
