@@ -79,9 +79,25 @@ export const itAsdAccounts: SeedAccount[] = [
   account("5090", "Perdite su crediti", "expense", "uscite_generali", institutional),
 ];
 
+export const itAsdBaseCardTypes = [
+  {
+    code: "CLUB",
+    name: "Quota associativa",
+    description: "Quota associativa annuale",
+    isBase: true,
+    requiresMedicalCert: false,
+    federationPartyCode: null,
+    periodEndMonth: 12,
+    periodEndDay: 31,
+    graceDays: 0,
+    sortOrder: 0,
+  },
+];
+
 const card = { tags: ["tessera"], defaultAccountCode: "4010" };
 
-export const itAsdPrices2026: SeedPrice[] = [
+/** Italian sailing school starter pack: federations, card types, and 2026 card prices. */
+export const itSailingCardPrices2026: SeedPrice[] = [
   {
     ...card,
     code: "TESSERA-CLUB-2026",
@@ -107,12 +123,12 @@ export const itAsdPrices2026: SeedPrice[] = [
   },
 ];
 
-export const itAsdFederations = [
+export const itSailingFederations = [
   { code: "UISP", displayName: "UISP" },
   { code: "FIV", displayName: "Federazione Italiana Vela" },
 ];
 
-export const itAsdCardTypes = [
+export const itSailingCardTypes = [
   {
     code: "CLUB",
     name: "Club",
@@ -164,7 +180,7 @@ export const defaultConsentPurposes = [
   {
     code: "course_offers",
     name: "Course offers & promotions",
-    description: "Invitations to next-level courses and sailing clinics",
+    description: "Invitations to upcoming courses, clinics and club activities",
     channel: "email" as const,
     showOnJoinForm: true,
     showInPortal: true,
@@ -173,7 +189,7 @@ export const defaultConsentPurposes = [
   {
     code: "photo_video",
     name: "Photos & videos",
-    description: "Use of photos/videos from outings and courses on club channels",
+    description: "Use of photos/videos from club activities and courses on club channels",
     channel: "media" as const,
     showOnJoinForm: true,
     showInPortal: true,

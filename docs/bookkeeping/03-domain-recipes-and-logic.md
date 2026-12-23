@@ -17,9 +17,9 @@ Every recipe is one TypeScript object, in its current form only (a raised `versi
 | `recipeId` | Fields (Zod validated) | Primitives Emitted | Side Effects & Key Rules |
 | --- | --- | --- | --- |
 | `membership` | `member`, `date`, `seasonYear`, `cards[]` (the organization's own active card types, `mem_card_types`), `paidNow`, `paymentMethod?`, `payer?` | `charge(tessera, {cardType})` per card + conditional `payment_received` | Unique active membership per `(member, seasonYear, card)`. Creates `dir_memberships`. |
-| `course_enrollment` | `member`, `course`, `track?`, `price?` (a price tagged `corso`), `date`, `overrideAmount?`, `overrideReason?`, `includedOutingsCreditCents?` | `charge` at one price, which gives amount, account and shares: the one picked, else the track's (`patente`), else the course's default; + conditional `transfer(from: "1200", kind: "credit_note")` for the outings included | Warns without an active membership on `date`. Creates `crs_enrollments`. |
+| `course_enrollment` | `member`, `course`, `variant?` (from the course template's `variants`), `price?` (a price tagged `corso`), `date`, `overrideAmount?`, `overrideReason?`, `includedCreditCents?` | `charge` at one price (picked `price`, else conditioned `variant` price, else `variant.priceCode`, else the course's default), giving amount, account and shares; + conditional `transfer(from: "1200", kind: "credit_note")` for included credit | Warns without an active membership on `date`. Creates `crs_enrollments`. |
 | `member_payment` | `party`, `date`, `amountCents`, `method`, `providerFeeCents?`, `payer?`, `allocations?` (defaults FIFO), `externalRef?` | `payment_received` | `sum(allocations) <= amountCents`; excess stays unallocated credit on AR. |
-| `outing` | `date`, `boat`, `instructor`, `reimbursement` (a price tagged `rimborso-uscita`), `reimbursementOverride?`, `participants?[{party, paidCash, overrideAmount?, overrideReason?}]` (`0..12`), `notes?` | Per participant: `charge(uscita, {headcount})` + conditional `payment_received(cash)`; plus 1 `accrual` at the `reimbursement` price | Unique participants. Non-members auto-route to `commercial` (`1210`/`4110`/`2030`). Creates `flt_boat_logs`. |
+| `outing` | `date`, `boat`, `instructor`, `reimbursement?` (optional price tagged `rimborso-uscita`), `reimbursementOverride?`, `participants?[{party, paidCash, overrideAmount?, overrideReason?}]` (`0..50`), `notes?` | Per participant: `charge(uscita, {headcount})` + conditional `payment_received(cash)`; plus conditional `accrual` at the `reimbursement` price | Unique participants. Non-members auto-route to `commercial` (`1210`/`4110`/`2030`). Creates `flt_boat_logs`. |
 | `boat_rental` | `party`, `boat`, `date`, `overrideAmount?`, `overrideReason?`, `depositCents?`, `depositMethod?` | `charge(noleggio, {role: pricingRole(party)})` + conditional `payment_received(counterAccount: "2050", generateReceipt: false)` | Instructor pays €75, member €150, non-member commercial + 22% VAT. |
 | `expense` | `date`, `supplier?`, `expenseAccountCode`, `amountCents`, `fiscalNature`, `boat?`, `paidNow`, `paymentMethod?`, `invoiceRef?`, `notes` | If `paidNow`: `payment_made(counterAccount: expenseAccountCode)`; else `accrual(payableAccount: "2020")` | `supplier` required when `paidNow === false`. |
 | `instructor_payment` | `instructor`, `date`, `apAllocations[]`, `arNettingAllocations?[]`, `method?` | Conditional `transfer(from: "1200", to: "2010", kind: "netting")` of what overlaps + `payment_made(counterAccount: "2010")` or `payment_received` of what is left on either side | No `method` when they net out in full. Returns non-blocking warning if `monthSettledGross > 40_000` (€400/mo RASD cap). |
@@ -34,9 +34,9 @@ Every recipe is one TypeScript object, in its current form only (a raised `versi
 
 *(Plus one non-ledger maintenance action: `applyCredit(partyId, allocations[])` which inserts `Allocation` rows from an existing unallocated AR payment onto open charges with **zero** new journal entries — covers GS-11 Step 2.)*
 
-## 3. Seed Data: CoA & 2026 Prices (`packages/db/src/seed/sailing-club.ts`)
+## 3. Seed Data: Jurisdiction Baseline & Optional Sailing Starter Pack (`packages/db/src/seed/`)
 
-Seed these exact **22 accounts** for every new Italian ASD tenant:
+`seedOrganization` seeds the mandatory Italian ASD baseline for every new tenant: these exact **27 accounts**, one generic base `CLUB` membership card type (`Quota associativa`), and three sport-agnostic consent purposes. Club-specific federations, card types, prices, sample fleet, and sample course templates live in the opt-in sailing starter pack (`seedSailingStarterPack`, opted into via `metadata.starterPack === "it-sailing"` and used for demo/test tenants).
 
 * **Liquid Assets (`isLiquid: true`):** `1000` Cassa contanti, `1010` Banca c/c, `1030` Transitorio POS / App
 * **Receivables (`subledgerKind: "ar"`):** `1200` Crediti verso soci, `1210` Crediti verso clienti commerciali
@@ -49,10 +49,10 @@ Seed these exact **22 accounts** for every new Italian ASD tenant:
 
 **Shares of a price.** A price says who else gets a part of it, as a fixed amount per party. The party's tag decides what that means: a `federation` (it wins when a party is both) is paid through the club, a `supplier` is a cost of the club. A supplier's share is owed from the charge on, per person, and is settled like any supplier bill (`supplier_payment`) or taken back (`supplier_reduction`). Only officers and auditors see suppliers' shares.
 
-Seed **2026 prices** (`bk_prices`, `validFrom: "2026-01-01"`, amounts in cents), each under its own code. They only start an organization off: the treasurer adds the next ones from the Prices tab.
+Optional starter-pack **2026 prices** (`bk_prices`, `validFrom: "2026-01-01"`, amounts in cents), each under its own code. They only start an opting-in organization off: the treasurer adds or edits prices from the Prices tab.
 
 * tag `tessera`, condition `cardType`: `TESSERA-CLUB-2026` = `2000`; `TESSERA-UISP-2026` = `3000` (share: `2040[UISP]: 1200` *placeholder*); `TESSERA-FIV-2026` = `3000` (share: `2040[FIV]: 2300` *placeholder*) (`4010`).
-* tags `corso`, `patente` *(placeholders)*, picked in the form: `PAT-2026-10-ENTRO` = `70000`, `PAT-2026-10-OLTRE` = `110000`, `PAT-2026-10-INT-VELA` and `PAT-2026-10-INT-OLTRE` = `55000` (`4020`).
+* tags `corso`, `patente` *(placeholders)*, linked from the starter template's `variants`: 4 base variants (`PAT-2026-ENTRO-M`, `PAT-2026-ENTRO-MV`, `PAT-2026-OLTRE-M`, `PAT-2026-OLTRE-MV`) and 5 extension variants (`4020`).
 * tags `corso`, `vela`, picked in the form: base `25000`, perfezionamento `30000`, avanzato `8000` a day for days 1–3 and `5000` from the 4th, spinnaker `20000` for members (condition `role: member`) and `10000` for instructors (`role: instructor`) (`4030`).
 * tag `uscita`, condition `headcount`: `1` = `15000`, `2` = `7500`, `3` = `5000`, `4` = `5000` (`4030` / commercial `4110` @ 22%).
 * tag `rimborso-uscita` *(placeholders)*, picked in the form, since the same boat goes out for a lesson one day and a cruise the next: `RIMBORSO-USCITA-2026-SCUOLA` = `4000`, `RIMBORSO-USCITA-2026-CROCIERA` = `6000` (`5010` / payable `2010`).

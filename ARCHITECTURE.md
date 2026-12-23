@@ -229,16 +229,20 @@ Rules that are easy to break by accident:
 - Whatever adds to the books takes an `idempotencyKey`. The same key with the same payload returns
   the first result; with another payload it is a `409`. Approving or discarding a draft, voiding and
   closing a year need none: doing one of them twice changes nothing.
-- Prices are rows of `bk_prices`, none of them in code. Each has a `code` it keeps for good (unique,
-  even once retired), a display name, free tags, the dates it is in force (`validFrom`
-  up to the day before `retiredOn`) and optional conditions (`{"headcount":"2"}`). A recipe draws
-  from a tag: it takes the price a price field picks (a course, what an outing reimburses its
-  instructor) if its conditions hold for the
-  operation's facts (`{"role":"instructor"}`), or else the most specific one whose conditions they
-  meet (headcount, role, card type). When an amount changes, the treasurer (`bk:prices:manage`) adds
-  the next price, made from the old one, which can retire it the day it starts; a mistake is
-  corrected in place, or the price deleted. Everyone reads prices (`bk:prices:read`, the Prices tab);
-  operations carry the prices they were recorded at, so nothing already in the books moves.
+- Prices, membership card types (`mem_card_types`), and course variants / progressive pricing tiers
+  (`crs_course_templates.variants_json` / `pricing_tiers_json`) live strictly in tenant data, never
+  hardcoded in core or API schemas. Every new organization receives only its jurisdiction baseline
+  (`seedOrganization`); club-specific starter data (`seedSailingStarterPack`) is opt-in. Each price
+  has a `code` it keeps for good (unique, even once retired), a display name, free tags, the dates it
+  is in force (`validFrom` up to the day before `retiredOn`) and optional conditions
+  (`{"headcount":"2"}`). A recipe draws from a tag: it takes the price a price field picks (a course,
+  what an outing reimburses its instructor) if its conditions hold for the operation's facts
+  (`{"role":"instructor"}`), or else the most specific one whose conditions they meet (headcount,
+  role, card type, course variant). When an amount changes, the treasurer (`bk:prices:manage`)
+  creates a new price from scratch (against any active income/expense account) or cloned from an old
+  one (optionally retiring it the day the new price starts); mistakes are corrected in place, or the
+  price deleted. Everyone reads prices (`bk:prices:read`, the Prices tab); operations carry the
+  prices they were recorded at, so nothing already in the books moves.
 - Who may post, who may only draft and who may approve is decided by the recipe's `category` and
   the `bk:*` rows of the policy. An agent (`channel: "mcp_agent"`) always drafts.
 - `packages/core` holds no translated text. Summaries are language-neutral facts

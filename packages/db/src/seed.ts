@@ -1,7 +1,7 @@
 import { hashPassword } from "better-auth/crypto";
 import type { Db } from "./index.ts";
 import { account, dirParties, dirPartyContacts, invitation, member, organization, user } from "./schema.ts";
-import { seedOrganization } from "./seed/index.ts";
+import { seedOrganization, seedSailingStarterPack } from "./seed/index.ts";
 
 /** Demo data shared by `pnpm db:seed`, integration tests and E2E tests. */
 export const demo = {
@@ -93,7 +93,10 @@ export async function seed(db: Db) {
       ].map((row) => ({ ...row, createdAt: now })),
     )
     .onConflictDoNothing();
-  for (const { id } of demo.organizations) await seedOrganization(db, id);
+  for (const { id } of demo.organizations) {
+    await seedOrganization(db, id);
+    await seedSailingStarterPack(db, id);
+  }
   await db
     .insert(dirParties)
     .values([...demo.parties])
@@ -167,6 +170,7 @@ export async function seedDemoOrgShell(db: Db, spec: DemoOrgShellSpec) {
       .onConflictDoNothing();
   }
   await seedOrganization(db, spec.organization.id);
+  await seedSailingStarterPack(db, spec.organization.id);
 }
 
 /** Inserts a pending Better Auth invitation row so demo membership approvals link cleanly. */

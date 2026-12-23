@@ -8,6 +8,7 @@ import {
   linkInvitedParty,
   schema,
   seedOrganization,
+  seedSailingStarterPack,
 } from "@capp/db";
 import { baseLocale, getLocale, isSupportedLocale } from "@capp/i18n";
 import { invitationEmail, magicLinkEmail, resetPasswordEmail, verificationEmail } from "@capp/i18n/emails";
@@ -85,14 +86,21 @@ export function createAuth(deps: { db: Db; env: AppEnv; email: EmailPort; waitUn
             assertCanGrant(inviter.id, org.slug, invitation.role),
           beforeCancelInvitation: async ({ invitation, cancelledBy, organization: org }) =>
             assertCanGrant(cancelledBy.id, org.slug, invitation.role),
-          // Every organization starts with its books set up from its jurisdiction and activity modules
-          // (`metadata.modules`, defaulting to the Italian ASD + sailing + courses preset).
+          // Every organization starts with its jurisdiction baseline (chart of accounts, base card
+          // type, default consent purposes). Optional starter packs opt in via `metadata.starterPack`.
           afterCreateOrganization: async ({ organization: created }) => {
             try {
               // Better Auth hands the metadata over parsed; the profile reads it as it is stored.
-              const metadata = created.metadata ? JSON.stringify(created.metadata) : null;
+              const rawMeta =
+                created.metadata && typeof created.metadata === "object"
+                  ? (created.metadata as Record<string, unknown>)
+                  : null;
+              const metadata = rawMeta ? JSON.stringify(rawMeta) : null;
               const { modules } = parseOrgProfile({ name: created.name, metadata });
-              await seedOrganization(db, created.id, modules);
+              await seedOrganization(db, created.id);
+              if (rawMeta?.starterPack === "it-sailing") {
+                await seedSailingStarterPack(db, created.id, modules);
+              }
             } catch (error) {
               await deleteOrganization(db, created.id);
               throw error;

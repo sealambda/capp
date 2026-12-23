@@ -401,35 +401,36 @@ describe("tenant isolation", () => {
     expect((await alice.bookkeeping.listOperations(acme)).map((row) => row.id)).not.toContain(operation.id);
   });
 
-  test("a new organization gets its books when it is created", async () => {
+  test("a new blank organization gets only its jurisdiction baseline (no club-specific starter data)", async () => {
     const cookie = await sessionCookie("bob@example.com");
     const { auth } = createAppContext(new Headers({ cookie }));
     const created = await auth.api.createOrganization({
-      body: { name: "Vela Nuova", slug: "vela-nuova" },
+      body: { name: "Club Nuovo", slug: "club-nuovo" },
       headers: new Headers({ cookie }),
     });
 
     expect(await scalar("select count(*) from bk_accounts where organization_id = ?", created?.id ?? "")).toBe(27);
-    const { recipes } = await bob.bookkeeping.listRecipes({ orgSlug: "vela-nuova" });
+    const { recipes } = await bob.bookkeeping.listRecipes({ orgSlug: "club-nuovo" });
     expect(recipes).toHaveLength(17);
-    const prices = await bob.bookkeeping.listPrices({ orgSlug: "vela-nuova" });
-    expect(prices.find((price) => price.code === "TESSERA-UISP-2026")?.grossAmountCents).toBe(3000);
-    expect(prices.find((price) => price.code === "TESSERA-CLUB-2026")?.grossAmountCents).toBe(2000);
-    expect(prices.find((price) => price.code === "TESSERA-FIV-2026")?.grossAmountCents).toBe(3000);
-    expect((await bob.bookkeeping.getPickers({ orgSlug: "vela-nuova" })).boats.map((boat) => boat.code)).toEqual([
-      "B1",
-      "B2",
-      "B3",
-      "B4",
-      "B5",
-    ]);
+    // Clean baseline: 1 generic base card, 0 club-specific prices, 0 sample boats, 0 sample courses.
+    const cardTypes = await bob.memberships.listCardTypes({ orgSlug: "club-nuovo" });
+    expect(cardTypes.map((c) => c.code)).toEqual(["CLUB"]);
+    expect(await bob.bookkeeping.listPrices({ orgSlug: "club-nuovo" })).toEqual([]);
+    expect((await bob.bookkeeping.getPickers({ orgSlug: "club-nuovo" })).boats).toEqual([]);
+    expect(await scalar("select count(*) from crs_course_templates where organization_id = ?", created?.id ?? "")).toBe(
+      0,
+    );
   });
 
-  test("a new organization is set up for the modules it is created with", async () => {
+  test("a new organization opting into the sailing starter pack is set up for its modules", async () => {
     const cookie = await sessionCookie("bob@example.com");
     const { auth } = createAppContext(new Headers({ cookie }));
     const created = await auth.api.createOrganization({
-      body: { name: "Solo Corsi", slug: "solo-corsi", metadata: { modules: { activities: ["courses"] } } },
+      body: {
+        name: "Solo Corsi",
+        slug: "solo-corsi",
+        metadata: { modules: { activities: ["courses"] }, starterPack: "it-sailing" },
+      },
       headers: new Headers({ cookie }),
     });
 
@@ -438,6 +439,8 @@ describe("tenant isolation", () => {
       5,
     );
     expect(await scalar("select count(*) from crs_courses where organization_id = ?", created?.id ?? "")).toBe(3);
+    const prices = await bob.bookkeeping.listPrices({ orgSlug: "solo-corsi" });
+    expect(prices.find((price) => price.code === "TESSERA-UISP-2026")?.grossAmountCents).toBe(3000);
     const { recipes } = await bob.bookkeeping.listRecipes({ orgSlug: "solo-corsi" });
     expect(recipes.map((recipe) => recipe.recipeId)).not.toContain("outing");
   });

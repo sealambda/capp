@@ -19,10 +19,12 @@ Three slices, one table prefix each (`dir_`, `flt_`, `crs_`); kept intentionally
 | Table | Columns | Key Indexes / Constraints |
 | --- | --- | --- |
 | `dir_parties` | `id`, `organizationId`, `userId` (nullable FK -> `user.id`), `code` (nullable, e.g. `"UISP"`), `kind` (`person | organization`), `displayName`, `taxCode` (nullable), `birthYear` (nullable int), `tagsJson` (JSON `string[]`), `active` (bool), `createdAt`, `updatedAt` | `UNIQUE(organizationId, userId)` (partial where `userId IS NOT NULL`); `UNIQUE(organizationId, code)` (partial where `code IS NOT NULL`) |
-| `dir_memberships` | `id`, `organizationId`, `partyId` (FK -> `dir_parties`), `seasonYear` (int), `cardType` (`UISP | FIV | NON_PRATICANTE`), `validFrom` (YYYY-MM-DD), `validTo` (YYYY-MM-DD), `sourceOperationId` (nullable), `status` (`active | voided`), `createdAt` | `UNIQUE(organizationId, partyId, seasonYear)` (partial where `status = 'active'`) |
+| `dir_memberships` | `id`, `organizationId`, `partyId` (FK -> `dir_parties`), `seasonYear` (int), `cardType` (tenant-configured code from `mem_card_types`), `validFrom` (YYYY-MM-DD), `validTo` (YYYY-MM-DD), `graceUntil`, `sourceOperationId` (nullable), `status` (`active | voided`), `createdAt` | `UNIQUE(organizationId, partyId, seasonYear, cardType)` (partial where `status = 'active'`) |
+| `mem_card_types` | `id`, `organizationId`, `code`, `name`, `description`, `isBase`, `requiresMedicalCert`, `federationPartyCode`, `periodEndMonth`, `periodEndDay`, `graceDays`, `sortOrder`, `active` | `UNIQUE(organizationId, code)` |
 | `flt_boats` | `id`, `organizationId`, `code`, `name`, `chartered` (bool: the school pays to use it), `tagsJson` (JSON `string[]`, free), `active` (bool), `createdAt` | `UNIQUE(organizationId, code)` |
-| `crs_courses` | `id`, `organizationId`, `code`, `name`, `startDate`, `active` (bool), `createdAt` | `UNIQUE(organizationId, code)` |
-| `crs_enrollments` | `id`, `organizationId`, `partyId`, `courseId`, `sourceOperationId`, `status` (`active | voided`), `createdAt` | `INDEX(organizationId, courseId)` |
+| `crs_course_templates` | `id`, `organizationId`, `code`, `name`, `priceTag`, `defaultPriceCode`, `defaultAccountCode`, `variantsJson` (`{code, name, priceCode}[]`), `pricingTiersJson` (`{afterEnrollments, priceCode}[]`), `active`, `createdAt` | `UNIQUE(organizationId, code)` |
+| `crs_courses` | `id`, `organizationId`, `templateId` (nullable FK -> `crs_course_templates`), `code`, `name`, `startDate`, `priceCodeOverride`, `priceCentsOverride`, `active` (bool), `createdAt` | `UNIQUE(organizationId, code)` |
+| `crs_enrollments` | `id`, `organizationId`, `partyId`, `courseId`, `variant` (nullable code from template's `variants`), `sourceOperationId`, `status` (`active | voided`), `createdAt` | `INDEX(organizationId, courseId)` |
 | `flt_boat_logs` | `id`, `organizationId`, `boatId`, `date`, `instructorPartyId`, `participantPartyIdsJson` (JSON `string[]`), `notes`, `sourceOperationId`, `status` (`active | voided`), `createdAt` | `INDEX(organizationId, boatId, date)` |
 
 ## 3. Bookkeeping Schema (`packages/db/src/schema/bookkeeping.ts`)

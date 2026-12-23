@@ -1,4 +1,4 @@
-import { chartOfAccounts, itAsdCardTypes, patenteVariants, prices2026 } from "@capp/db";
+import { chartOfAccounts, patenteVariants, prices2026, sailingCardTypes } from "@capp/db";
 import type { PartyFiscalContext } from "./ports.ts";
 import { type CompileContext, compileOperation } from "./recipes/compiler.ts";
 import { findRecipe } from "./recipes/registry.ts";
@@ -63,8 +63,8 @@ const parties = [
 
 /** The seeded cards, and GOLD, which the club no longer sells. */
 const cardTypes = [
-  ...itAsdCardTypes.map((card) => ({ ...card, active: true })),
-  ...itAsdCardTypes.slice(0, 1).map((card) => ({ ...card, code: "GOLD", name: "Gold", active: false })),
+  ...sailingCardTypes.map((card) => ({ ...card, active: true })),
+  ...sailingCardTypes.slice(0, 1).map((card) => ({ ...card, code: "GOLD", name: "Gold", active: false })),
 ];
 
 export const profile = { ...parseOrgProfile({ name: "ASD Vela Test", metadata: null }), taxCode: "90000000000" };
