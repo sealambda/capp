@@ -42,9 +42,12 @@ test("CRM: custom consent purpose on join form, decoupled preferred email in por
 
   await test.step("officer adds a configurable consent purpose in Settings", async () => {
     await signInAs(page, alice, "/org/acme/settings");
-    await page.getByLabel("Code").fill(purposeCode);
-    await page.getByLabel("Label").fill(purposeName);
-    await page.getByRole("button", { name: "Add consent purpose" }).click();
+    const consentsCard = main.locator('[data-slot="card"]', {
+      has: page.getByRole("button", { name: "Add consent purpose" }),
+    });
+    await consentsCard.getByLabel("Code").fill(purposeCode);
+    await consentsCard.getByLabel("Label").fill(purposeName);
+    await consentsCard.getByRole("button", { name: "Add consent purpose" }).click();
     await expect(main.getByText(purposeName)).toBeVisible();
   });
 
