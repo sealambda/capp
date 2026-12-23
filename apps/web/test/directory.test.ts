@@ -165,6 +165,68 @@ describe("the address book", () => {
     });
   });
 
+  test("a federation added by hand gets its own card, from the card type to the number to register", async () => {
+    const federation = (displayName: string, code?: string) =>
+      alice.directory.createParty({
+        ...acme,
+        kind: "organization",
+        displayName,
+        tags: ["federation"],
+        ...(code ? { code } : {}),
+        idempotencyKey: key(),
+      });
+    const { id } = await federation("Federazione Canottaggio", "fic");
+    expect((await alice.bookkeeping.getPickers(acme)).federations).toContainEqual(
+      expect.objectContaining({ id, code: "FIC" }),
+    );
+
+    await alice.memberships.createCardType({ ...acme, code: "FIC", name: "FIC", federationPartyCode: "FIC" });
+    await alice.bookkeeping.createPrice({
+      ...acme,
+      code: "TESSERA-FIC-2026",
+      name: "Tessera FIC 2026",
+      defaultAccountCode: "4010",
+      grossAmountCents: 3000,
+      validFrom: "2026-01-01",
+      tags: ["tessera"],
+      conditions: { cardType: "FIC" },
+      shares: { [id]: 2000 },
+    });
+    const member = await actors.person("Socio Canottiere");
+    await actors.post("membership", {
+      member,
+      date: "2026-06-01",
+      seasonYear: 2026,
+      cards: ["FIC"],
+      paidNow: true,
+      paymentMethod: "cash",
+    });
+    expect(await alice.memberships.listFederationCards(acme)).toContainEqual(
+      expect.objectContaining({ partyId: member, cardType: "FIC", federationStatus: "to_issue" }),
+    );
+
+    // One added before it could have a code gets it later; from then on the code is for good.
+    const { id: older } = await federation("Federazione Senza Codice");
+    const taken = { code: "PARTY_CODE_TAKEN", status: 409 };
+    await expect(federation("Doppione", "FIC")).rejects.toMatchObject(taken);
+    await expect(alice.directory.updateParty({ ...acme, id: older, code: "FIC" })).rejects.toMatchObject(taken);
+    await alice.directory.updateParty({ ...acme, id: older, code: "FSC" });
+    await expect(alice.directory.updateParty({ ...acme, id: older, code: "ALTRO" })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    expect((await alice.directory.getPartyProfile({ ...acme, id: older })).code).toBe("FSC");
+    // An instructor may add a person, but not name a counterparty.
+    await expect(
+      ivoClient.directory.createParty({
+        ...acme,
+        kind: "organization",
+        displayName: "Ente",
+        code: "ENTE",
+        idempotencyKey: key(),
+      }),
+    ).rejects.toMatchObject(forbidden);
+  });
+
   test("another organization's directory does not exist for you", async () => {
     await expect(auditor.directory.listParties(globex)).resolves.toBeDefined();
     await expect(auditor.directory.getPartyProfile({ ...globex, id: ivo })).rejects.toMatchObject(notFound);

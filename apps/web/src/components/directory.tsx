@@ -80,6 +80,9 @@ export const accessLabel = (access: Access) =>
       ? m.dir_access_invited()
       : m.dir_access_none();
 
+/** A party code as it is typed: only what the server takes. */
+export const toPartyCode = (text: string) => text.toUpperCase().replace(/^[_-]+|[^A-Z0-9_-]/g, "");
+
 const partySchema = z.object({
   kind: z.enum(["person", "organization"]),
   displayName: z.string(),
@@ -92,6 +95,7 @@ const partySchema = z.object({
   phone: z.string(),
   notes: z.string(),
   tags: z.array(z.enum(PARTY_TAGS)),
+  code: z.string(),
 });
 export type PartyValues = z.infer<typeof partySchema>;
 
@@ -120,6 +124,7 @@ export function PartyForm({
     phone: "",
     notes: "",
     tags: [],
+    code: "",
     ...initial,
   };
   const form = useAppForm({
@@ -129,6 +134,7 @@ export function PartyForm({
     onSubmit: ({ value }) => onSubmit(value),
   });
   const person = useStore(form.store, (state) => state.values.kind === "person");
+  const federation = useStore(form.store, (state) => state.values.tags.includes("federation"));
   const text = (
     name: "displayName" | "firstName" | "lastName" | "taxCode" | "vatNumber" | "email" | "phone",
     label: string,
@@ -186,6 +192,20 @@ export function PartyForm({
             </Field>
           )}
         </form.AppField>
+        {federation && (
+          // Card types find a federation by its code: without one it could never have a card.
+          <form.AppField name="code" validators={{ onChange: z.string().min(1) }}>
+            {(field) => (
+              <field.TextField
+                label={m.dir_code()}
+                description={m.dir_federation_code_hint()}
+                transform={toPartyCode}
+                maxLength={32}
+                disabled={disabled}
+              />
+            )}
+          </form.AppField>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           {text("email", m.email_label(), "email")}
           {text("phone", m.dir_phone(), "tel")}

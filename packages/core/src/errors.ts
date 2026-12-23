@@ -21,6 +21,7 @@ const STATUS = {
   // Directory.
   LAST_OWNER: 409,
   TAX_CODE_TAKEN: 409,
+  PARTY_CODE_TAKEN: 409,
 } as const;
 
 type DomainErrorCode = keyof typeof STATUS;
@@ -79,6 +80,12 @@ export class TaxCodeTakenError extends DomainError {
   }
 }
 
+export class PartyCodeTakenError extends DomainError {
+  constructor(message = "Another party in the directory already has that code") {
+    super("PARTY_CODE_TAKEN", message);
+  }
+}
+
 /** Drivers wrap the SQLite message at different depths: the text of the whole `cause` chain. */
 export function causeText(error: unknown): string {
   let text = "";
@@ -86,9 +93,12 @@ export function causeText(error: unknown): string {
   return text;
 }
 
-/** Rethrows a failed write of a party: a tax code belongs to one person per organization. */
+/** Rethrows a failed write of a party: a tax code, or a party code, belongs to one party per organization. */
 export function rethrowPartyError(error: unknown): never {
-  throw /UNIQUE constraint failed:.*dir_party_identifiers/.test(causeText(error)) ? new TaxCodeTakenError() : error;
+  const text = causeText(error);
+  if (/UNIQUE constraint failed:.*dir_party_identifiers/.test(text)) throw new TaxCodeTakenError();
+  if (/UNIQUE constraint failed:.*dir_parties\.code/.test(text)) throw new PartyCodeTakenError();
+  throw error;
 }
 
 /** Demoting or removing the organization's only owner would leave nobody able to run it. */

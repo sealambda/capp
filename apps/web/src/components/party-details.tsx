@@ -1,7 +1,7 @@
 import { PARTY_TAGS } from "@capp/api/schemas";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
-import { FieldGroup, FieldLabel, Field as FieldRow } from "@capp/ui/components/field";
+import { FieldDescription, FieldGroup, FieldLabel, Field as FieldRow } from "@capp/ui/components/field";
 import { Input } from "@capp/ui/components/input";
 import { Textarea } from "@capp/ui/components/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@capp/ui/components/toggle-group";
@@ -20,7 +20,7 @@ import {
   IdentifiersEditor,
   LoginEmailNotice,
 } from "~/components/crm.tsx";
-import { tagLabel } from "~/components/directory.tsx";
+import { tagLabel, toPartyCode } from "~/components/directory.tsx";
 import type { Profile } from "~/components/party-section.tsx";
 import { client } from "~/lib/orpc.ts";
 
@@ -35,6 +35,7 @@ export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; pro
   const [birthPlace, setBirthPlace] = useState(profile.birthPlace ?? "");
   const [birthProvince, setBirthProvince] = useState(profile.birthProvince ?? "");
   const [tags, setTags] = useState<string[]>(() => profile.tags.filter((tag) => tag !== "member"));
+  const [code, setCode] = useState(profile.code ?? "");
   const [crmTagsText, setCrmTagsText] = useState(profile.crmTags.join(", "));
   const [notes, setNotes] = useState(profile.notes ?? "");
   const [emails, setEmails] = useState<ContactDraft[]>(() => profile.contacts.filter((c) => c.channel === "email"));
@@ -94,6 +95,7 @@ export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; pro
             }
           : { displayName }),
         tags: nextTags as (typeof PARTY_TAGS)[number][],
+        ...(tags.includes("federation") && !profile.code ? { code } : {}),
         crmTags: crmTagsText
           .split(",")
           .map((t) => t.trim())
@@ -225,6 +227,22 @@ export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; pro
             ))}
           </ToggleGroup>
         </FieldRow>
+
+        {tags.includes("federation") && (
+          <FieldRow>
+            <FieldLabel htmlFor="p-code">{m.dir_code()}</FieldLabel>
+            <Input
+              id="p-code"
+              required
+              maxLength={32}
+              disabled={!officer || Boolean(profile.code)}
+              aria-describedby="p-code-hint"
+              value={code}
+              onChange={(e) => setCode(toPartyCode(e.target.value))}
+            />
+            <FieldDescription id="p-code-hint">{m.dir_federation_code_hint()}</FieldDescription>
+          </FieldRow>
+        )}
 
         <FieldRow>
           <FieldLabel htmlFor="p-crm-tags">{m.crm_tags_label()}</FieldLabel>

@@ -23,6 +23,7 @@ const domain = {
   PAYMENT_METHOD_REQUIRED: m.error_payment_method_required,
   LAST_OWNER: m.error_last_owner,
   TAX_CODE_TAKEN: m.error_tax_code_taken,
+  PARTY_CODE_TAKEN: m.error_party_code_taken,
 } satisfies Record<DomainError["code"], unknown>;
 
 /** Better Auth codes the app's forms run into; any other code gets the caller's `fallback`. */

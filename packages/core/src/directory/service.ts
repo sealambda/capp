@@ -27,6 +27,7 @@ import {
   ForbiddenError,
   LastOwnerError,
   NotFoundError,
+  PartyCodeTakenError,
   rethrowPartyError,
   ValidationError,
 } from "../errors.ts";
@@ -64,6 +65,12 @@ const partyFields = {
   email: z.union([z.literal(""), z.email().max(254)]).transform((value) => value.toLowerCase() || null),
   phone: clearable(40),
   notes: clearable(2000),
+  /** What card types call a federation by, e.g. `FIV`. */
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9][A-Z0-9_-]{0,31}$/),
   tags: z.array(z.enum(PARTY_TAGS)).max(PARTY_TAGS.length),
   crmTags: z.array(z.string().trim().min(1).max(40)).max(30),
 };
@@ -122,6 +129,7 @@ export const partyInput = z
     email: partyFields.email.optional(),
     phone: partyFields.phone.optional(),
     notes: partyFields.notes.optional(),
+    code: partyFields.code.optional(),
     tags: partyFields.tags.default([]),
     crmTags: partyFields.crmTags.optional(),
     /** Links the party to the login of an organization member: how an instructor owns their outings. */
@@ -174,6 +182,7 @@ export const partyPatch = z
     email: partyFields.email,
     phone: partyFields.phone,
     notes: partyFields.notes,
+    code: partyFields.code,
     tags: partyFields.tags,
     crmTags: partyFields.crmTags,
     active: z.boolean(),
@@ -515,7 +524,8 @@ export function createDirectoryService(deps: {
 
     async createParty(input: z.output<typeof partyInput>) {
       authorize(actor, "directory:party:create", organization);
-      if (input.tags.length > 0 || input.userEmail) authorize(actor, "directory:party:manage", organization);
+      if (input.tags.length > 0 || input.userEmail || input.code)
+        authorize(actor, "directory:party:manage", organization);
       const names = resolveNames(input.kind, input);
       const replayed = await directory.getPartyByIdempotencyKey(input.idempotencyKey);
       // The key of another request: answering with that party would pass it off as this one.
@@ -544,6 +554,7 @@ export function createDirectoryService(deps: {
           email: input.email ?? null,
           phone: input.phone ?? null,
           notes: input.notes ?? null,
+          code: input.code ?? null,
           tags: input.tags,
           crmTags: input.crmTags ?? [],
           userId,
@@ -571,7 +582,12 @@ export function createDirectoryService(deps: {
       const names = resolveNames(nextKind, base, current);
       const cleanCrmTags =
         crmTags !== undefined ? [...new Set(crmTags.map((t) => t.trim()).filter(Boolean))] : undefined;
-      // Identifiers first: a tax code someone else has is the one thing that can be refused here.
+      // The code is checked before anything is written. Card types and prices keep it as text, so it never changes.
+      if (base.code && base.code !== current.code) {
+        if (current.code) throw new ValidationError("The code of a party cannot be changed");
+        if (await directory.getPartyByCode(base.code)) throw new PartyCodeTakenError();
+      }
+      // Then identifiers: a tax code someone else has is the other thing that can be refused here.
       if (deps.crm && identifiers !== undefined) {
         await deps.crm.replacePartyIdentifiers(partyId, identifiers).catch(rethrowPartyError);
       }

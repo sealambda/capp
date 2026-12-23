@@ -26,6 +26,7 @@ export interface PartyDetails extends PartyRef {
 
 type EditablePartyFields = Pick<
   PartyDetails,
+  | "code"
   | "kind"
   | "displayName"
   | "firstName"
@@ -48,6 +49,7 @@ export interface DirectoryAdminPort {
   /** Fails when a party with the same idempotency key exists. */
   insertParty(
     values: Pick<EditablePartyFields, "kind" | "displayName" | "notes" | "tags"> & {
+      code?: string | null | undefined;
       firstName?: string | null | undefined;
       lastName?: string | null | undefined;
       birthDate?: string | null | undefined;

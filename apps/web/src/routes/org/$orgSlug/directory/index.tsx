@@ -19,6 +19,7 @@ import {
   RouteError,
   showError,
   useAddKeys,
+  useRefreshBooks,
 } from "~/components/bookkeeping.tsx";
 import { cell } from "~/components/books.tsx";
 import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
@@ -290,6 +291,7 @@ function Roles({ orgSlug, party }: { orgSlug: string; party: Party }) {
 function AddParty({ orgSlug, onDone }: { orgSlug: string; onDone: () => void }) {
   const navigate = useNavigate();
   const addKey = useAddKeys();
+  const refresh = useRefreshBooks();
   return (
     <PartyForm
       submitLabel={m.dir_add_party()}
@@ -306,9 +308,11 @@ function AddParty({ orgSlug, onDone }: { orgSlug: string; onDone: () => void }) 
             phone: values.phone,
             notes: values.notes,
             tags: values.tags,
+            ...(values.tags.includes("federation") ? { code: values.code } : {}),
             idempotencyKey: addKey(JSON.stringify(values)),
           };
           const party = await client.directory.createParty(payload);
+          await refresh();
           toast.success(m.bk_person_added({ name: party.displayName }));
           onDone();
           await navigate({ to: "/org/$orgSlug/directory/$partyId", params: { orgSlug, partyId: party.id } });

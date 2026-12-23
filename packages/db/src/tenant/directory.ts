@@ -20,7 +20,7 @@ import {
 type Party = typeof dirParties.$inferSelect;
 type PartyIdentity = Pick<
   Party,
-  "kind" | "displayName" | "firstName" | "lastName" | "birthDate" | "birthPlace" | "birthProvince" | "notes"
+  "code" | "kind" | "displayName" | "firstName" | "lastName" | "birthDate" | "birthPlace" | "birthProvince" | "notes"
 >;
 type PartyProjectionInputs = {
   email?: string | null | undefined;
@@ -28,7 +28,8 @@ type PartyProjectionInputs = {
   taxCode?: string | null | undefined;
   vatNumber?: string | null | undefined;
 };
-type PartyValues = Omit<PartyIdentity, "firstName" | "lastName" | "birthDate" | "birthPlace" | "birthProvince"> & {
+type PartyValues = Pick<PartyIdentity, "kind" | "displayName" | "notes"> & {
+  code?: string | null | undefined;
   firstName?: string | null | undefined;
   lastName?: string | null | undefined;
   birthDate?: string | null | undefined;
@@ -335,6 +336,7 @@ export function createDirectoryRepo(db: Db, organizationId: string) {
       await db.batch([
         db.insert(dirParties).values({
           id,
+          code: values.code ?? null,
           kind: values.kind,
           displayName: values.displayName,
           firstName: values.firstName ?? null,
