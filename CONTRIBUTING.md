@@ -108,8 +108,7 @@ First E2E run on a machine: `pnpm --filter @capp/e2e exec playwright install chr
 pnpm --filter @capp/ui exec shadcn add <component>
 ```
 
-`packages/ui` holds shadcn/ui components in the `base-mira` style: Base UI primitives, compact
-sizing. The CLI imports `cn` from the `cn` package; this repo keeps its own helper, so in the
+`packages/ui` holds shadcn/ui components in the `base-nova` style: Base UI primitives. The CLI imports `cn` from the `cn` package; this repo keeps its own helper, so in the
 generated file change `import { cn } from "cn"` to `"../lib/utils.ts"` and any
 `@capp/ui/components/x` import to `./x.tsx`, and remove the `cn` dependency it adds to
 `packages/ui/package.json`. Then run `pnpm format`.

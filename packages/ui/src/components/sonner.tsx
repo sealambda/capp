@@ -24,7 +24,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       // The class on the action is ours, not shadcn's: a 44px target on a touch screen (CONTRIBUTING.md).
       toastOptions={{
-        classNames: { actionButton: "pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:text-sm" },
+        classNames: {
+          toast: "cn-toast",
+          actionButton: "pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:text-sm",
+        },
       }}
       {...props}
     />
