@@ -5,31 +5,39 @@
   "main": "./src/server.ts",
   "compatibility_date": "2026-12-19",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
-
+  "observability": {
+    "enabled": true
+  },
   // Production values. Local development overrides them from .dev.vars (copied from .env.example).
   // BETTER_AUTH_SECRET is a secret: `wrangler secret put BETTER_AUTH_SECRET`.
   "vars": {
-    "APP_URL": "https://capp.example.com",
-    "EMAIL_FROM": "noreply@capp.example.com",
+    "APP_URL": "https://capp.sealambda.cloud",
+    "EMAIL_FROM": "capp@notifications.sealambda.cloud",
     "NODE_ENV": "production",
     "AUTH_REQUIRE_EMAIL_VERIFICATION": "true"
   },
-
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "capp-db",
-      // Replace with the id printed by `wrangler d1 create capp-db`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "../../packages/db/migrations"
+      "database_id": "a1d11d39-530e-4822-ac7d-660f490818e5",
+      "migrations_dir": "../../packages/db/migrations",
+      "jurisdiction": "eu"
     }
   ],
-
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "capp-assets" }],
-
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "capp-assets",
+      "jurisdiction": "eu"
+    }
+  ],
   // Cloudflare Email Sending. Locally, messages are simulated and logged, never delivered.
   // Opt in to real delivery from local dev (needs an onboarded sending domain):
   //   "send_email": [{ "name": "EMAIL", "remote": true }]
-  "send_email": [{ "name": "EMAIL" }]
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ]
 }
