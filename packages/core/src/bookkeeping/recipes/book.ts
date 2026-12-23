@@ -97,11 +97,20 @@ export function createBook(recipeId: string, date: string, context: CompileConte
   type Facts = Record<string, string | number | undefined>;
 
   /** The price of `tag` that fits the facts best, if any (see `choosePrice`). */
-  function findPrice(tag: string, facts: Facts, code?: string): PriceRow | undefined {
+  function findPrice(
+    tag: string,
+    facts: Facts,
+    code?: string,
+    options?: { requireCondition?: string },
+  ): PriceRow | undefined {
     const known = Object.fromEntries(
       Object.entries(facts).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]])),
     );
     const price = choosePrice(offers, { tag, facts: known, code });
+    if (price && options?.requireCondition) {
+      const conditions = parseJson<Record<string, string>>(price.conditionsJson);
+      if (conditions[options.requireCondition] === undefined) return undefined;
+    }
     if (price && !priceSnapshot.some((entry) => entry.code === price.code)) {
       priceSnapshot.push({
         code: price.code,
@@ -206,7 +215,7 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       price?: PriceRow | undefined;
       amountCents?: MoneyCents | undefined;
       /** Where the income goes when no price says it. */
-      incomeAccount?: string;
+      incomeAccount?: string | undefined;
       /** Basis points (2200 = 22%), for commercial charges only; the price's own by default. */
       vatRateBps?: number;
       /**
@@ -226,7 +235,7 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       input.routing === "commercial" || (input.routing === "by_role" && party(partyId).pricingRole === "non_member");
     const incomeAccountCode =
       (commercial && rule?.commercialAccountCode) || rule?.defaultAccountCode || input.incomeAccount;
-    if (!incomeAccountCode) throw new Error(`Recipe ${recipeId}: the charge lacks an account`);
+    if (!incomeAccountCode) throw new ValidationError(`Recipe ${recipeId}: the charge lacks an account`);
     const shares = (rule ? sharesOf(rule) : []).map((share) => ({ ...share, partyId: sharePartyId(share) }));
     const isCost = (share: PriceShare) => accountsByCode.get(share.accountCode)?.type === "expense";
     const dimensions = { boatId: input.boat, courseId: input.course };

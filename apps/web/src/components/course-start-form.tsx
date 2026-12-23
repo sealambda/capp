@@ -1,5 +1,4 @@
-import { PATENTE_TRACK_CODES } from "@capp/api/schemas";
-import { formatCents, optionLabel } from "@capp/i18n/bookkeeping";
+import { formatCents } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
 import { Card, CardContent } from "@capp/ui/components/card";
@@ -17,7 +16,7 @@ import { client } from "~/lib/orpc.ts";
 
 type DraftParticipant = {
   partyId: string | undefined;
-  track: string;
+  variant: string;
   priceCents: number | undefined;
 };
 
@@ -49,12 +48,16 @@ export function InstantiateCourseForm({
   const [chargeNow, setChargeNow] = useState(false);
 
   const selectedTemplate = templates.find((t) => t.id === templateId);
-  const isPatente = selectedTemplate?.kind === "patente";
+  const variants = selectedTemplate?.variants ?? [];
+  const priceTag = selectedTemplate?.priceTag ?? "corso";
   const templatePriceCents = selectedTemplate?.defaultPriceCode
     ? prices.find((p) => p.code === selectedTemplate.defaultPriceCode)?.grossAmountCents
     : undefined;
-  const trackPriceCents = (track: string) =>
-    prices.find((p) => p.tags.includes("patente") && p.conditions.track === track && !p.retiredOn)?.grossAmountCents;
+  const variantPriceCents = (variant: { code: string; priceCode?: string | null | undefined }) =>
+    (variant.priceCode
+      ? prices.find((p) => p.code === variant.priceCode && !p.retiredOn)
+      : prices.find((p) => p.tags.includes(priceTag) && p.conditions.variant === variant.code && !p.retiredOn)
+    )?.grossAmountCents;
 
   const suggestCode = (tpl: Template | undefined, date: string) =>
     tpl && date ? `${tpl.code}-${date.slice(0, 7)}` : (tpl?.code ?? "");
@@ -81,7 +84,7 @@ export function InstantiateCourseForm({
           defaultPriceCents: defaultPriceCents ?? null,
           participants: validParticipants.map((p) => ({
             partyId: p.partyId,
-            track: isPatente && p.track ? (p.track as (typeof PATENTE_TRACK_CODES)[number]) : null,
+            variant: variants.length > 0 && p.variant ? p.variant : null,
             priceCents: p.priceCents ?? null,
           })),
         });
@@ -119,6 +122,7 @@ export function InstantiateCourseForm({
             onChange={(event) => {
               const id = event.target.value;
               setTemplateId(id);
+              setParticipants((rows) => rows.map((row) => ({ ...row, variant: "" })));
               const tpl = templates.find((t) => t.id === id);
               if (tpl) {
                 const date = form.state.values.startDate || today();
@@ -130,7 +134,10 @@ export function InstantiateCourseForm({
             <NativeSelectOption value="">{m.crs_template_none()}</NativeSelectOption>
             {templates.map((template) => (
               <NativeSelectOption key={template.id} value={template.id}>
-                {template.name} ({template.kind === "patente" ? m.crs_kind_patente() : m.crs_kind_standard()})
+                {template.name}
+                {template.variants.length > 0
+                  ? ` (${m.crs_variants_count({ count: String(template.variants.length) })})`
+                  : ""}
               </NativeSelectOption>
             ))}
           </NativeSelect>
@@ -142,7 +149,7 @@ export function InstantiateCourseForm({
           <form.AppField name="code">{(field) => <field.TextField label={m.dir_code()} />}</form.AppField>
         </div>
         <form.AppField name="name">{(field) => <field.TextField label={m.name_label()} />}</form.AppField>
-        {!isPatente && (
+        {variants.length === 0 && (
           <MoneyField label={m.crs_default_price_override()} value={defaultPriceCents} onChange={setDefaultPriceCents}>
             <FieldDescription>
               {templatePriceCents !== undefined
@@ -160,7 +167,7 @@ export function InstantiateCourseForm({
               variant="outline"
               size="sm"
               onClick={() =>
-                setParticipants([...participants, { partyId: undefined, track: "", priceCents: undefined }])
+                setParticipants([...participants, { partyId: undefined, variant: "", priceCents: undefined }])
               }
             >
               <Plus aria-hidden /> {m.crs_add_participant()}
@@ -178,24 +185,24 @@ export function InstantiateCourseForm({
                   }
                   canAdd
                 />
-                {isPatente && (
+                {variants.length > 0 && (
                   <Field>
-                    <FieldLabel>{m.crs_track_optional()}</FieldLabel>
+                    <FieldLabel>{m.crs_variant_optional()}</FieldLabel>
                     <NativeSelect
                       className="w-full"
-                      value={p.track}
+                      value={p.variant}
                       onChange={(event) =>
                         setParticipants(
-                          participants.map((row, at) => (at === index ? { ...row, track: event.target.value } : row)),
+                          participants.map((row, at) => (at === index ? { ...row, variant: event.target.value } : row)),
                         )
                       }
                     >
                       <NativeSelectOption value="">{m.bk_choose()}</NativeSelectOption>
-                      {PATENTE_TRACK_CODES.map((track) => {
-                        const cents = trackPriceCents(track);
+                      {variants.map((variant) => {
+                        const cents = variantPriceCents(variant);
                         return (
-                          <NativeSelectOption key={track} value={track}>
-                            {optionLabel(track)}
+                          <NativeSelectOption key={variant.code} value={variant.code}>
+                            {variant.name}
                             {cents !== undefined ? ` · ${formatCents(cents)}` : ""}
                           </NativeSelectOption>
                         );

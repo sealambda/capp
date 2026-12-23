@@ -69,14 +69,29 @@ export interface FleetPort {
   listBoats(): Promise<(ActivityRef & { active: boolean })[]>;
 }
 
-/** A course instance as the ledger knows it: name, optional template defaults and account. */
+/** One tenant-configured sub-option of a course template (e.g. a level, discipline, or licence track). */
+export interface CourseVariant {
+  code: string;
+  name: string;
+  priceCode: string | null;
+}
+
+/** A progressive pricing tier applied once a member has `afterEnrollments` prior enrolments in the course. */
+export interface CoursePricingTier {
+  afterEnrollments: number;
+  priceCode: string;
+}
+
+/** A course instance as the ledger knows it: name, optional template defaults, variants, and account. */
 export interface CourseRef extends ActivityRef {
   startDate: string | null;
   templateId: string | null;
-  templateKind: "standard" | "patente";
+  priceTag: string | null;
   defaultPriceCode: string | null;
   defaultPriceCents: number | null;
-  defaultAccountCode: string;
+  defaultAccountCode: string | null;
+  variants: CourseVariant[];
+  pricingTiers: CoursePricingTier[];
 }
 
 export interface CoursesPort {

@@ -13,12 +13,11 @@ export const crsCourseTemplates = sqliteTable(
     organizationId: organizationId(),
     code: text("code").notNull(),
     name: text("name").notNull(),
-    kind: text("kind", { enum: ["standard", "patente"] })
-      .notNull()
-      .default("standard"),
     priceTag: text("price_tag").notNull().default("corso"),
     defaultPriceCode: text("default_price_code"),
-    defaultAccountCode: text("default_account_code").notNull().default("4030"),
+    defaultAccountCode: text("default_account_code").notNull(),
+    variantsJson: text("variants_json").notNull().default("[]"),
+    pricingTiersJson: text("pricing_tiers_json").notNull().default("[]"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
   },
@@ -60,7 +59,7 @@ export const crsEnrollments = sqliteTable(
     courseId: text("course_id")
       .notNull()
       .references(() => crsCourses.id),
-    track: text("track"),
+    variant: text("variant"),
     priceCents: integer("price_cents"),
     sourceOperationId: text("source_operation_id"),
     status: recordStatus(),

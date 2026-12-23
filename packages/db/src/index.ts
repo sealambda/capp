@@ -23,7 +23,7 @@ export {
 } from "./memberships.ts";
 export { seedOrganization } from "./seed/index.ts";
 export { itAsdCardTypes } from "./seed/it-asd.ts";
-export { chartOfAccounts, prices2026 } from "./seed/sailing-club.ts";
+export { chartOfAccounts, patenteVariants, prices2026 } from "./seed/sailing-club.ts";
 export { findActiveApiKeyByHash, touchApiKey } from "./tenant/api-keys.ts";
 export { linkInvitedParty } from "./tenant/directory.ts";
 export { createTenantDb, type TenantDb } from "./tenant.ts";

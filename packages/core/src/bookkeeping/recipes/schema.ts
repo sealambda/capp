@@ -15,6 +15,8 @@ type FieldKind =
   | { type: "party"; tag?: string }
   | { type: "boat" }
   | { type: "course" }
+  /** A tenant-configured variant code from the course chosen in the sibling `course` field. */
+  | { type: "course_variant"; course: string }
   /** Integer cents. `override` marks a price override, which needs `bk:price:override`. */
   | { type: "money"; allowZero?: boolean; override?: boolean }
   | { type: "int"; min: number; max: number }
@@ -91,7 +93,7 @@ type InputOf<F extends Fields> = { [K in keyof F as F[K] extends Maybe ? never :
 /** Directory records the operation creates; every value is the name of an input field. */
 type EffectSpec =
   | { effect: "membership"; party: string; seasonYear: string; cards: string }
-  | { effect: "enrollment"; party: string; course: string; track?: string }
+  | { effect: "enrollment"; party: string; course: string; variant?: string }
   | { effect: "boat_log"; boat: string; instructor: string; participants: string; notes: string };
 
 /** Checks that need more than the input; a closed set, implemented in the service. */
@@ -150,6 +152,7 @@ function fieldSchema(field: Field): z.ZodType {
     case "party":
     case "boat":
     case "course":
+    case "course_variant":
     case "price":
       return id;
     case "money":

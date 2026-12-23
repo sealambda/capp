@@ -195,7 +195,7 @@ export type DomainEffect =
       id: string;
       partyId: string;
       courseId: string;
-      track?: string | null;
+      variant?: string | null;
       priceCents?: number | null;
     }
   | {

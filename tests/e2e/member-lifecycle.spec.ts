@@ -226,12 +226,12 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
     await expect(main.getByText(/1 on board, €150\.00 charged/)).toBeVisible();
   });
 
-  await test.step("owner enrolls in Patente Oltre (€1,350) with €200 included outings credit, applies credit, and records €500 transfer", async () => {
+  await test.step("owner enrolls in Patente Oltre (€1,350) with €200 included credit, applies credit, and records €500 transfer", async () => {
     await signInAs(page, alice, "/org/acme/bookkeeping/new/course_enrollment");
     await pickPerson(main, "Member", memberName);
     await page.getByRole("button", { name: /Patente nautica ottobre 2026/ }).click();
-    await page.getByLabel("Licence track").selectOption("oltre_motore_vela");
-    await page.getByLabel("Included outings credit (€)").fill("200");
+    await page.getByLabel("Variant").selectOption("oltre_motore_vela");
+    await page.getByLabel("Included credit (€)").fill("200");
     await page.getByRole("button", { name: "Record" }).click();
     await expect(page).toHaveURL(/\/bookkeeping\/operations\//);
     await expect(main.getByText(/enrolled in Patente nautica ottobre 2026: €1,350\.00/)).toBeVisible();

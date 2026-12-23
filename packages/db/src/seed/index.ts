@@ -78,10 +78,16 @@ export async function seedOrganization(
         .values({ ...row, organizationId })
         .onConflictDoNothing(),
     ),
-    ...(has("courses") ? sampleCourseTemplates : []).map((row) =>
+    ...(has("courses") ? sampleCourseTemplates : []).map(({ variants, pricingTiers, ...row }) =>
       db
         .insert(crsCourseTemplates)
-        .values({ ...row, id: `ctp_${organizationId}_${row.code}`, organizationId })
+        .values({
+          ...row,
+          variantsJson: JSON.stringify(variants),
+          pricingTiersJson: JSON.stringify(pricingTiers),
+          id: `ctp_${organizationId}_${row.code}`,
+          organizationId,
+        })
         .onConflictDoNothing(),
     ),
     ...(has("courses") ? sampleCourses : []).map(({ templateCode, ...row }) =>

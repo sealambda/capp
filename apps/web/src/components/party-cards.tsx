@@ -1,4 +1,4 @@
-import { formatDay, optionLabel } from "@capp/i18n/bookkeeping";
+import { formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
 import { Button } from "@capp/ui/components/button";
@@ -137,7 +137,9 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
                 title={
                   <span className="flex flex-wrap items-center gap-2">
                     <span>{enrollment.courseName}</span>
-                    {enrollment.track && <Badge variant="outline">{optionLabel(enrollment.track)}</Badge>}
+                    {(enrollment.variantName || enrollment.variant) && (
+                      <Badge variant="outline">{enrollment.variantName ?? enrollment.variant}</Badge>
+                    )}
                   </span>
                 }
               >

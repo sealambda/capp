@@ -64,9 +64,9 @@ export const fieldLabel = lookup({
   method: m.bk_field_payment_method,
   payer: m.bk_field_payer,
   course: m.bk_field_course,
-  track: m.bk_field_track,
+  variant: m.bk_field_variant,
   price: m.bk_field_price,
-  includedOutingsCreditCents: m.bk_field_included_outings_credit,
+  includedCreditCents: m.bk_field_included_credit,
   overrideAmount: m.bk_field_override_amount,
   overrideReason: m.bk_field_override_reason,
   party: m.bk_field_party,
@@ -112,7 +112,7 @@ export const fieldLabel = lookup({
   side: m.bk_field_side,
 });
 
-/** The label of a choice (payment method, licence track, …), by its stored value. */
+/** The label of a choice (payment method, fiscal nature, …), by its stored value. */
 export const optionLabel = lookup({
   cash: m.bk_option_cash,
   bank_transfer: m.bk_option_bank_transfer,
@@ -128,15 +128,6 @@ export const optionLabel = lookup({
   member: m.bk_option_member,
   instructor: m.bk_option_instructor,
   non_member: m.bk_option_non_member,
-  entro_motore: m.bk_track_entro_motore,
-  entro_motore_vela: m.bk_track_entro_motore_vela,
-  oltre_motore: m.bk_track_oltre_motore,
-  oltre_motore_vela: m.bk_track_oltre_motore_vela,
-  ext_entro_motore_to_entro_vela: m.bk_track_ext_em_emv,
-  ext_entro_motore_to_oltre_motore: m.bk_track_ext_em_om,
-  ext_entro_motore_to_oltre_vela: m.bk_track_ext_em_omv,
-  ext_entro_vela_to_oltre_vela: m.bk_track_ext_emv_omv,
-  ext_oltre_motore_to_oltre_vela: m.bk_track_ext_om_omv,
   "2200": m.bk_option_vat_22,
   "1000": m.bk_option_vat_10,
   "500": m.bk_option_vat_5,

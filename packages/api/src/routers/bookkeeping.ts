@@ -1,4 +1,12 @@
-import { checkPriceInput, type Field, priceInput, pricePatch, ValidationError } from "@capp/core";
+import {
+  checkPriceInput,
+  coursePricingTierSchema,
+  courseVariantSchema,
+  type Field,
+  priceInput,
+  pricePatch,
+  ValidationError,
+} from "@capp/core";
 import { summarizeOperation } from "@capp/i18n/bookkeeping";
 import { z } from "zod";
 import { orgInput, orgProcedure } from "../procedures.ts";
@@ -150,10 +158,12 @@ export const bookkeepingRouter = {
           named.extend({
             id: z.string(),
             startDate: z.string().nullable(),
-            templateKind: z.enum(["standard", "patente"]),
+            priceTag: z.string().nullable(),
             defaultPriceCode: z.string().nullable(),
             defaultPriceCents: cents.nullable(),
-            defaultAccountCode: z.string(),
+            defaultAccountCode: z.string().nullable(),
+            variants: z.array(courseVariantSchema),
+            pricingTiers: z.array(coursePricingTierSchema),
           }),
         ),
         cardTypes: z.array(named.extend({ active: z.boolean() })),

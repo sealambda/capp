@@ -460,7 +460,7 @@ test("activity extract: result per boat and per course", () => {
   ledger.post("course_enrollment", {
     member: "pty_anna",
     course: "crs_entro",
-    track: "entro_motore",
+    variant: "entro_motore",
     price: "PAT-2026-ENTRO-M",
     date: "2026-03-01",
   });

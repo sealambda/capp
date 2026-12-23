@@ -5,29 +5,15 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1797797849769,
+      "when": 1797978797766,
       "tag": "0000_init",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "6",
-      "when": 1797797850025,
+      "when": 1797978798023,
       "tag": "0001_ledger_triggers",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1797957507189,
-      "tag": "0002_aromatic_garia",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1797973864952,
-      "tag": "0003_partner_services_account",
       "breakpoints": true
     }
   ]

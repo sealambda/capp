@@ -57,15 +57,15 @@ type FieldListProps = {
 
 export function FieldList({ form, fields, values, prefix, shared, collapseOptional, amountShortcut }: FieldListProps) {
   // A special price is for officers to grant: nobody else is shown the field.
-  // Hide the `track` field when enrolling in a non-Patente course.
-  const selectedCourse =
-    typeof values.course === "string"
-      ? shared.pickers.courses.find((course) => course.id === values.course)
-      : undefined;
-  const shown = Object.entries(fields).filter(([name, field]) => {
+  // Hide a `course_variant` field when the chosen course has no configured variants.
+  const shown = Object.entries(fields).filter(([, field]) => {
     if (!relevant(field, values)) return false;
     if (!shared.officer && field.type === "money" && field.override) return false;
-    if (name === "track" && selectedCourse && selectedCourse.templateKind !== "patente") return false;
+    if (field.type === "course_variant") {
+      const courseId = values[field.course];
+      const course = typeof courseId === "string" ? shared.pickers.courses.find((c) => c.id === courseId) : undefined;
+      if (!course || course.variants.length === 0) return false;
+    }
     return true;
   });
   const extra = ([, field]: [string, Field]) =>
@@ -191,6 +191,25 @@ function FieldInput({
             );
             break;
           }
+          case "course_variant": {
+            const courseId = values[field.course];
+            const course = typeof courseId === "string" ? pickers.courses.find((c) => c.id === courseId) : undefined;
+            const tag = course?.priceTag ?? "corso";
+            const priceOf = (variant: { code: string; priceCode?: string | null | undefined }) =>
+              choosePrice(prices, { tag, facts: { variant: variant.code } }) ??
+              (variant.priceCode ? prices.find((price) => price.code === variant.priceCode) : undefined);
+            control = choice(
+              (course?.variants ?? []).map((variant) => {
+                const offer = priceOf(variant);
+                return {
+                  value: variant.code,
+                  label: variant.name,
+                  hint: offer && formatCents(offer.grossAmountCents),
+                };
+              }),
+            );
+            break;
+          }
           case "account": {
             const accounts = field.accountType === "expense" ? pickers.expenseAccounts : pickers.incomeAccounts;
             control = choice(
@@ -253,17 +272,27 @@ function FieldInput({
             );
             break;
           }
-          case "price":
+          case "price": {
+            const selectedCourse =
+              typeof values.course === "string"
+                ? pickers.courses.find((course) => course.id === values.course)
+                : undefined;
+            const courseTag = name === "price" && selectedCourse?.priceTag ? selectedCourse.priceTag : undefined;
+            const matching = prices.filter(
+              (price) => price.tags.includes(field.tag) || (courseTag !== undefined && price.tags.includes(courseTag)),
+            );
+            const narrowed =
+              courseTag && matching.some((price) => price.tags.includes(courseTag))
+                ? matching.filter((price) => price.tags.includes(courseTag))
+                : matching;
             control = (
               <>
                 {choice(
-                  prices
-                    .filter((price) => price.tags.includes(field.tag))
-                    .map((price) => ({
-                      value: price.code,
-                      label: price.name,
-                      hint: formatCents(price.grossAmountCents),
-                    })),
+                  narrowed.map((price) => ({
+                    value: price.code,
+                    label: price.name,
+                    hint: formatCents(price.grossAmountCents),
+                  })),
                 )}
                 {name === "price" && shared.priorEnrollments !== undefined && shared.priorEnrollments > 0 && (
                   <FieldDescription>
@@ -273,6 +302,7 @@ function FieldInput({
               </>
             );
             break;
+          }
           case "money": {
             const defaultReimbursement =
               name === "reimbursementOverride" && typeof values.reimbursement === "string"

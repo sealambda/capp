@@ -24,9 +24,9 @@ const TOOL_NAMES: Record<string, string> = {
 
 const DESCRIPTIONS: Record<string, string> = {
   membership: "Record a membership card for a season, optionally paid on the spot.",
-  course_enrollment: "Enrol a member in a course (licence or sailing), at a course price named by code or name.",
+  course_enrollment: "Enrol a member in a course, optionally picking a variant or course price by code or name.",
   member_payment: "Record money received from a member or customer.",
-  outing: "Log a sailing outing: boat, instructor, the instructor's reimbursement rate and up to twelve participants.",
+  outing: "Log a sailing outing: boat, instructor, optional instructor reimbursement rate and participants.",
   boat_rental: "Record a boat rental, optionally with a security deposit.",
   expense: "Record an expense, paid now or owed to a supplier.",
   instructor_payment: "Pay an instructor what they are owed, netting what they owe.",
@@ -109,7 +109,11 @@ export function createAgentTools(deps: {
       if (typeof value !== "string") continue;
       if (field.type === "boat") values[name] = pick(at, value, pickers.boats, "id");
       else if (field.type === "course") values[name] = pick(at, value, pickers.courses, "id");
-      else if (field.type === "price") {
+      else if (field.type === "course_variant") {
+        const courseId = values[field.course];
+        const course = pickers.courses.find((candidate) => candidate.id === courseId);
+        if (course) values[name] = pick(at, value, course.variants, "code");
+      } else if (field.type === "price") {
         const offered = (await pickers.prices()).filter((price) => !price.retiredOn && price.tags.includes(field.tag));
         values[name] = pick(at, value, offered, "code");
       } else if (field.type === "account") {

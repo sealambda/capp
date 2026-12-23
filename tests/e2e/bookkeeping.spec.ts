@@ -358,7 +358,7 @@ test("a partner school is owed its part of a course, and less when a student dro
   const schoolId = await add({ kind: "organization", displayName: school, tags: ["supplier"] });
   const member = await add({ kind: "person", displayName: student, tags: [] });
   const pickers = await page.request.get("/api/rest/orgs/acme/bookkeeping/pickers");
-  const course = (await pickers.json()).courses.find((row: { templateKind: string }) => row.templateKind === "patente");
+  const course = (await pickers.json()).courses.find((row: { code: string }) => row.code === "PAT-2026-10");
   const price = `PAT-${suffix}`.toUpperCase();
   await post("/bookkeeping/prices", {
     kind: "licence_course",
@@ -366,7 +366,7 @@ test("a partner school is owed its part of a course, and less when a student dro
     name: `Patente ${suffix}`,
     grossAmountCents: 70_000,
     validFrom: "2026-01-01",
-    // Not offered to the other tests' enrolments, which take the price of their track.
+    // Not offered to the other tests' enrolments, which take the price of their variant.
     tags: ["corso"],
     shares: { [schoolId]: 25_000 },
   });

@@ -310,10 +310,11 @@ CREATE TABLE `crs_course_templates` (
 	`organization_id` text NOT NULL,
 	`code` text NOT NULL,
 	`name` text NOT NULL,
-	`kind` text DEFAULT 'standard' NOT NULL,
 	`price_tag` text DEFAULT 'corso' NOT NULL,
 	`default_price_code` text,
-	`default_account_code` text DEFAULT '4030' NOT NULL,
+	`default_account_code` text NOT NULL,
+	`variants_json` text DEFAULT '[]' NOT NULL,
+	`pricing_tiers_json` text DEFAULT '[]' NOT NULL,
 	`active` integer DEFAULT true NOT NULL,
 	`created_at` integer NOT NULL,
 	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade
@@ -344,7 +345,7 @@ CREATE TABLE `crs_enrollments` (
 	`organization_id` text NOT NULL,
 	`party_id` text NOT NULL,
 	`course_id` text NOT NULL,
-	`track` text,
+	`variant` text,
 	`price_cents` integer,
 	`source_operation_id` text,
 	`status` text DEFAULT 'active' NOT NULL,
@@ -485,6 +486,19 @@ CREATE TABLE `dir_party_contacts` (
 CREATE INDEX `dir_party_contacts_org_party_channel_idx` ON `dir_party_contacts` (`organization_id`,`party_id`,`channel`);--> statement-breakpoint
 CREATE INDEX `dir_party_contacts_org_channel_value_idx` ON `dir_party_contacts` (`organization_id`,`channel`,`value`);--> statement-breakpoint
 CREATE UNIQUE INDEX `dir_party_contacts_org_party_channel_value_uq` ON `dir_party_contacts` (`organization_id`,`party_id`,`channel`,`value`);--> statement-breakpoint
+CREATE TABLE `dir_party_grants` (
+	`id` text PRIMARY KEY NOT NULL,
+	`organization_id` text NOT NULL,
+	`party_id` text NOT NULL,
+	`member_id` text NOT NULL,
+	`created_at` integer NOT NULL,
+	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`party_id`) REFERENCES `dir_parties`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`member_id`) REFERENCES `member`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `dir_party_grants_org_member_party_uq` ON `dir_party_grants` (`organization_id`,`member_id`,`party_id`);--> statement-breakpoint
+CREATE INDEX `dir_party_grants_org_party_idx` ON `dir_party_grants` (`organization_id`,`party_id`);--> statement-breakpoint
 CREATE TABLE `dir_party_identifiers` (
 	`id` text PRIMARY KEY NOT NULL,
 	`organization_id` text NOT NULL,
@@ -509,6 +523,7 @@ CREATE TABLE `dir_party_invitations` (
 	`organization_id` text NOT NULL,
 	`party_id` text NOT NULL,
 	`invitation_id` text NOT NULL,
+	`kind` text DEFAULT 'self' NOT NULL,
 	`created_at` integer NOT NULL,
 	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`party_id`) REFERENCES `dir_parties`(`id`) ON UPDATE no action ON DELETE cascade,
@@ -516,7 +531,7 @@ CREATE TABLE `dir_party_invitations` (
 );
 --> statement-breakpoint
 CREATE INDEX `dir_party_invitations_organization_id_id_idx` ON `dir_party_invitations` (`organization_id`,`id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `dir_party_invitations_organization_id_invitation_id_uq` ON `dir_party_invitations` (`organization_id`,`invitation_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `dir_party_invitations_org_invitation_party_uq` ON `dir_party_invitations` (`organization_id`,`invitation_id`,`party_id`);--> statement-breakpoint
 CREATE INDEX `dir_party_invitations_organization_id_party_id_idx` ON `dir_party_invitations` (`organization_id`,`party_id`);--> statement-breakpoint
 CREATE TABLE `flt_boat_logs` (
 	`id` text PRIMARY KEY NOT NULL,

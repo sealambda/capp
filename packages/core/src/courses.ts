@@ -1,68 +1,43 @@
 import { z } from "zod";
-import type { BookkeepingRepo, CourseRef, CoursesPort, OrgProfilePort } from "./bookkeeping/ports.ts";
+import type {
+  BookkeepingRepo,
+  CoursePricingTier,
+  CourseRef,
+  CoursesPort,
+  CourseVariant,
+  OrgProfilePort,
+} from "./bookkeeping/ports.ts";
 import type { createBookkeepingService } from "./bookkeeping/service.ts";
 import { todayInTimeZone } from "./bookkeeping/types.ts";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
 import { type Actor, authorize } from "./rbac.ts";
 
-// Patente Nautica tracks: 4 base licences + 5 extensions/integrations.
-export const PATENTE_TRACKS = [
-  { code: "entro_motore", kind: "base", from: null, to: "entro_motore" },
-  { code: "entro_motore_vela", kind: "base", from: null, to: "entro_motore_vela" },
-  { code: "oltre_motore", kind: "base", from: null, to: "oltre_motore" },
-  { code: "oltre_motore_vela", kind: "base", from: null, to: "oltre_motore_vela" },
-  {
-    code: "ext_entro_motore_to_entro_vela",
-    kind: "extension",
-    from: "entro_motore",
-    to: "entro_motore_vela",
-  },
-  {
-    code: "ext_entro_motore_to_oltre_motore",
-    kind: "extension",
-    from: "entro_motore",
-    to: "oltre_motore",
-  },
-  {
-    code: "ext_entro_motore_to_oltre_vela",
-    kind: "extension",
-    from: "entro_motore",
-    to: "oltre_motore_vela",
-  },
-  {
-    code: "ext_entro_vela_to_oltre_vela",
-    kind: "extension",
-    from: "entro_motore_vela",
-    to: "oltre_motore_vela",
-  },
-  {
-    code: "ext_oltre_motore_to_oltre_vela",
-    kind: "extension",
-    from: "oltre_motore",
-    to: "oltre_motore_vela",
-  },
-] as const;
+export const courseVariantSchema = z.object({
+  code: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(120),
+  priceCode: z
+    .string()
+    .trim()
+    .max(64)
+    .nullable()
+    .optional()
+    .transform((value) => (value ? value : null)),
+});
 
-export const PATENTE_TRACK_CODES = [
-  "entro_motore",
-  "entro_motore_vela",
-  "oltre_motore",
-  "oltre_motore_vela",
-  "ext_entro_motore_to_entro_vela",
-  "ext_entro_motore_to_oltre_motore",
-  "ext_entro_motore_to_oltre_vela",
-  "ext_entro_vela_to_oltre_vela",
-  "ext_oltre_motore_to_oltre_vela",
-] as const;
+export const coursePricingTierSchema = z.object({
+  afterEnrollments: z.number().int().min(1).max(1000),
+  priceCode: z.string().trim().min(1).max(64),
+});
 
 export interface CourseTemplate {
   id: string;
   code: string;
   name: string;
-  kind: "standard" | "patente";
   priceTag: string;
   defaultPriceCode: string | null;
   defaultAccountCode: string;
+  variants: CourseVariant[];
+  pricingTiers: CoursePricingTier[];
   active: boolean;
 }
 
@@ -78,7 +53,8 @@ export interface CourseParticipant {
   id: string;
   partyId: string;
   partyName: string;
-  track: string | null;
+  variant: string | null;
+  variantName: string | null;
   priceCents: number | null;
   sourceOperationId: string | null;
   createdAt: number;
@@ -111,7 +87,7 @@ export interface CoursesRepo extends CoursesPort {
       defaultPriceCode: string | null;
       defaultPriceCents: number | null;
     },
-    participants: { id: string; partyId: string; track: string | null; priceCents: number | null }[],
+    participants: { id: string; partyId: string; variant: string | null; priceCents: number | null }[],
   ): Promise<Course>;
   listCourseEnrollments(courseId: string): Promise<CourseParticipant[]>;
   /** How many of these ids are people or organizations in this club's directory. */
@@ -121,7 +97,7 @@ export interface CoursesRepo extends CoursesPort {
     id: string;
     courseId: string;
     partyId: string;
-    track: string | null;
+    variant: string | null;
     priceCents: number | null;
   }): Promise<boolean>;
   removeUnbilledEnrollment(courseId: string, enrollmentId: string): Promise<boolean>;
@@ -132,7 +108,8 @@ export interface CoursesRepo extends CoursesPort {
       courseId: string;
       courseName: string;
       startDate: string | null;
-      track: string | null;
+      variant: string | null;
+      variantName: string | null;
       priceCents: number | null;
       sourceOperationId: string | null;
     }[]
@@ -160,13 +137,23 @@ export const courseTemplateInput = z.object({
   id: z.string().optional(),
   code: z.string().trim().min(1).max(32),
   name: z.string().trim().min(1).max(120),
-  kind: z.enum(["standard", "patente"]).default("standard"),
   priceTag: z.string().trim().toLowerCase().min(1).max(40).default("corso"),
   defaultPriceCode: optionalCode,
-  defaultAccountCode: z
-    .string()
-    .regex(/^\d{4}$/)
-    .default("4030"),
+  defaultAccountCode: z.string().regex(/^\d{4}$/),
+  variants: z
+    .array(courseVariantSchema)
+    .max(50)
+    .default([])
+    .refine((rows) => new Set(rows.map((row) => row.code)).size === rows.length, {
+      message: "Each variant code may appear only once",
+    }),
+  pricingTiers: z
+    .array(coursePricingTierSchema)
+    .max(20)
+    .default([])
+    .refine((rows) => new Set(rows.map((row) => row.afterEnrollments)).size === rows.length, {
+      message: "Each pricing tier threshold may appear only once",
+    }),
   active: z.boolean().default(true),
 });
 
@@ -183,11 +170,7 @@ export const courseInput = z.object({
 
 export const courseParticipantInput = z.object({
   partyId: z.string().min(1).max(64),
-  track: z
-    .enum(PATENTE_TRACK_CODES)
-    .nullable()
-    .optional()
-    .transform((v) => v ?? null),
+  variant: optionalCode,
   priceCents: optionalCents,
 });
 
@@ -206,6 +189,13 @@ export const instantiateCourseInput = z.object({
       message: "Each participant may appear only once",
     }),
 });
+
+function assertValidVariant(variant: string | null, variants: readonly CourseVariant[]) {
+  if (!variant) return;
+  if (!variants.some((candidate) => candidate.code === variant)) {
+    throw new ValidationError(`Variant "${variant}" is not configured for this course`);
+  }
+}
 
 /** Course templates (catalog) and course instances/editions with participant rosters. */
 export function createCoursesService({
@@ -237,7 +227,10 @@ export function createCoursesService({
       if (existing.some((template) => template.code === input.code && template.id !== input.id)) {
         throw new ConflictError("Another course template has that code");
       }
-      const saved = await courses.saveTemplate(input);
+      const saved = await courses.saveTemplate({
+        ...input,
+        pricingTiers: [...input.pricingTiers].sort((a, b) => a.afterEnrollments - b.afterEnrollments),
+      });
       if (!saved) throw new NotFoundError("Course template not found");
       return saved;
     },
@@ -280,6 +273,9 @@ export function createCoursesService({
         template = await courses.getTemplate(input.templateId);
         if (!template) throw new NotFoundError("Course template not found");
       }
+      for (const participant of input.participants) {
+        assertValidVariant(participant.variant, template?.variants ?? []);
+      }
       const partyIds = input.participants.map((participant) => participant.partyId);
       if (partyIds.length > 0 && (await courses.countParties(partyIds)) !== partyIds.length) {
         throw new NotFoundError("Person not found");
@@ -299,7 +295,7 @@ export function createCoursesService({
         input.participants.map((p) => ({
           id: newId("enr"),
           partyId: p.partyId,
-          track: p.track,
+          variant: p.variant,
           priceCents: p.priceCents,
         })),
       );
@@ -311,11 +307,12 @@ export function createCoursesService({
       authorize(actor, "courses:manage", organization);
       const course = await courses.getCourse(courseId);
       if (!course) throw new NotFoundError("Course not found");
+      assertValidVariant(input.variant, course.variants);
       const added = await courses.addEnrollment({
         id: newId("enr"),
         courseId,
         partyId: input.partyId,
-        track: input.track,
+        variant: input.variant,
         priceCents: input.priceCents,
       });
       const participants = await courses.listCourseEnrollments(courseId);
@@ -349,7 +346,7 @@ export function createCoursesService({
             member: participant.partyId,
             course: courseId,
             date: course.startDate ?? todayInTimeZone((await profile.getProfile()).timeZone),
-            ...(participant.track ? { track: participant.track } : {}),
+            ...(participant.variant ? { variant: participant.variant } : {}),
             ...(participant.priceCents === null ? {} : { overrideAmount: participant.priceCents }),
           },
         }));

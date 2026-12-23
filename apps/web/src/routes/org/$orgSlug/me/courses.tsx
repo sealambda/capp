@@ -1,4 +1,4 @@
-import { formatDay, optionLabel } from "@capp/i18n/bookkeeping";
+import { formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@capp/ui/components/item";
 import { createFileRoute } from "@tanstack/react-router";
@@ -27,7 +27,7 @@ function CoursesPage() {
                   <ItemDescription>
                     {[
                       enrollment.startDate ? formatDay(enrollment.startDate) : null,
-                      enrollment.track ? optionLabel(enrollment.track) : null,
+                      enrollment.variantName ?? enrollment.variant,
                     ]
                       .filter(Boolean)
                       .join(" · ") || "—"}

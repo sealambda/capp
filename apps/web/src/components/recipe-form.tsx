@@ -62,9 +62,9 @@ function useRecordForm({
           if ((field.type === "allocations" || field.type === "open_items") && field.party === fieldApi.name)
             put(other, undefined);
         }
-        // A track and a price are picked for one course. Left empty, the server charges what the course costs.
+        // A variant and a price are picked for one course. Left empty, the server charges what the course costs.
         if (fieldApi.name === "course") {
-          for (const own of ["track", "price"]) if (own in recipe.fields) put(own, undefined);
+          for (const own of ["variant", "price"]) if (own in recipe.fields) put(own, undefined);
         }
         // The amount follows what is ticked, until someone types an amount of their own.
         const ticked = tickedCents(next[items]);
@@ -137,7 +137,7 @@ export function RecordForm({
   const date = typeof values.date === "string" && values.date ? values.date : today();
   const prices = shared.prices.filter((price) => inForce(price, date));
 
-  // For courses with day-tier pricing (`*-G1` vs `*-G4`), count prior enrolments and suggest the right tier.
+  // For courses with progressive pricing tiers, count prior enrolments and suggest the matching tier.
   const enrolMember = recipe.recipeId === "course_enrollment" && typeof values.member === "string" ? values.member : "";
   const enrolCourse = recipe.recipeId === "course_enrollment" && typeof values.course === "string" ? values.course : "";
   const profileQuery = useQuery({
@@ -154,16 +154,21 @@ export function RecordForm({
     const pairKey = `${enrolMember}:${enrolCourse}`;
     if (autoTierFor.current === pairKey) return;
     const course = shared.pickers.courses.find((candidate) => candidate.id === enrolCourse);
-    const stem = course?.defaultPriceCode?.replace(/-G\d+$/, "");
-    // A course with an amount of its own has no tiers.
-    if (!stem || course?.defaultPriceCents) return;
-    const g1 = prices.find((price) => price.tags.includes("corso") && price.code === `${stem}-G1`);
-    const g4 = prices.find((price) => price.tags.includes("corso") && price.code === `${stem}-G4`);
-    if (!g1 || !g4) return;
+    // A course with an amount of its own or no configured tiers has nothing to auto-pick.
+    if (!course || course.defaultPriceCents || course.pricingTiers.length === 0) return;
+    const matchedTier = [...course.pricingTiers]
+      .sort((a, b) => b.afterEnrollments - a.afterEnrollments)
+      .find((tier) => priorEnrollments >= tier.afterEnrollments);
+    const suggestedCode = matchedTier?.priceCode ?? course.defaultPriceCode;
+    if (!suggestedCode || !prices.some((price) => price.code === suggestedCode)) return;
     autoTierFor.current = pairKey;
-    const current = values.price;
-    if (current === undefined || current === g1.code || current === g4.code) {
-      form.setFieldValue("price", priorEnrollments >= 3 ? g4.code : g1.code, { dontRunListeners: true });
+    const tierCodes = new Set([
+      ...(course.defaultPriceCode ? [course.defaultPriceCode] : []),
+      ...course.pricingTiers.map((tier) => tier.priceCode),
+    ]);
+    const current = typeof values.price === "string" ? values.price : undefined;
+    if (current === undefined || tierCodes.has(current)) {
+      form.setFieldValue("price", suggestedCode, { dontRunListeners: true });
     }
   }, [enrolMember, enrolCourse, priorEnrollments, prices, shared.pickers.courses, values.price, form]);
 

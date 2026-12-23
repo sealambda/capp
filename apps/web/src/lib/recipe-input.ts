@@ -76,6 +76,7 @@ export const askFor = (field: Field) => {
       return m.bk_missing_some();
     case "boat":
     case "course":
+    case "course_variant":
     case "account":
     case "enum":
     case "price":

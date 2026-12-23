@@ -1,4 +1,4 @@
-import { PATENTE_TRACK_CODES } from "../../courses.ts";
+import { ValidationError } from "../../errors.ts";
 import { ACCOUNT, OUTGOING_METHODS } from "../primitives.ts";
 import { PAYMENT_METHODS } from "../types.ts";
 import { type Cond, defineRecipe, type Field, type Recipe } from "./schema.ts";
@@ -54,7 +54,7 @@ export const RECIPES: readonly Recipe[] = [
     rules: [{ rule: "unique_membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
   }),
 
-  // Any course, sailing as well as licence, for anyone: who holds no card is only pointed out.
+  // Any course, with optional tenant-configured variants and credit notes; who holds no card is only pointed out.
   defineRecipe({
     recipeId: "course_enrollment",
     version: 1,
@@ -63,48 +63,58 @@ export const RECIPES: readonly Recipe[] = [
     fields: {
       member: party,
       course: { type: "course" },
-      track: {
-        type: "enum",
-        options: PATENTE_TRACK_CODES,
-        optional: true,
-        prominent: true,
-        price: { tag: "patente", condition: "track" },
-      },
+      variant: { type: "course_variant", course: "course", optional: true, prominent: true },
       price: { type: "price", tag: "corso", optional: true, prominent: true },
       date,
       overrideAmount: { ...override.overrideAmount, prominent: true },
       overrideReason: override.overrideReason,
-      includedOutingsCreditCents: { type: "money", optional: true, prominent: true },
+      includedCreditCents: { type: "money", optional: true, prominent: true },
     },
-    post({ member, course, track, price: code, overrideAmount, includedOutingsCreditCents }, book) {
-      const { name, defaultAccountCode, defaultPriceCents, defaultPriceCode } = book.course(course);
-      const facts = { role: book.party(member).pricingRole, track };
-      // One price says it all (amount, account, shares) whatever is charged in the end: the one
-      // picked, else the track's, else the course's own.
-      const chosen = code ? book.price("corso", facts, code) : track && book.findPrice("patente", { track });
-      const price = chosen || (defaultPriceCode ? book.price("corso", facts, defaultPriceCode) : undefined);
+    post({ member, course, variant, price: code, overrideAmount, includedCreditCents }, book) {
+      const { name, priceTag, defaultAccountCode, defaultPriceCents, defaultPriceCode, variants } = book.course(course);
+      const tag = priceTag ?? "corso";
+      const facts = { role: book.party(member).pricingRole, variant };
+      const variantPriceCode = variant ? variants.find((v) => v.code === variant)?.priceCode : undefined;
+      // One price says it all (amount, account, shares) whatever is charged in the end:
+      // the one picked, else the variant's (explicit condition or linked priceCode), else the course's own.
+      const picked = code ? (book.findPrice(tag, facts, code) ?? book.price("corso", facts, code)) : undefined;
+      const byVariant =
+        !picked && variant
+          ? (book.findPrice(tag, { variant }, undefined, { requireCondition: "variant" }) ??
+            (variantPriceCode
+              ? (book.findPrice(tag, facts, variantPriceCode) ?? book.findPrice("corso", facts, variantPriceCode))
+              : undefined))
+          : undefined;
+      const chosen = picked ?? byVariant;
+      const price =
+        chosen ??
+        (defaultPriceCode
+          ? (book.findPrice(tag, facts, defaultPriceCode) ?? book.findPrice("corso", facts, defaultPriceCode))
+          : undefined);
+      const account = price?.defaultAccountCode ?? defaultAccountCode ?? undefined;
       book.charge({
         party: member,
         price,
         amountCents: overrideAmount ?? (chosen ? chosen.grossAmountCents : (defaultPriceCents ?? undefined)),
-        incomeAccount: defaultAccountCode,
+        incomeAccount: account,
         routing: "institutional",
         description: name,
         course,
       });
-      // Outings included in the course (e.g. €200 for 4) stay with the member as credit for them.
-      if (includedOutingsCreditCents) {
+      // Included credit (e.g. outings bundled into a course) stays with the member as credit.
+      if (includedCreditCents) {
+        if (!account) throw new ValidationError("Course lacks an income account");
         book.transfer({
           from: ACCOUNT.receivablesInstitutional,
-          to: defaultAccountCode,
-          amountCents: includedOutingsCreditCents,
+          to: account,
+          amountCents: includedCreditCents,
           kind: "credit_note",
           party: member,
           course,
         });
       }
     },
-    effects: [{ effect: "enrollment", party: "member", course: "course", track: "track" }],
+    effects: [{ effect: "enrollment", party: "member", course: "course", variant: "variant" }],
     rules: [{ rule: "active_membership", party: "member" }],
   }),
 
@@ -147,14 +157,20 @@ export const RECIPES: readonly Recipe[] = [
       date,
       boat,
       instructor,
-      // What the instructor is reimbursed depends on what the outing was, not on the boat it was on.
-      reimbursement: { type: "price", tag: "rimborso-uscita" },
-      reimbursementOverride: { type: "money", override: true, optional: true, prominent: true },
+      // Optional instructor reimbursement: some clubs run volunteer outings without one.
+      reimbursement: { type: "price", tag: "rimborso-uscita", optional: true, prominent: true },
+      reimbursementOverride: {
+        type: "money",
+        override: true,
+        optional: true,
+        prominent: true,
+        when: { path: "reimbursement" },
+      },
       // Nobody on board is fine: a company's team building is billed apart.
       participants: {
         type: "list",
         min: 0,
-        max: 12,
+        max: 50,
         uniqueBy: "party",
         optional: true,
         prominent: true,
@@ -173,16 +189,18 @@ export const RECIPES: readonly Recipe[] = [
           description: `Uscita in barca ${outing}`,
           boat,
         });
-        // No receipt: an outing has up to 12 payers, a receipt exactly one beneficiary.
+        // No receipt: an outing has multiple payers, a receipt exactly one beneficiary.
         if (paidCash) book.receive({ party, method: "cash", settles: [charge] });
       }
-      book.accrue({
-        party: instructor,
-        price: book.price("rimborso-uscita", {}, reimbursement),
-        amountCents: reimbursementOverride,
-        description: `Rimborso uscita ${outing}`,
-        boat,
-      });
+      if (reimbursement) {
+        book.accrue({
+          party: instructor,
+          price: book.price("rimborso-uscita", {}, reimbursement),
+          amountCents: reimbursementOverride,
+          description: `Rimborso uscita ${outing}`,
+          boat,
+        });
+      }
     },
     effects: [
       { effect: "boat_log", boat: "boat", instructor: "instructor", participants: "participants", notes: "notes" },

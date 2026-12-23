@@ -17,11 +17,11 @@ export { type OperationSummary, PAYMENT_METHODS, todayInRome } from "./bookkeepi
 export {
   courseInput,
   courseParticipantInput,
+  coursePricingTierSchema,
   courseTemplateInput,
+  courseVariantSchema,
   createCoursesService,
   instantiateCourseInput,
-  PATENTE_TRACK_CODES,
-  PATENTE_TRACKS,
 } from "./courses.ts";
 export { createCrmService } from "./crm/service.ts";
 export {

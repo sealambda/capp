@@ -32,13 +32,18 @@ describe("course templates and instances", () => {
       ...acme,
       code: "WEEKEND-BASE",
       name: "Corso base weekend",
-      kind: "standard",
       priceTag: "vela",
       defaultPriceCode: "VELA-BASE-2026",
       defaultAccountCode: "4030",
+      variants: [
+        { code: "sat", name: "Saturday session" },
+        { code: "sun", name: "Sunday session", priceCode: "VELA-BASE-2026" },
+      ],
+      pricingTiers: [{ afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" }],
       active: true,
     });
-    expect(template.kind).toBe("standard");
+    expect(template.variants).toHaveLength(2);
+    expect(template.pricingTiers).toEqual([{ afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" }]);
 
     // Instructors cannot manage templates.
     await expect(
@@ -46,7 +51,6 @@ describe("course templates and instances", () => {
         ...acme,
         code: "NOPE",
         name: "Nope",
-        kind: "standard",
         priceTag: "vela",
         defaultPriceCode: null,
         defaultAccountCode: "4030",
@@ -63,13 +67,17 @@ describe("course templates and instances", () => {
       defaultPriceCode: "VELA-BASE-2026",
       defaultPriceCents: 28_000,
       participants: [
-        { partyId: anna, track: null, priceCents: 28_000 },
-        { partyId: bruno, track: null, priceCents: null },
+        { partyId: anna, variant: "sat", priceCents: 28_000 },
+        { partyId: bruno, variant: null, priceCents: null },
       ],
     });
     expect(course.defaultPriceCents).toBe(28_000);
     expect(course.participantCount).toBe(2);
     expect(participants).toHaveLength(2);
+    expect(participants.find((p) => p.partyId === anna)).toMatchObject({
+      variant: "sat",
+      variantName: "Saturday session",
+    });
     expect(participants.every((p) => p.sourceOperationId === null)).toBe(true);
 
     // Charging Anna upgrades her unbilled placeholder row instead of duplicating it.

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "488aaed9-f44a-44b7-ba61-66b95081bca8",
+  "id": "2d1b0f65-63d3-46df-96fe-53793315ceb5",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "account": {
@@ -2217,14 +2217,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'standard'"
-        },
         "price_tag": {
           "name": "price_tag",
           "type": "text",
@@ -2245,8 +2237,23 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "variants_json": {
+          "name": "variants_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false,
-          "default": "'4030'"
+          "default": "'[]'"
+        },
+        "pricing_tiers_json": {
+          "name": "pricing_tiers_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "active": {
           "name": "active",
@@ -2465,8 +2472,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "track": {
-          "name": "track",
+        "variant": {
+          "name": "variant",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -3522,6 +3529,109 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "dir_party_grants": {
+      "name": "dir_party_grants",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "party_id": {
+          "name": "party_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "dir_party_grants_org_member_party_uq": {
+          "name": "dir_party_grants_org_member_party_uq",
+          "columns": [
+            "organization_id",
+            "member_id",
+            "party_id"
+          ],
+          "isUnique": true
+        },
+        "dir_party_grants_org_party_idx": {
+          "name": "dir_party_grants_org_party_idx",
+          "columns": [
+            "organization_id",
+            "party_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "dir_party_grants_organization_id_organization_id_fk": {
+          "name": "dir_party_grants_organization_id_organization_id_fk",
+          "tableFrom": "dir_party_grants",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "dir_party_grants_party_id_dir_parties_id_fk": {
+          "name": "dir_party_grants_party_id_dir_parties_id_fk",
+          "tableFrom": "dir_party_grants",
+          "tableTo": "dir_parties",
+          "columnsFrom": [
+            "party_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "dir_party_grants_member_id_member_id_fk": {
+          "name": "dir_party_grants_member_id_member_id_fk",
+          "tableFrom": "dir_party_grants",
+          "tableTo": "member",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "dir_party_identifiers": {
       "name": "dir_party_identifiers",
       "columns": {
@@ -3695,6 +3805,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'self'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -3712,11 +3830,12 @@
           ],
           "isUnique": false
         },
-        "dir_party_invitations_organization_id_invitation_id_uq": {
-          "name": "dir_party_invitations_organization_id_invitation_id_uq",
+        "dir_party_invitations_org_invitation_party_uq": {
+          "name": "dir_party_invitations_org_invitation_party_uq",
           "columns": [
             "organization_id",
-            "invitation_id"
+            "invitation_id",
+            "party_id"
           ],
           "isUnique": true
         },

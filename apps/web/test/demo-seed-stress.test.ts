@@ -137,7 +137,7 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
     // Enrolled across Patente Oltre, Perfezionamento, and 3 lessons of Corso Avanzato.
     const courses = dashboard.enrollments.map((e) => e.courseName);
     expect(courses).toContain("Patente nautica gennaio 2024");
-    expect(dashboard.enrollments.find((e) => e.courseName === "Patente nautica gennaio 2024")?.track).toBe(
+    expect(dashboard.enrollments.find((e) => e.courseName === "Patente nautica gennaio 2024")?.variant).toBe(
       "oltre_motore_vela",
     );
     expect(courses).toContain("Corso vela perfezionamento settembre 2024");

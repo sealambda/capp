@@ -604,7 +604,7 @@ async function seedChiaraLifecycle(
   await h.tenantDb.directory.setPartyUser(chiara, "usr_chiara");
   await h.at("2024-01-16", makeActor("usr_sara", "admin")).courses.addParticipant(pat2024, {
     partyId: chiara,
-    track: null,
+    variant: null,
     priceCents: null,
   });
 
@@ -647,10 +647,10 @@ async function seedChiaraLifecycle(
   await h.post("2024-03-15", "course_enrollment", {
     member: chiara,
     course: pat2024,
-    track: "oltre_motore_vela",
+    variant: "oltre_motore_vela",
     price: "PAT-2026-OLTRE-MV",
     date: "2024-03-15",
-    includedOutingsCreditCents: 20_000,
+    includedCreditCents: 20_000,
   });
 
   const patItem = await h.findOpen(chiara, "Patente nautica gennaio 2024");
@@ -770,7 +770,7 @@ async function seedChiaraLifecycle(
     course: perf2024,
     price: "VELA-PERF-2026",
     date: "2024-09-21",
-    includedOutingsCreditCents: 20_000,
+    includedCreditCents: 20_000,
   });
   const perfCourseItem = await h.findOpen(chiara, "Corso vela perfezionamento settembre 2024");
   await h.post("2024-09-22", "member_payment", {
@@ -1069,11 +1069,11 @@ async function seedSupportingClubActivity(
       "PAT-2026-EXT-EM-OM",
     ],
   ];
-  for (const [date, memberId, courseId, track, price] of enrollments) {
+  for (const [date, memberId, courseId, variant, price] of enrollments) {
     await h.post(date, "course_enrollment", {
       member: memberId,
       course: courseId,
-      ...(track ? { track } : {}),
+      ...(variant ? { variant } : {}),
       price,
       date,
     });

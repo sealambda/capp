@@ -83,7 +83,13 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
       else if (field.type === "cards") (value as string[]).forEach(cardType);
       else if (field.type === "boat") book.boat(String(value));
       else if (field.type === "course") book.course(String(value));
-      else if (field.type === "account") {
+      else if (field.type === "course_variant") {
+        const courseId = values[field.course];
+        const course = typeof courseId === "string" ? book.course(courseId) : undefined;
+        if (!course?.variants.some((variant) => variant.code === String(value))) {
+          throw new ValidationError(`Variant "${value}" is not configured for this course`);
+        }
+      } else if (field.type === "account") {
         const account = accountsByCode.get(String(value));
         const typeOk = !field.accountType || account?.type === field.accountType;
         const natureOk = !field.fiscalNature || account?.defaultFiscalNature === field.fiscalNature;
@@ -127,14 +133,14 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
       });
     }
     if (spec.effect === "enrollment") {
-      const trackVal = spec.track ? input[spec.track] : undefined;
+      const variantVal = spec.variant ? input[spec.variant] : undefined;
       return [
         {
           type: "enrollment",
           id: context.newId("enr"),
           partyId: String(input[spec.party]),
           courseId: String(input[spec.course]),
-          track: typeof trackVal === "string" && trackVal ? trackVal : null,
+          variant: typeof variantVal === "string" && variantVal ? variantVal : null,
           priceCents: lastCharge?.amountCents ?? null,
         },
       ];
@@ -164,7 +170,11 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     if (field.type === "party") values[name] = book.party(String(value)).party.displayName;
     else if (field.type === "boat") values[name] = book.boat(String(value)).name;
     else if (field.type === "course") values[name] = book.course(String(value)).name;
-    else if (field.type === "account") values[name] = accountsByCode.get(String(value))?.name ?? "";
+    else if (field.type === "course_variant") {
+      const courseId = input[field.course];
+      const course = typeof courseId === "string" ? book.course(courseId) : undefined;
+      values[name] = course?.variants.find((variant) => variant.code === String(value))?.name ?? String(value);
+    } else if (field.type === "account") values[name] = accountsByCode.get(String(value))?.name ?? "";
     else if (field.type === "payer") values[name] = (value as Payer).name;
     else if (field.type === "cards") values[name] = (value as string[]).map((code) => cardType(code).name).join(" + ");
     else if (Array.isArray(value)) values[name] = value.length;

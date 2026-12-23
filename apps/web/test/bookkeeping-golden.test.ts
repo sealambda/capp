@@ -165,11 +165,11 @@ describe("golden scenarios", () => {
     });
   });
 
-  test("GS-03 licence course: carries course and track on postings, warns if no active card", async () => {
+  test("GS-03 course enrolment with variant: carries course on postings, warns if no active card", async () => {
     const enrolment = {
       member: people.giulia,
       course,
-      track: "entro_motore",
+      variant: "entro_motore",
       price: "PAT-2026-ENTRO-M",
       date: "2026-02-01",
     };
@@ -187,7 +187,7 @@ describe("golden scenarios", () => {
     const uncarded = await alice.bookkeeping.submitOperation({
       ...acme,
       recipeId: "course_enrollment",
-      input: { member: people.dario, course, track: "ext_entro_motore_to_oltre_motore", date: "2026-02-01" },
+      input: { member: people.dario, course, variant: "ext_entro_motore_to_oltre_motore", date: "2026-02-01" },
       idempotencyKey: key(),
     });
     expect(uncarded.operation.status).toBe("posted");
@@ -698,7 +698,7 @@ describe("golden scenarios", () => {
     const enrolment = {
       member: people.anna,
       course,
-      track: "entro_motore",
+      variant: "entro_motore",
       price: "PAT-2026-ENTRO-M",
       date: "2026-10-01",
       overrideAmount: 60_000,
@@ -845,7 +845,7 @@ describe("golden scenarios", () => {
     await actors.post("course_enrollment", {
       member: marta,
       course,
-      track: "entro_motore",
+      variant: "entro_motore",
       price: "PAT-2026-ENTRO-M",
       date: "2027-04-01",
     });
@@ -1019,15 +1019,15 @@ describe("golden scenarios", () => {
     expect(extract.boats.find((boat) => boat.id === b4)).toMatchObject({ name: "Barca 4", expenseCents: 6000 });
   });
 
-  test("GS-23 course enrolment records first-class included outings credit note", async () => {
+  test("GS-23 course enrolment records first-class included credit note", async () => {
     const elenaCredit = await actors.member("Elena Credito", 2027);
     const enrol = await actors.post("course_enrollment", {
       member: elenaCredit,
       course,
-      track: "oltre_motore_vela",
+      variant: "oltre_motore_vela",
       price: "PAT-2026-OLTRE-MV",
       date: "2027-05-01",
-      includedOutingsCreditCents: 20_000,
+      includedCreditCents: 20_000,
     });
     expect(await postings(enrol.id)).toEqual([
       ["1200", 135_000],

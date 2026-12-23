@@ -425,15 +425,28 @@ export function createBookkeepingService(deps: {
       const coursesInUse = courses
         .filter((row) => row.active)
         .map(
-          ({ id, code, name, startDate, templateKind, defaultPriceCode, defaultPriceCents, defaultAccountCode }) => ({
+          ({
             id,
             code,
             name,
             startDate,
-            templateKind,
+            priceTag,
             defaultPriceCode,
             defaultPriceCents,
             defaultAccountCode,
+            variants,
+            pricingTiers,
+          }) => ({
+            id,
+            code,
+            name,
+            startDate,
+            priceTag,
+            defaultPriceCode,
+            defaultPriceCents,
+            defaultAccountCode,
+            variants,
+            pricingTiers,
           }),
         );
       const accountsOf = (type: "expense" | "income") =>

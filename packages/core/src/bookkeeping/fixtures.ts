@@ -1,4 +1,4 @@
-import { chartOfAccounts, itAsdCardTypes, prices2026 } from "@capp/db";
+import { chartOfAccounts, itAsdCardTypes, patenteVariants, prices2026 } from "@capp/db";
 import type { PartyFiscalContext } from "./ports.ts";
 import { type CompileContext, compileOperation } from "./recipes/compiler.ts";
 import { findRecipe } from "./recipes/registry.ts";
@@ -98,10 +98,12 @@ export function createLedger() {
         name: "Patente entro 12 miglia",
         startDate: "2026-10-01",
         templateId: null,
-        templateKind: "patente",
+        priceTag: "patente",
         defaultPriceCode: null,
         defaultPriceCents: null,
         defaultAccountCode: "4020",
+        variants: [...patenteVariants],
+        pricingTiers: [],
       },
       {
         id: "crs_base",
@@ -109,10 +111,12 @@ export function createLedger() {
         name: "Corso vela base",
         startDate: "2026-05-09",
         templateId: null,
-        templateKind: "standard",
+        priceTag: "vela",
         defaultPriceCode: "VELA-BASE-2026",
         defaultPriceCents: null,
         defaultAccountCode: "4030",
+        variants: [],
+        pricingTiers: [],
       },
     ],
     cardTypes,

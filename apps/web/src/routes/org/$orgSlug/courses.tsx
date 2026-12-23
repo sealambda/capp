@@ -15,7 +15,7 @@ import { Nothing, PageHeader, RouteError, row } from "~/components/bookkeeping.t
 import { CourseRosterDialog } from "~/components/course-roster.tsx";
 import { InstantiateCourseForm } from "~/components/course-start-form.tsx";
 import { TemplateForm } from "~/components/course-template-form.tsx";
-import { type Course, coursesQuery, pricesQuery, type Template, templatesQuery } from "~/lib/courses.ts";
+import { type Course, coursesQuery, pickersQuery, pricesQuery, type Template, templatesQuery } from "~/lib/courses.ts";
 
 // Course templates (what the school offers) and course instances/editions (specific runs with a
 // start date, optional price override, and enrolled participants).
@@ -27,6 +27,7 @@ export const Route = createFileRoute("/org/$orgSlug/courses")({
       queryClient.ensureQueryData(coursesQuery(orgSlug)),
       queryClient.ensureQueryData(templatesQuery(orgSlug)),
       queryClient.ensureQueryData(pricesQuery(orgSlug)),
+      queryClient.ensureQueryData(pickersQuery(orgSlug)),
     ]),
   errorComponent: RouteError,
   component: CoursesPage,
@@ -41,6 +42,7 @@ function CoursesPage() {
   const { data: courses } = useSuspenseQuery(coursesQuery(orgSlug));
   const { data: templates } = useSuspenseQuery(templatesQuery(orgSlug));
   const { data: prices } = useSuspenseQuery(pricesQuery(orgSlug));
+  const { data: pickers } = useSuspenseQuery(pickersQuery(orgSlug));
 
   const [instantiating, setInstantiating] = useState<{ template?: Template } | null>(null);
   const [editingTemplate, setEditingTemplate] = useState<{ template?: Template } | null>(null);
@@ -49,6 +51,8 @@ function CoursesPage() {
 
   const priceAmountOf = (code: string | null) =>
     code ? prices.find((price) => price.code === code)?.grossAmountCents : undefined;
+  const accountNameOf = (code: string | null) =>
+    code ? (pickers.incomeAccounts.find((account) => account.code === code)?.name ?? null) : null;
 
   return (
     <>
@@ -88,8 +92,10 @@ function CoursesPage() {
                       <ItemContent className={cn(!course.active && "text-muted-foreground line-through")}>
                         <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
                           <span>{course.name}</span>
-                          {course.templateKind === "patente" && (
-                            <Badge variant="secondary">{m.crs_kind_patente()}</Badge>
+                          {course.variants.length > 0 && (
+                            <Badge variant="secondary">
+                              {m.crs_variants_count({ count: String(course.variants.length) })}
+                            </Badge>
                           )}
                           {course.participantCount > 0 && (
                             <Badge variant="outline">
@@ -133,15 +139,17 @@ function CoursesPage() {
                       <ItemContent className={cn(!template.active && "text-muted-foreground line-through")}>
                         <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
                           <span>{template.name}</span>
-                          <Badge variant={template.kind === "patente" ? "secondary" : "outline"}>
-                            {template.kind === "patente" ? m.crs_kind_patente() : m.crs_kind_standard()}
-                          </Badge>
+                          {template.variants.length > 0 && (
+                            <Badge variant="secondary">
+                              {m.crs_variants_count({ count: String(template.variants.length) })}
+                            </Badge>
+                          )}
                         </ItemTitle>
                         <ItemDescription>
                           {[
                             template.code,
                             priceCents !== undefined ? formatCents(priceCents) : null,
-                            template.defaultAccountCode,
+                            accountNameOf(template.defaultAccountCode),
                           ]
                             .filter(Boolean)
                             .join(" · ")}
@@ -198,6 +206,7 @@ function CoursesPage() {
               orgSlug={orgSlug}
               template={editingTemplate.template}
               prices={prices}
+              incomeAccounts={pickers.incomeAccounts}
               onDone={() => setEditingTemplate(null)}
             />
           )}

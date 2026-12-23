@@ -1,5 +1,4 @@
-import { PATENTE_TRACK_CODES } from "@capp/api/schemas";
-import { formatCents, formatDay, optionLabel } from "@capp/i18n/bookkeeping";
+import { formatCents, formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
 import { Button, buttonVariants } from "@capp/ui/components/button";
@@ -50,7 +49,7 @@ export function CourseRosterDialog({
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newPartyId, setNewPartyId] = useState<string | undefined>(undefined);
-  const [newTrack, setNewTrack] = useState("");
+  const [newVariant, setNewVariant] = useState("");
   const [newPriceCents, setNewPriceCents] = useState<number | undefined>(undefined);
   const [newChargeNow, setNewChargeNow] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -58,9 +57,12 @@ export function CourseRosterDialog({
 
   const detail = useQuery(orpc.courses.getCourse.queryOptions({ input: { orgSlug, id: course.id } }));
   const participants = detail.data?.participants ?? [];
-  const isPatente = course.templateKind === "patente";
-  const trackPriceOf = (track: string) =>
-    prices.find((p) => p.tags.includes("patente") && p.conditions.track === track && !p.retiredOn);
+  const variants = course.variants;
+  const priceTag = course.priceTag ?? "corso";
+  const variantPriceOf = (variant: { code: string; priceCode?: string | null | undefined }) =>
+    variant.priceCode
+      ? prices.find((p) => p.code === variant.priceCode && !p.retiredOn)
+      : prices.find((p) => p.tags.includes(priceTag) && p.conditions.variant === variant.code && !p.retiredOn);
 
   async function charge(enrollmentId: string) {
     const { warnings } = await client.courses.chargeParticipant({ orgSlug, id: course.id, enrollmentId });
@@ -102,11 +104,11 @@ export function CourseRosterDialog({
         orgSlug,
         id: course.id,
         partyId: newPartyId,
-        track: isPatente && newTrack ? (newTrack as (typeof PATENTE_TRACK_CODES)[number]) : null,
+        variant: variants.length > 0 && newVariant ? newVariant : null,
         priceCents: newPriceCents ?? null,
       });
       setNewPartyId(undefined);
-      setNewTrack("");
+      setNewVariant("");
       setNewPriceCents(undefined);
       setNewChargeNow(false);
       setAdding(false);
@@ -175,16 +177,16 @@ export function CourseRosterDialog({
                 onChange={setNewPartyId}
                 canAdd
               />
-              {isPatente && (
+              {variants.length > 0 && (
                 <Field>
-                  <FieldLabel>{m.crs_track_optional()}</FieldLabel>
-                  <NativeSelect className="w-full" value={newTrack} onChange={(e) => setNewTrack(e.target.value)}>
+                  <FieldLabel>{m.crs_variant_optional()}</FieldLabel>
+                  <NativeSelect className="w-full" value={newVariant} onChange={(e) => setNewVariant(e.target.value)}>
                     <NativeSelectOption value="">{m.bk_choose()}</NativeSelectOption>
-                    {PATENTE_TRACK_CODES.map((track) => {
-                      const pr = trackPriceOf(track);
+                    {variants.map((variant) => {
+                      const pr = variantPriceOf(variant);
                       return (
-                        <NativeSelectOption key={track} value={track}>
-                          {optionLabel(track)}
+                        <NativeSelectOption key={variant.code} value={variant.code}>
+                          {variant.name}
                           {pr ? ` · ${formatCents(pr.grossAmountCents)}` : ""}
                         </NativeSelectOption>
                       );
@@ -229,7 +231,7 @@ export function CourseRosterDialog({
                       >
                         {p.partyName}
                       </Link>
-                      {p.track && <Badge variant="outline">{optionLabel(p.track)}</Badge>}
+                      {(p.variantName || p.variant) && <Badge variant="outline">{p.variantName ?? p.variant}</Badge>}
                     </ItemTitle>
                     <ItemDescription className="flex flex-wrap items-center gap-2">
                       {p.priceCents !== null && <span>{formatCents(p.priceCents)}</span>}

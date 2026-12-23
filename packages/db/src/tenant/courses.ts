@@ -2,25 +2,75 @@ import { and, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { Db } from "../index.ts";
 import { crsCourses, crsCourseTemplates, crsEnrollments, dirParties } from "../schema.ts";
 
+type Variant = { code: string; name: string; priceCode: string | null };
+type PricingTier = { afterEnrollments: number; priceCode: string };
+
 type CourseValues = Pick<
   typeof crsCourses.$inferSelect,
   "code" | "name" | "startDate" | "active" | "templateId" | "defaultPriceCode" | "defaultPriceCents"
 >;
-type TemplateValues = Pick<
-  typeof crsCourseTemplates.$inferSelect,
-  "code" | "name" | "kind" | "priceTag" | "defaultPriceCode" | "defaultAccountCode" | "active"
->;
+type TemplateInput = {
+  id?: string | undefined;
+  code: string;
+  name: string;
+  priceTag: string;
+  defaultPriceCode: string | null;
+  defaultAccountCode: string;
+  variants: Variant[];
+  pricingTiers: PricingTier[];
+  active: boolean;
+};
+
+const parseArray = <T>(raw: string | null | undefined): T[] => {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const variantNameOf = (variantsJson: string | null | undefined, code: string | null) => {
+  if (!code) return null;
+  return parseArray<Variant>(variantsJson).find((v) => v.code === code)?.name ?? code;
+};
 
 const templateColumns = {
   id: crsCourseTemplates.id,
   code: crsCourseTemplates.code,
   name: crsCourseTemplates.name,
-  kind: crsCourseTemplates.kind,
   priceTag: crsCourseTemplates.priceTag,
   defaultPriceCode: crsCourseTemplates.defaultPriceCode,
   defaultAccountCode: crsCourseTemplates.defaultAccountCode,
+  variantsJson: crsCourseTemplates.variantsJson,
+  pricingTiersJson: crsCourseTemplates.pricingTiersJson,
   active: crsCourseTemplates.active,
 };
+
+type TemplateRow = {
+  id: string;
+  code: string;
+  name: string;
+  priceTag: string;
+  defaultPriceCode: string | null;
+  defaultAccountCode: string;
+  variantsJson: string;
+  pricingTiersJson: string;
+  active: boolean;
+};
+
+const toTemplateView = (row: TemplateRow) => ({
+  id: row.id,
+  code: row.code,
+  name: row.name,
+  priceTag: row.priceTag,
+  defaultPriceCode: row.defaultPriceCode,
+  defaultAccountCode: row.defaultAccountCode,
+  variants: parseArray<Variant>(row.variantsJson),
+  pricingTiers: parseArray<PricingTier>(row.pricingTiersJson),
+  active: row.active,
+});
 
 const participantCount = sql<number>`(select count(*) from crs_enrollments e where e.organization_id = ${crsCourses.organizationId} and e.course_id = crs_courses.id and e.status = 'active')`;
 
@@ -33,11 +83,13 @@ const courseJoinColumns = {
   templateId: crsCourses.templateId,
   templateCode: crsCourseTemplates.code,
   templateName: crsCourseTemplates.name,
-  templateKind: crsCourseTemplates.kind,
+  templatePriceTag: crsCourseTemplates.priceTag,
   instancePriceCode: crsCourses.defaultPriceCode,
   templatePriceCode: crsCourseTemplates.defaultPriceCode,
   defaultPriceCents: crsCourses.defaultPriceCents,
   templateAccountCode: crsCourseTemplates.defaultAccountCode,
+  templateVariantsJson: crsCourseTemplates.variantsJson,
+  templatePricingTiersJson: crsCourseTemplates.pricingTiersJson,
   participantCount,
 };
 
@@ -50,11 +102,13 @@ type JoinedCourseRow = {
   templateId: string | null;
   templateCode: string | null;
   templateName: string | null;
-  templateKind: "standard" | "patente" | null;
+  templatePriceTag: string | null;
   instancePriceCode: string | null;
   templatePriceCode: string | null;
   defaultPriceCents: number | null;
   templateAccountCode: string | null;
+  templateVariantsJson: string | null;
+  templatePricingTiersJson: string | null;
   participantCount: number;
 };
 
@@ -67,11 +121,13 @@ const toCourseView = (row: JoinedCourseRow) => ({
   templateId: row.templateId,
   templateCode: row.templateCode,
   templateName: row.templateName,
-  templateKind: row.templateKind ?? ("standard" as const),
+  priceTag: row.templatePriceTag ?? "corso",
   defaultPriceCode: row.instancePriceCode ?? row.templatePriceCode ?? null,
   instancePriceCode: row.instancePriceCode,
   defaultPriceCents: row.defaultPriceCents,
-  defaultAccountCode: row.templateAccountCode ?? "4030",
+  defaultAccountCode: row.templateAccountCode ?? null,
+  variants: parseArray<Variant>(row.templateVariantsJson),
+  pricingTiers: parseArray<PricingTier>(row.templatePricingTiersJson),
   participantCount: Number(row.participantCount ?? 0),
 });
 
@@ -98,18 +154,27 @@ export function createCoursesRepo(db: Db, organizationId: string) {
   };
 
   return {
-    listTemplates: () =>
-      db.select(templateColumns).from(crsCourseTemplates).where(inTemplates).orderBy(crsCourseTemplates.code),
+    listTemplates: async () =>
+      (
+        await db.select(templateColumns).from(crsCourseTemplates).where(inTemplates).orderBy(crsCourseTemplates.code)
+      ).map(toTemplateView),
 
-    getTemplate: async (templateId: string) =>
-      (await db
+    getTemplate: async (templateId: string) => {
+      const row = await db
         .select(templateColumns)
         .from(crsCourseTemplates)
         .where(and(inTemplates, eq(crsCourseTemplates.id, templateId)))
-        .get()) ?? null,
+        .get();
+      return row ? toTemplateView(row) : null;
+    },
 
-    saveTemplate: async ({ id, ...values }: TemplateValues & { id?: string | undefined }) =>
-      (id
+    saveTemplate: async ({ id, variants, pricingTiers, ...rest }: TemplateInput) => {
+      const values = {
+        ...rest,
+        variantsJson: JSON.stringify(variants),
+        pricingTiersJson: JSON.stringify(pricingTiers),
+      };
+      const row = id
         ? await db
             .update(crsCourseTemplates)
             .set(values)
@@ -120,7 +185,9 @@ export function createCoursesRepo(db: Db, organizationId: string) {
             .insert(crsCourseTemplates)
             .values({ ...values, organizationId })
             .returning(templateColumns)
-            .get()) ?? null,
+            .get();
+      return row ? toTemplateView(row) : null;
+    },
 
     getCourse,
 
@@ -148,7 +215,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
     async instantiateCourse(
       courseId: string,
       values: CourseValues,
-      participants: { id: string; partyId: string; track: string | null; priceCents: number | null }[],
+      participants: { id: string; partyId: string; variant: string | null; priceCents: number | null }[],
     ) {
       const statements = [
         db.insert(crsCourses).values({ id: courseId, ...values, organizationId }),
@@ -158,7 +225,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
             organizationId,
             courseId,
             partyId: p.partyId,
-            track: p.track,
+            variant: p.variant,
             priceCents: p.priceCents,
             sourceOperationId: null,
           }),
@@ -172,13 +239,14 @@ export function createCoursesRepo(db: Db, organizationId: string) {
     },
 
     /** Active participants of a course instance. */
-    listCourseEnrollments: (courseId: string) =>
-      db
+    listCourseEnrollments: async (courseId: string) => {
+      const rows = await db
         .select({
           id: crsEnrollments.id,
           partyId: crsEnrollments.partyId,
           partyName: dirParties.displayName,
-          track: crsEnrollments.track,
+          variant: crsEnrollments.variant,
+          variantsJson: crsCourseTemplates.variantsJson,
           priceCents: crsEnrollments.priceCents,
           sourceOperationId: crsEnrollments.sourceOperationId,
           createdAt: crsEnrollments.createdAt,
@@ -188,8 +256,18 @@ export function createCoursesRepo(db: Db, organizationId: string) {
           dirParties,
           and(eq(dirParties.id, crsEnrollments.partyId), eq(dirParties.organizationId, organizationId)),
         )
+        .innerJoin(crsCourses, eq(crsCourses.id, crsEnrollments.courseId))
+        .leftJoin(
+          crsCourseTemplates,
+          and(eq(crsCourseTemplates.id, crsCourses.templateId), eq(crsCourseTemplates.organizationId, organizationId)),
+        )
         .where(and(inEnrollments, eq(crsEnrollments.courseId, courseId), eq(crsEnrollments.status, "active")))
-        .orderBy(dirParties.displayName, crsEnrollments.createdAt),
+        .orderBy(dirParties.displayName, crsEnrollments.createdAt);
+      return rows.map(({ variantsJson, ...row }) => ({
+        ...row,
+        variantName: variantNameOf(variantsJson, row.variant),
+      }));
+    },
 
     /** How many of these ids are parties of this organization. */
     countParties: (partyIds: string[]) =>
@@ -203,7 +281,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
       id: string;
       courseId: string;
       partyId: string;
-      track: string | null;
+      variant: string | null;
       priceCents: number | null;
     }) => {
       const enrolled = db
@@ -226,7 +304,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
               organizationId: dirParties.organizationId,
               partyId: dirParties.id,
               courseId: sql<string>`${input.courseId}`.as("course_id"),
-              track: sql<string | null>`${input.track}`.as("track"),
+              variant: sql<string | null>`${input.variant}`.as("variant"),
               priceCents: sql<number | null>`${input.priceCents}`.as("price_cents"),
               sourceOperationId: sql<string | null>`null`.as("source_operation_id"),
               status: sql<"active">`'active'`.as("status"),
@@ -258,20 +336,30 @@ export function createCoursesRepo(db: Db, organizationId: string) {
       ).length > 0,
 
     /** The courses a party is enrolled in, newest enrolment first. */
-    listEnrollments: (partyId: string) =>
-      db
+    listEnrollments: async (partyId: string) => {
+      const rows = await db
         .select({
           id: crsEnrollments.id,
           courseId: crsCourses.id,
           courseName: crsCourses.name,
           startDate: crsCourses.startDate,
-          track: crsEnrollments.track,
+          variant: crsEnrollments.variant,
+          variantsJson: crsCourseTemplates.variantsJson,
           priceCents: crsEnrollments.priceCents,
           sourceOperationId: crsEnrollments.sourceOperationId,
         })
         .from(crsEnrollments)
         .innerJoin(crsCourses, eq(crsCourses.id, crsEnrollments.courseId))
+        .leftJoin(
+          crsCourseTemplates,
+          and(eq(crsCourseTemplates.id, crsCourses.templateId), eq(crsCourseTemplates.organizationId, organizationId)),
+        )
         .where(and(inEnrollments, eq(crsEnrollments.partyId, partyId), eq(crsEnrollments.status, "active")))
-        .orderBy(sql`${crsEnrollments.createdAt} desc`),
+        .orderBy(sql`${crsEnrollments.createdAt} desc`);
+      return rows.map(({ variantsJson, ...row }) => ({
+        ...row,
+        variantName: variantNameOf(variantsJson, row.variant),
+      }));
+    },
   };
 }

@@ -1,4 +1,11 @@
-import { courseInput, courseParticipantInput, courseTemplateInput, instantiateCourseInput } from "@capp/core";
+import {
+  courseInput,
+  courseParticipantInput,
+  coursePricingTierSchema,
+  courseTemplateInput,
+  courseVariantSchema,
+  instantiateCourseInput,
+} from "@capp/core";
 import { z } from "zod";
 import { orgInput, orgProcedure } from "../procedures.ts";
 import { createServices } from "./services.ts";
@@ -10,10 +17,11 @@ const templateOutput = z.object({
   id: z.string(),
   code: z.string(),
   name: z.string(),
-  kind: z.enum(["standard", "patente"]),
   priceTag: z.string(),
   defaultPriceCode: z.string().nullable(),
   defaultAccountCode: z.string(),
+  variants: z.array(courseVariantSchema),
+  pricingTiers: z.array(coursePricingTierSchema),
   active: z.boolean(),
 });
 
@@ -26,11 +34,13 @@ const courseOutput = z.object({
   templateId: z.string().nullable(),
   templateCode: z.string().nullable(),
   templateName: z.string().nullable(),
-  templateKind: z.enum(["standard", "patente"]),
+  priceTag: z.string().nullable(),
   defaultPriceCode: z.string().nullable(),
   instancePriceCode: z.string().nullable(),
   defaultPriceCents: z.number().int().nullable(),
-  defaultAccountCode: z.string(),
+  defaultAccountCode: z.string().nullable(),
+  variants: z.array(courseVariantSchema),
+  pricingTiers: z.array(coursePricingTierSchema),
   participantCount: z.number().int(),
 });
 
@@ -38,7 +48,8 @@ const participantOutput = z.object({
   id: z.string(),
   partyId: z.string(),
   partyName: z.string(),
-  track: z.string().nullable(),
+  variant: z.string().nullable(),
+  variantName: z.string().nullable(),
   priceCents: z.number().int().nullable(),
   sourceOperationId: z.string().nullable(),
   createdAt: z.number(),

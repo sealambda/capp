@@ -188,10 +188,10 @@ test("a course is charged at the price picked, while it is in force", async () =
   });
 });
 
-test("a share is owed whatever amount is charged, and whether the price is picked or found by its track", async () => {
+test("a share is owed whatever amount is charged, and whether the price is picked or found by its variant", async () => {
   const member = await actors.member("Allieva Patente", 2042);
   const [course] = await rows<{ id: string }>("select id from crs_courses where code = 'PAT-2026-10'");
-  // Tagged `patente` only: nothing but the track leads to it.
+  // Tagged `patente` only: nothing but the variant leads to it.
   await create({
     kind: "licence_course",
     code: "PAT-2042-SHARED",
@@ -199,10 +199,10 @@ test("a share is owed whatever amount is charged, and whether the price is picke
     grossAmountCents: 70_000,
     validFrom: "2042-01-01",
     tags: ["patente"],
-    conditions: { track: "entro_motore" },
+    conditions: { variant: "entro_motore" },
     shares: { [fivId]: 20_000 },
   });
-  const enrolment = { member, course: course?.id, track: "entro_motore", date: "2042-03-01" };
+  const enrolment = { member, course: course?.id, variant: "entro_motore", date: "2042-03-01" };
   const discounted = await actors.post("course_enrollment", { ...enrolment, overrideAmount: 50_000 });
   expect(await postings(discounted.id)).toEqual([
     ["1200", 50_000],

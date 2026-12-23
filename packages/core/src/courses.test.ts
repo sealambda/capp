@@ -54,11 +54,13 @@ function memoryCoursesRepo(): CoursesRepo {
         templateId: values.templateId,
         templateCode: tpl?.code ?? null,
         templateName: tpl?.name ?? null,
-        templateKind: tpl?.kind ?? "standard",
+        priceTag: tpl?.priceTag ?? null,
         defaultPriceCode: values.defaultPriceCode ?? tpl?.defaultPriceCode ?? null,
         instancePriceCode: values.defaultPriceCode,
         defaultPriceCents: values.defaultPriceCents,
-        defaultAccountCode: tpl?.defaultAccountCode ?? "4030",
+        defaultAccountCode: tpl?.defaultAccountCode ?? null,
+        variants: tpl?.variants ?? [],
+        pricingTiers: tpl?.pricingTiers ?? [],
         participantCount: 0,
       };
       if (id) {
@@ -79,11 +81,13 @@ function memoryCoursesRepo(): CoursesRepo {
         templateId: values.templateId,
         templateCode: tpl?.code ?? null,
         templateName: tpl?.name ?? null,
-        templateKind: tpl?.kind ?? "standard",
+        priceTag: tpl?.priceTag ?? null,
         defaultPriceCode: values.defaultPriceCode ?? tpl?.defaultPriceCode ?? null,
         instancePriceCode: values.defaultPriceCode,
         defaultPriceCents: values.defaultPriceCents,
-        defaultAccountCode: tpl?.defaultAccountCode ?? "4030",
+        defaultAccountCode: tpl?.defaultAccountCode ?? null,
+        variants: tpl?.variants ?? [],
+        pricingTiers: tpl?.pricingTiers ?? [],
         participantCount: participants.length,
       };
       courses.push(created);
@@ -93,7 +97,8 @@ function memoryCoursesRepo(): CoursesRepo {
           courseId,
           partyId: p.partyId,
           partyName: p.partyId,
-          track: p.track,
+          variant: p.variant,
+          variantName: tpl?.variants.find((v) => v.code === p.variant)?.name ?? null,
           priceCents: p.priceCents,
           sourceOperationId: null,
           createdAt: Date.now(),
@@ -105,12 +110,14 @@ function memoryCoursesRepo(): CoursesRepo {
     countParties: async (partyIds) => partyIds.length,
     addEnrollment: async (input) => {
       if (enrollments.some((e) => e.courseId === input.courseId && e.partyId === input.partyId)) return false;
+      const course = courses.find((c) => c.id === input.courseId);
       enrollments.push({
         id: input.id,
         courseId: input.courseId,
         partyId: input.partyId,
         partyName: input.partyId,
-        track: input.track,
+        variant: input.variant,
+        variantName: course?.variants.find((v) => v.code === input.variant)?.name ?? null,
         priceCents: input.priceCents,
         sourceOperationId: null,
         createdAt: Date.now(),
@@ -133,7 +140,8 @@ function memoryCoursesRepo(): CoursesRepo {
           courseId: e.courseId,
           courseName: courses.find((c) => c.id === e.courseId)?.name ?? "",
           startDate: courses.find((c) => c.id === e.courseId)?.startDate ?? null,
-          track: e.track,
+          variant: e.variant,
+          variantName: e.variantName,
           priceCents: e.priceCents,
           sourceOperationId: e.sourceOperationId,
         })),
@@ -146,7 +154,7 @@ function memoryCoursesRepo(): CoursesRepo {
 }
 
 describe("courses service", () => {
-  test("creates templates, instantiates courses with price override & participants, and manages roster", async () => {
+  test("creates templates with custom variants and pricing tiers, instantiates courses, and manages roster", async () => {
     let seq = 0;
     const repo = memoryCoursesRepo();
     const service = createCoursesService({
@@ -160,49 +168,73 @@ describe("courses service", () => {
     });
 
     const template = await service.saveTemplate({
-      code: "PATENTE",
-      name: "Patente nautica",
-      kind: "patente",
-      priceTag: "patente",
+      code: "CLIMBING",
+      name: "Climbing school",
+      priceTag: "climbing",
       defaultPriceCode: null,
       defaultAccountCode: "4020",
+      variants: [
+        { code: "beginner", name: "Beginner", priceCode: "CLIMB-BEG" },
+        { code: "lead", name: "Lead climbing", priceCode: "CLIMB-LEAD" },
+      ],
+      pricingTiers: [{ afterEnrollments: 3, priceCode: "CLIMB-TIER2" }],
       active: true,
     });
-    expect(template.kind).toBe("patente");
+    expect(template.variants).toHaveLength(2);
+    expect(template.pricingTiers).toEqual([{ afterEnrollments: 3, priceCode: "CLIMB-TIER2" }]);
 
     await expect(
       service.saveTemplate({
-        code: "PATENTE",
+        code: "CLIMBING",
         name: "Duplicate",
-        kind: "standard",
         priceTag: "corso",
         defaultPriceCode: null,
         defaultAccountCode: "4030",
+        variants: [],
+        pricingTiers: [],
         active: true,
       }),
     ).rejects.toThrow(ConflictError);
 
+    // Rejects unknown variant on instantiation.
+    await expect(
+      service.instantiateCourse({
+        templateId: template.id,
+        code: "CLIMB-BAD",
+        name: "Bad variant",
+        startDate: "2026-10-01",
+        defaultPriceCode: null,
+        defaultPriceCents: null,
+        participants: [{ partyId: "pty_anna", variant: "unknown", priceCents: null }],
+      }),
+    ).rejects.toThrow(ValidationError);
+
     const { course, participants } = await service.instantiateCourse({
       templateId: template.id,
-      code: "PAT-2026-10",
-      name: "Patente ottobre 2026",
+      code: "CLIMB-2026-10",
+      name: "Climbing October 2026",
       startDate: "2026-10-01",
       defaultPriceCode: null,
       defaultPriceCents: null,
-      participants: [{ partyId: "pty_anna", track: "entro_motore", priceCents: 65_000 }],
+      participants: [{ partyId: "pty_anna", variant: "beginner", priceCents: 65_000 }],
     });
-    expect(course.templateKind).toBe("patente");
+    expect(course.variants).toHaveLength(2);
     expect(course.defaultAccountCode).toBe("4020");
     expect(participants).toHaveLength(1);
-    expect(participants[0]?.track).toBe("entro_motore");
+    expect(participants[0]?.variant).toBe("beginner");
+    expect(participants[0]?.variantName).toBe("Beginner");
 
     await expect(
-      service.addParticipant(course.id, { partyId: "pty_anna", track: null, priceCents: null }),
+      service.addParticipant(course.id, { partyId: "pty_anna", variant: null, priceCents: null }),
     ).rejects.toThrow(ConflictError);
+
+    await expect(
+      service.addParticipant(course.id, { partyId: "pty_bruno", variant: "not_a_variant", priceCents: null }),
+    ).rejects.toThrow(ValidationError);
 
     const afterAdd = await service.addParticipant(course.id, {
       partyId: "pty_bruno",
-      track: "ext_entro_motore_to_oltre_vela",
+      variant: "lead",
       priceCents: null,
     });
     expect(afterAdd).toHaveLength(2);

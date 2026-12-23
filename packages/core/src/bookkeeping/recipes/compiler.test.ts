@@ -305,7 +305,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
   ],
   [
     "course_enrollment",
-    { member: "pty_anna", course: "crs_entro", track: "entro_motore", price: "PAT-2026-ENTRO-M", date },
+    { member: "pty_anna", course: "crs_entro", variant: "entro_motore", price: "PAT-2026-ENTRO-M", date },
     [
       ["1200", 70_000],
       ["4020", -70_000],
@@ -559,8 +559,8 @@ test("input schemas are derived from the fields: conditions, lists and uniquenes
   expect(parse("outing", outing)).toBe(true);
   // Zero students are allowed (e.g. company team building).
   expect(parse("outing", { ...outing, participants: [] })).toBe(true);
-  const thirteen = Array.from({ length: 13 }, (_, n) => ({ party: `pty_${n}`, paidCash: false }));
-  expect(parse("outing", { ...outing, participants: thirteen })).toBe(false);
+  const tooMany = Array.from({ length: 51 }, (_, n) => ({ party: `pty_${n}`, paidCash: false }));
+  expect(parse("outing", { ...outing, participants: tooMany })).toBe(false);
   const twice = [outing.participants[0], outing.participants[0]];
   expect(parse("outing", { ...outing, participants: twice })).toBe(false);
   // Override reason is optional ("not the data police").
@@ -736,11 +736,11 @@ test("a course is charged at the price picked, of a course, in force on the day"
     ["1200", 25_000],
     ["4030", -25_000],
   ]);
-  // Patente track lookup resolves the track price automatically.
+  // Variant lookup resolves the variant's linked price automatically.
   const ext = ledger.post("course_enrollment", {
     member: "pty_anna",
     course: "crs_entro",
-    track: "ext_entro_motore_to_oltre_vela",
+    variant: "ext_entro_motore_to_oltre_vela",
     date,
   });
   expect(legs(ext.postings)).toEqual([
@@ -748,8 +748,12 @@ test("a course is charged at the price picked, of a course, in force on the day"
     ["4020", -105_000],
   ]);
   expect(ext.effects).toMatchObject([
-    { type: "enrollment", track: "ext_entro_motore_to_oltre_vela", priceCents: 105_000 },
+    { type: "enrollment", variant: "ext_entro_motore_to_oltre_vela", priceCents: 105_000 },
   ]);
+  // Unknown variant for the chosen course is rejected.
+  expect(() =>
+    ledger.post("course_enrollment", { member: "pty_anna", course: "crs_entro", variant: "not_a_variant", date }),
+  ).toThrow(ValidationError);
   // The course's own amount comes before the list price of its default price.
   const course = findRecipe("course_enrollment");
   if (!course) throw new Error("missing recipe");
@@ -779,7 +783,7 @@ describe("a supplier's share of a price is a cost", () => {
     const context = createLedger().context();
     return compileOperation(recipe, input, { ...context, prices: context.prices.map(sharing(code, shares)) });
   };
-  const enrolment = { member: "pty_anna", course: "crs_entro", track: "entro_motore", date };
+  const enrolment = { member: "pty_anna", course: "crs_entro", variant: "entro_motore", date };
 
   test("the whole price stays income, and the partner is owed for that student", () => {
     const federation = { accountCode: "2040", partyCode: "UISP", amountCents: 1000 };
@@ -886,13 +890,13 @@ describe("an enrolment charges one price, shares included", () => {
     ["2040", -20_000],
   ];
 
-  test("whether the price is picked or follows from the track", () => {
-    expect(legs(enrol({ price: "PAT-2026-ENTRO-M", track: "entro_motore" }).postings)).toEqual(split(70_000));
-    expect(legs(enrol({ track: "entro_motore" }).postings)).toEqual(split(70_000));
+  test("whether the price is picked or follows from the variant", () => {
+    expect(legs(enrol({ price: "PAT-2026-ENTRO-M", variant: "entro_motore" }).postings)).toEqual(split(70_000));
+    expect(legs(enrol({ variant: "entro_motore" }).postings)).toEqual(split(70_000));
   });
 
   test("a discount comes out of what the club keeps, down to nothing but never below", () => {
-    const discounted = (overrideAmount: number) => enrol({ track: "entro_motore", overrideAmount });
+    const discounted = (overrideAmount: number) => enrol({ variant: "entro_motore", overrideAmount });
     expect(legs(discounted(50_000).postings)).toEqual(split(50_000));
     expect(discounted(50_000).priceSnapshot).toMatchObject([{ code: "PAT-2026-ENTRO-M", grossAmountCents: 70_000 }]);
     expect(legs(discounted(20_000).postings)).toEqual([
@@ -902,8 +906,8 @@ describe("an enrolment charges one price, shares included", () => {
     expect(() => discounted(19_999)).toThrow(AmountBelowSharesError);
   });
 
-  test("the price picked wins over the track's: never the amount of one and the shares of the other", () => {
-    const both = enrol({ price: "VELA-BASE-2026", track: "entro_motore" });
+  test("the price picked wins over the variant's: never the amount of one and the shares of the other", () => {
+    const both = enrol({ price: "VELA-BASE-2026", variant: "entro_motore" });
     expect(legs(both.postings)).toEqual([
       ["1200", 25_000],
       ["4030", -25_000],
@@ -919,6 +923,19 @@ describe("an enrolment charges one price, shares included", () => {
       ["2040", -5000],
     ]);
   });
+});
+
+test("outing: optional reimbursement allows volunteer outings without instructor accrual", () => {
+  const compiled = createLedger().post("outing", {
+    date,
+    boat: "bot_1",
+    instructor: "pty_ivo",
+    participants: [{ party: "pty_anna", paidCash: false }],
+  });
+  expect(legs(compiled.postings)).toEqual([
+    ["1200", 15_000],
+    ["4030", -15_000],
+  ]);
 });
 
 test("outing: zero students allowed (team building) with instructor fee override", () => {
@@ -960,7 +977,7 @@ test("instructor_payment: partial netting, and a pure netting that pays nothing 
   ledger.post("course_enrollment", {
     member: "pty_ivo",
     course: "crs_entro",
-    track: "entro_motore",
+    variant: "entro_motore",
     price: "PAT-2026-ENTRO-M",
     date,
   });

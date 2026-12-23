@@ -22,7 +22,7 @@ type Effect =
       id: string;
       partyId: string;
       courseId: string;
-      track?: string | null;
+      variant?: string | null;
       priceCents?: number | null;
     }
   | {
@@ -65,7 +65,7 @@ export function effectStatements(
           id: effect.id,
           partyId: effect.partyId,
           courseId: effect.courseId,
-          track: effect.track ?? null,
+          variant: effect.variant ?? null,
           priceCents: effect.priceCents ?? null,
         }),
       );
