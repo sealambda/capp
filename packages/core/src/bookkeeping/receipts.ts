@@ -14,6 +14,13 @@ import {
 /** Only traceable payments are deductible (art. 15 TUIR): cash is the one method that is not. */
 const isTraceable = (method: PaymentMethod) => method !== "cash";
 
+const issuerOf = (profile: OrgBookkeepingProfile) => ({
+  legalName: profile.legalName,
+  legalAddress: profile.legalAddress ?? null,
+  taxCode: profile.taxCode ?? null,
+  vatNumber: profile.vatNumber ?? null,
+});
+
 /** The receipt an operation issues. Its number is assigned by the database when it is posted. */
 export function buildReceipt(
   profile: OrgBookkeepingProfile,
@@ -42,6 +49,8 @@ export function buildReceipt(
     totalCents: input.lines.reduce((sum, line) => sum + line.amountCents, 0),
     linesJson: JSON.stringify(input.lines),
     legalNotesJson: JSON.stringify(legalNotes),
+    // Without a tax code there is nothing worth keeping: the copy then prints it once the club has set it.
+    issuerJson: profile.taxCode ? JSON.stringify(issuerOf(profile)) : null,
   };
 }
 
@@ -63,12 +72,7 @@ export function receiptDocument(profile: OrgBookkeepingProfile, receipt: StoredR
     issueDate: receipt.issueDate,
     status: receipt.status,
     voidReason: receipt.voidReason,
-    issuer: {
-      legalName: profile.legalName,
-      legalAddress: profile.legalAddress ?? null,
-      taxCode: profile.taxCode ?? null,
-      vatNumber: profile.vatNumber ?? null,
-    },
+    issuer: receipt.issuerJson ? parseJson<ReturnType<typeof issuerOf>>(receipt.issuerJson) : issuerOf(profile),
     beneficiary: { name: beneficiary.displayName, taxCode: beneficiary.taxCode },
     payer: paidByBeneficiary ? null : { name: receipt.payerName, taxCode: receipt.payerTaxCode },
     sport: profile.sport,

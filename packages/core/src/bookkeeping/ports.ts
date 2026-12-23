@@ -97,6 +97,8 @@ export interface CourseRef extends ActivityRef {
 export interface CoursesPort {
   getCourse(courseId: string): Promise<CourseRef | null>;
   listCourses(): Promise<(CourseRef & { active: boolean })[]>;
+  /** The courses a party is enrolled in; `sourceOperationId` is null until it is charged. */
+  listEnrollments(partyId: string): Promise<{ courseId: string; sourceOperationId: string | null }[]>;
 }
 
 /** The dimensions every books view can be narrowed by. */

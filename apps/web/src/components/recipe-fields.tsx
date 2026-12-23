@@ -178,9 +178,12 @@ function FieldInput({
             break;
           case "course": {
             const chosen = pickers.courses.find((course) => course.id === text);
+            // With tiers it depends on who enrols: the sentence above the button says what they pay.
             const costs =
               chosen?.defaultPriceCents ??
-              prices.find((price) => price.code === chosen?.defaultPriceCode)?.grossAmountCents;
+              (chosen?.pricingTiers.length
+                ? undefined
+                : prices.find((price) => price.code === chosen?.defaultPriceCode)?.grossAmountCents);
             control = (
               <>
                 {choice(pickers.courses.map((course) => ({ value: course.id, label: course.name })))}
@@ -285,21 +288,12 @@ function FieldInput({
               courseTag && matching.some((price) => price.tags.includes(courseTag))
                 ? matching.filter((price) => price.tags.includes(courseTag))
                 : matching;
-            control = (
-              <>
-                {choice(
-                  narrowed.map((price) => ({
-                    value: price.code,
-                    label: price.name,
-                    hint: formatCents(price.grossAmountCents),
-                  })),
-                )}
-                {name === "price" && shared.priorEnrollments !== undefined && shared.priorEnrollments > 0 && (
-                  <FieldDescription>
-                    {m.bk_course_prior_lessons({ count: String(shared.priorEnrollments) })}
-                  </FieldDescription>
-                )}
-              </>
+            control = choice(
+              narrowed.map((price) => ({
+                value: price.code,
+                label: price.name,
+                hint: formatCents(price.grossAmountCents),
+              })),
             );
             break;
           }

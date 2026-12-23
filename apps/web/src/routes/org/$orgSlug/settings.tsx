@@ -19,7 +19,7 @@ import { roleLabel } from "~/components/directory.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { ApiKeysCard } from "~/components/settings-api-keys.tsx";
 import { CardTypesCard } from "~/components/settings-card-types.tsx";
-import { BankTransferCard, LegalDocsCard, PublicJoinLinkCard } from "~/components/settings-club.tsx";
+import { BankTransferCard, IdentityCard, LegalDocsCard, PublicJoinLinkCard } from "~/components/settings-club.tsx";
 import { ConsentPurposesCard } from "~/components/settings-consents.tsx";
 import { DeleteOrganizationCard } from "~/components/settings-delete.tsx";
 import { orpc } from "~/lib/orpc.ts";
@@ -113,6 +113,7 @@ function SettingsPage() {
         </CardContent>
       </Card>
 
+      {canManage && <IdentityCard orgSlug={orgSlug} />}
       {canManage && <BankTransferCard orgSlug={orgSlug} />}
       {canManage && <LegalDocsCard orgSlug={orgSlug} />}
       {canManage && <CardTypesCard orgSlug={orgSlug} />}

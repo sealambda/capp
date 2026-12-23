@@ -87,6 +87,14 @@ const profileOverrides = z
   })
   .partial();
 
+/** Who the club legally is, as its receipts print it. An empty field means none. */
+export const identitySettingsInput = z.object({
+  legalName: z.string().trim().max(160),
+  legalAddress: z.string().trim().max(200),
+  taxCode: z.string().trim().toUpperCase().max(32),
+  vatNumber: z.string().trim().toUpperCase().max(32),
+});
+
 /** Resolves an organization's jurisdiction + activity modules and applies `metadata.bookkeeping` overrides. */
 export function parseOrgProfile(organization: { name: string; metadata: string | null } | undefined) {
   let metadata: Record<string, unknown> = {};
@@ -214,13 +222,23 @@ export function createBookkeepingService(deps: {
     const date = String(input.date);
     const references = collectReferences(recipe.fields, input);
     const partyIds = [...references.partyIds];
-    const [profile, accounts, prices, parties, boats, courses, openItems, cardTypes] = await Promise.all([
+    const [profile, accounts, prices, parties, boats, courses, enrollments, openItems, cardTypes] = await Promise.all([
       deps.profile.getProfile(),
       repo.listAccounts(),
       repo.listPrices(date),
       Promise.all(partyIds.map((id) => directory.getPartyFiscalContext(id, date))),
       Promise.all([...references.boatIds].map((id) => fleet.getBoat(id))),
       Promise.all([...references.courseIds].map((id) => catalog.getCourse(id))),
+      Promise.all(
+        references.courseIds.size > 0
+          ? partyIds.map(async (partyId) =>
+              // One on the roster and not charged yet is the one being charged now.
+              (await catalog.listEnrollments(partyId)).flatMap(({ courseId, sourceOperationId }) =>
+                sourceOperationId ? [{ partyId, courseId }] : [],
+              ),
+            )
+          : [],
+      ),
       partyIds.length > 0 ? repo.listOpenItems({ partyIds }) : [],
       deps.cardTypes.listCardTypes(),
     ]);
@@ -239,6 +257,7 @@ export function createBookkeepingService(deps: {
       partyIdsByCode: Object.fromEntries(byCode.flatMap(([code, party]) => (party ? [[code, party.id]] : []))),
       boats: boats.flatMap((boat) => boat ?? []),
       courses: courses.flatMap((course) => course ?? []),
+      enrollments: enrollments.flat(),
       openItems,
       cardTypes,
       newId,

@@ -3,6 +3,7 @@ import { NotFoundError, ValidationError } from "../../errors.ts";
 import {
   AmountBelowSharesError,
   CashLimitExceededError,
+  CommercialSharesError,
   MixedReceivablesError,
   PaymentMethodRequiredError,
   PriceNotFoundError,
@@ -1019,4 +1020,61 @@ test("instructor_payment: partial netting, and a pure netting that pays nothing 
       apAllocations: [{ openItemId: second?.id, amountCents: 6000 }],
     }),
   ).toThrow(PaymentMethodRequiredError);
+});
+
+test("a refund cannot go against commercial income: its VAT would stay owed", () => {
+  const refund = { party: "pty_carla", date, amountCents: 18_300, refundNow: false, reason: "Annullato" };
+  expect(() => createLedger().post("member_refund", { ...refund, incomeAccountCode: "4110" })).toThrow(ValidationError);
+});
+
+test("a federation's share is booked for a member, and never turned into income for a non-member", () => {
+  const { context } = createLedger();
+  const rental = findRecipe("boat_rental");
+  if (!rental) throw new Error("boat_rental is gone");
+  const splitsJson = JSON.stringify([{ accountCode: "2040", partyId: "pty_uisp", amountCents: 1000 }]);
+  const shared = { ...context(), prices: context().prices.map((price) => ({ ...price, splitsJson })) };
+  const rent = (party: string) => compileOperation(rental, { party, boat: "bot_4", date }, shared);
+
+  expect(legs(rent("pty_anna").postings)).toContainEqual(["2040", -1000]);
+  expect(() => rent("pty_carla")).toThrow(CommercialSharesError);
+});
+
+test("someone who keeps coming back to a course pays the tier they reached", () => {
+  const { context } = createLedger();
+  const enrol = findRecipe("course_enrollment");
+  if (!enrol) throw new Error("course_enrollment is gone");
+  const charged = (times: number, input: object = {}, course: object = {}) => {
+    const base = context();
+    const compiled = compileOperation(
+      enrol,
+      { member: "pty_anna", course: "crs_base", date, ...input },
+      {
+        ...base,
+        courses: base.courses.map((row) => ({
+          ...row,
+          pricingTiers: [
+            { afterEnrollments: 1, priceCode: "GONE" },
+            { afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" },
+          ],
+          ...course,
+        })),
+        // Someone else's enrolments, or another course's, do not count.
+        enrollments: [
+          ...Array.from({ length: times }, () => ({ partyId: "pty_anna", courseId: "crs_base" })),
+          ...Array.from({ length: 3 }, () => ({ partyId: "pty_bruno", courseId: "crs_base" })),
+          ...Array.from({ length: 3 }, () => ({ partyId: "pty_anna", courseId: "crs_entro" })),
+        ],
+      },
+    );
+    return compiled.openItems[0]?.originalAmountCents;
+  };
+  const cost = (code: string) => context().prices.find((price) => price.code === code)?.grossAmountCents;
+
+  expect(charged(0)).toBe(cost("VELA-BASE-2026"));
+  // A tier whose price is no longer sold leaves the course's own.
+  expect(charged(2)).toBe(cost("VELA-BASE-2026"));
+  expect(charged(3)).toBe(cost("VELA-AVANZATO-2026-G4"));
+  // What was picked, and an amount set on the course itself, still win.
+  expect(charged(3, { price: "VELA-BASE-2026" })).toBe(cost("VELA-BASE-2026"));
+  expect(charged(3, {}, { defaultPriceCents: 7700 })).toBe(7700);
 });

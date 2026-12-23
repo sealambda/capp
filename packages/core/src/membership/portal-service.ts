@@ -1,11 +1,5 @@
 import { z } from "zod";
-import type {
-  BookkeepingRepo,
-  CoursesPort,
-  FleetPort,
-  OrgProfilePort,
-  PartyDirectoryPort,
-} from "../bookkeeping/ports.ts";
+import type { BookkeepingRepo, FleetPort, OrgProfilePort, PartyDirectoryPort } from "../bookkeeping/ports.ts";
 import { ACCOUNT } from "../bookkeeping/primitives.ts";
 import { receiptDocument } from "../bookkeeping/receipts.ts";
 import { createBookkeepingService } from "../bookkeeping/service.ts";
@@ -43,7 +37,7 @@ export function createPortalService(deps: {
     Pick<DirectoryAdminPort, "getPartyDetails" | "updateParty" | "listMemberships" | "listPeople">;
   bookkeeping: BookkeepingRepo;
   fleet: FleetPort;
-  courses: CoursesPort & Pick<CoursesRepo, "listEnrollments">;
+  courses: Pick<CoursesRepo, "getCourse" | "listCourses" | "listEnrollments">;
   profile: OrgProfilePort;
   crm?: CrmRepo;
   newId: (prefix: string) => string;

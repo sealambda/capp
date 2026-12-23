@@ -120,6 +120,8 @@ export const memRequests = sqliteTable(
     uniqueIndex("mem_requests_org_idempotency_key_uq")
       .on(table.organizationId, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} is not null`),
+    // Deleting an operation looks its request up by this alone (foreign key).
+    index("mem_requests_operation_id_idx").on(table.operationId),
   ],
 );
 

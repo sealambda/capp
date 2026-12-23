@@ -36,6 +36,21 @@ beforeAll(async () => {
   actors = createActors(alice);
 });
 
+test("the ledger finds rows by their parent through an index, not by reading every organization's", async () => {
+  // The lookups of the triggers, of foreign keys, and of what is open on an item: none names the organization.
+  for (const [table, column] of [
+    ["bk_postings", "journal_entry_id"],
+    ["bk_allocations", "open_item_id"],
+    ["bk_allocations", "settlement_posting_id"],
+    ["bk_journal_entries", "source_operation_id"],
+    ["bk_receipts", "operation_id"],
+    ["mem_requests", "operation_id"],
+  ]) {
+    const [plan] = await rows<{ detail: string }>(`explain query plan select * from ${table} where ${column} = 'x'`);
+    expect(plan?.detail, `${table}.${column}`).toMatch(/^SEARCH .* USING INDEX/);
+  }
+});
+
 describe("database triggers", () => {
   let draftId = "";
   let postedEntryId = "";

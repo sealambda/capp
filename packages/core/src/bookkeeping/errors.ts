@@ -56,6 +56,12 @@ export class AmountBelowSharesError extends DomainError {
   }
 }
 
+export class CommercialSharesError extends DomainError {
+  constructor(message = "A price with a part collected for others cannot be charged as a commercial sale") {
+    super("COMMERCIAL_SHARES", message);
+  }
+}
+
 export class MixedReceivablesError extends DomainError {
   constructor(message = "One payment settles either membership charges or commercial invoices, not both") {
     super("MIXED_RECEIVABLES", message);

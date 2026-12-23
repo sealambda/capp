@@ -174,6 +174,8 @@ export interface ReceiptRow {
   totalCents: MoneyCents;
   linesJson: string;
   legalNotesJson: string;
+  /** Who issued it, as they were then; null when they had no tax code yet, or on receipts from before it was kept. */
+  issuerJson: string | null;
 }
 
 /** What an operation asks the directory to record (and to void again if the operation is voided). */

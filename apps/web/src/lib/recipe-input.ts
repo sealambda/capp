@@ -29,8 +29,6 @@ export type Shared = {
   hasAmount: boolean;
   /** Recording was tried: from then on a required field left empty says so. */
   attempted: boolean;
-  /** Prior enrolments in the selected course, shown as a hint under the price picker. */
-  priorEnrollments?: number | undefined;
 };
 
 export const relevant = (field: Field, values: Values) => !field.when || holds(field.when, (path) => values[path]);

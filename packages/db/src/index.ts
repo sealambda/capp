@@ -18,7 +18,7 @@ export {
   findOrganizationBySlug,
   findUserLocale,
   listOrganizations,
-  setBookkeepingSetting,
+  setBookkeepingSettings,
   updateUserLocale,
 } from "./memberships.ts";
 export { seedOrganization, seedSailingStarterPack } from "./seed/index.ts";

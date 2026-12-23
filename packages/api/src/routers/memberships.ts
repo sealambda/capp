@@ -6,6 +6,7 @@ import {
   cardTypePatchInput,
   createTenantStorage,
   getOrgJoinOfferings,
+  identitySettingsInput,
   joinRequestPayloadSchema,
   MEDICAL_CERT_STATUSES,
   medicalCertReviewInput,
@@ -16,7 +17,7 @@ import {
   submitMembershipRequest,
   TooManyRequestsError,
 } from "@capp/core";
-import { countHit, createTenantDb, findOrganizationBySlug, newId, setBookkeepingSetting } from "@capp/db";
+import { countHit, createTenantDb, findOrganizationBySlug, newId, setBookkeepingSettings } from "@capp/db";
 import { getLocale } from "@capp/i18n";
 import { z } from "zod";
 import type { AppContext } from "../context.ts";
@@ -172,6 +173,37 @@ export const membershipsRouter = {
     .input(orgInput.extend(rejectRequestInput.shape))
     .handler(({ context, input: { orgSlug: _, ...payload } }) => context.requests.rejectRequest(payload)),
 
+  // ── Who the club legally is, as receipts print it (stored in organization.metadata.bookkeeping) ──
+  getIdentitySettings: orgProcedure
+    .route({ method: "GET", path: "/orgs/{orgSlug}/settings/identity", tags })
+    .input(orgInput)
+    .handler(async ({ context }) => {
+      authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
+      const profile = parseOrgProfile(await context.tenantDb.organization());
+      return {
+        legalName: profile.legalName,
+        legalAddress: profile.legalAddress ?? "",
+        taxCode: profile.taxCode ?? "",
+        vatNumber: profile.vatNumber ?? "",
+      };
+    }),
+
+  updateIdentitySettings: orgProcedure
+    .route({ method: "PUT", path: "/orgs/{orgSlug}/settings/identity", tags })
+    .input(orgInput.extend(identitySettingsInput.shape))
+    .handler(async ({ context, input: { orgSlug: _, ...identity } }) => {
+      authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
+      const name = (await context.tenantDb.organization())?.name;
+      await setBookkeepingSettings(context.db, context.actor.organizationId, {
+        // The organization's own name needs no copy, which a later rename would leave behind.
+        legalName: identity.legalName === name ? null : identity.legalName || null,
+        legalAddress: identity.legalAddress || null,
+        taxCode: identity.taxCode || null,
+        vatNumber: identity.vatNumber || null,
+      });
+      return identity;
+    }),
+
   // ── Bank transfer settings (stored in organization.metadata.bookkeeping.bankTransfer) ──
   getBankTransferSettings: orgProcedure
     .route({ method: "GET", path: "/orgs/{orgSlug}/settings/bank-transfer", tags })
@@ -198,7 +230,7 @@ export const membershipsRouter = {
         accountHolder: input.accountHolder,
         bankName: input.bankName,
       };
-      await setBookkeepingSetting(context.db, context.actor.organizationId, "bankTransfer", bankTransfer);
+      await setBookkeepingSettings(context.db, context.actor.organizationId, { bankTransfer });
       return bankTransfer;
     }),
 
@@ -232,7 +264,7 @@ export const membershipsRouter = {
         privacyPolicyUrl: input.privacyPolicyUrl,
         privacyNoticeVersion: input.privacyNoticeVersion,
       };
-      await setBookkeepingSetting(context.db, context.actor.organizationId, "legalDocs", legalDocs);
+      await setBookkeepingSettings(context.db, context.actor.organizationId, { legalDocs });
       return legalDocs;
     }),
 

@@ -41,7 +41,11 @@ function stubDeps() {
     hasMembership: async () => false,
   } as unknown as PartyDirectoryPort;
   const fleet = { getBoat: async () => null, listBoats: async () => [] } as unknown as FleetPort;
-  const courses = { getCourse: async () => null, listCourses: async () => [] } as unknown as CoursesPort;
+  const courses = {
+    getCourse: async () => null,
+    listCourses: async () => [],
+    listEnrollments: async () => [],
+  } as unknown as CoursesPort;
   const cardTypes = { listCardTypes: async () => [] };
   return { repo, directory, fleet, courses, cardTypes };
 }

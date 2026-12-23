@@ -22,15 +22,15 @@ export function findOrganizationBySlug(db: Db, orgSlug: string) {
 }
 
 /**
- * Sets one entry of `metadata.bookkeeping` and leaves the rest as it is. One statement, so two
- * officers saving different settings at once cannot undo each other. Metadata that is not a JSON
- * object counts as empty, as `parseOrgProfile` reads it.
+ * Sets the given entries of `metadata.bookkeeping` (null removes one) and leaves the rest as it is.
+ * One statement, so two officers saving different settings at once cannot undo each other. Metadata
+ * that is not a JSON object counts as empty, as `parseOrgProfile` reads it.
  */
-export function setBookkeepingSetting(
+export function setBookkeepingSettings(
   db: Db,
   organizationId: string,
-  key: "bankTransfer" | "legalDocs",
-  value: Record<string, string>,
+  settings: Partial<Record<"legalName" | "legalAddress" | "taxCode" | "vatNumber", string | null>> &
+    Partial<Record<"bankTransfer" | "legalDocs", Record<string, string>>>,
 ) {
   const objectAt = (json: SQL, path: string) => sql`case when json_type(${json}, ${path}) = 'object' then ${json} end`;
   const metadata = sql`coalesce(${objectAt(sql`case when json_valid(${organization.metadata}) then ${organization.metadata} end`, "$")}, '{}')`;
@@ -38,7 +38,7 @@ export function setBookkeepingSetting(
   return db
     .update(organization)
     .set({
-      metadata: sql`json_set(${metadata}, '$.bookkeeping', json_set(${bookkeeping}, ${`$.${key}`}, json(${JSON.stringify(value)})))`,
+      metadata: sql`json_set(${metadata}, '$.bookkeeping', json_patch(${bookkeeping}, ${JSON.stringify(settings)}))`,
     })
     .where(eq(organization.id, organizationId));
 }

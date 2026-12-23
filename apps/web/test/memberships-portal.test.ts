@@ -428,6 +428,56 @@ describe("automated self-service renewal and mid-year card add-on", () => {
     expect(globexOfferings.legalDocs).toBeNull();
   });
 
+  test("officers set who the club legally is, and receipts keep it as it was when they were issued", async () => {
+    const identity = {
+      legalName: "Acme Vela ASD",
+      legalAddress: "Molo 3, Bari",
+      taxCode: "90012340567",
+      vatNumber: "03456780131",
+    };
+    await expect(marco.memberships.updateIdentitySettings({ ...acme, ...identity })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      status: 403,
+    });
+    const before = await alice.memberships.getIdentitySettings(acme);
+    expect(before.taxCode).toBe("");
+    const bank = { iban: "IT60X0542811101000000123456", accountHolder: "Acme", bankName: "Banca" };
+    await alice.memberships.updateBankTransferSettings({ ...acme, ...bank });
+
+    const pay = async () => {
+      const { operation } = await alice.bookkeeping.submitOperation({
+        ...acme,
+        recipeId: "member_payment",
+        input: { party: "pty_acme_marco", date: `${currentYear}-06-01`, amountCents: 1000, method: "bank_transfer" },
+        idempotencyKey: key(),
+      });
+      const receiptId = operation.receiptId ?? "";
+      return async () => (await alice.bookkeeping.getReceipt({ ...acme, receiptId })).issuer;
+    };
+    const early = await pay();
+    await alice.memberships.updateIdentitySettings({ ...acme, ...identity, taxCode: " 90012340567 " });
+    expect(await alice.memberships.getIdentitySettings(acme)).toEqual(identity);
+    const issued = await pay();
+    // Emptying a field clears it; the other settings stay.
+    await alice.memberships.updateIdentitySettings({
+      ...acme,
+      ...before,
+      legalAddress: "Molo 9, Bari",
+      taxCode: "91111111111",
+    });
+    expect(await alice.memberships.getIdentitySettings(acme)).toEqual({
+      ...before,
+      legalAddress: "Molo 9, Bari",
+      taxCode: "91111111111",
+    });
+    expect(await alice.memberships.getBankTransferSettings(acme)).toEqual(bank);
+
+    expect(await issued()).toEqual(identity);
+    // Issued before the club had a tax code: it prints the one there is now.
+    expect(await early()).toMatchObject({ legalAddress: "Molo 9, Bari", taxCode: "91111111111" });
+    expect((await bob.memberships.getIdentitySettings({ orgSlug: "globex" })).taxCode).toBe("");
+  });
+
   test("officers can create and delete custom card types, and deletion is blocked once memberships exist", async () => {
     const created = await alice.memberships.createCardType({
       ...acme,

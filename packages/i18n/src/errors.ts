@@ -13,6 +13,7 @@ const domain = {
   CASH_LIMIT_EXCEEDED: m.error_cash_limit,
   PRICE_NOT_FOUND: m.error_price_not_found,
   AMOUNT_BELOW_SHARES: m.error_amount_below_shares,
+  COMMERCIAL_SHARES: m.error_commercial_shares,
   DUPLICATE_MEMBERSHIP: m.error_duplicate_membership,
   DRAFT_OUTDATED: m.error_draft_outdated,
   IDEMPOTENCY_CONFLICT: m.error_idempotency_conflict,

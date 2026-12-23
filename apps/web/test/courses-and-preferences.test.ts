@@ -24,6 +24,47 @@ beforeAll(async () => {
 });
 
 describe("course templates and instances", () => {
+  test("whoever records it, the fourth enrolment in a course is charged at the tier it reached", async () => {
+    const dora = await actors.member("Dora Torna");
+    const template = await sara.courses.saveTemplate({
+      ...acme,
+      code: "TIERED",
+      name: "Lezioni avanzate",
+      priceTag: "vela",
+      defaultPriceCode: "VELA-AVANZATO-2026-G1",
+      defaultAccountCode: "4030",
+      variants: [],
+      pricingTiers: [{ afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" }],
+      active: true,
+    });
+    const { course } = await sara.courses.instantiateCourse({
+      ...acme,
+      templateId: template.id,
+      code: "TIERED-1",
+      name: "Lezioni avanzate 2026",
+      startDate: "2026-07-04",
+      participants: [],
+    });
+    const input = { member: dora, course: course.id, date: "2026-07-04" };
+    for (let i = 0; i < 3; i++) await actors.post("course_enrollment", input);
+    const [first] = await openItems(dora);
+    const prices = await alice.bookkeeping.listPrices(acme);
+    const cents = (code: string) => prices.find((price) => price.code === code)?.grossAmountCents;
+    expect(first?.[1]).toBe(cents("VELA-AVANZATO-2026-G1"));
+
+    // An instructor may not open her profile, and only drafts: the draft still says the right price.
+    const { operation: draft } = await ivoClient.bookkeeping.submitOperation({
+      ...acme,
+      recipeId: "course_enrollment",
+      input,
+      idempotencyKey: key(),
+    });
+    expect(draft).toMatchObject({
+      status: "draft",
+      summary: { values: { chargedCents: cents("VELA-AVANZATO-2026-G4") } },
+    });
+  });
+
   test("creates a template, instantiates with price override and initial participants, charges and removes", async () => {
     const anna = await actors.member("Anna Corsi");
     const bruno = await actors.member("Bruno Corsi");

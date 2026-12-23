@@ -15,6 +15,7 @@ export {
   type Field,
   holds,
   IDENTIFIER_KINDS,
+  identitySettingsInput,
   inForce,
   instantiateCourseInput,
   PARTY_TAGS,

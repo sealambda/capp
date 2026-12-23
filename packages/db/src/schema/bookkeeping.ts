@@ -160,6 +160,9 @@ export const bkJournalEntries = sqliteTable(
     uniqueIndex("bk_journal_entries_reverses_entry_uq")
       .on(table.reversesEntryId)
       .where(sql`${table.reversesEntryId} is not null`),
+    // Foreign keys and triggers look rows up by parent id alone, whatever the organization: without
+    // an index that starts there, each one reads every organization's rows. Same for the ones below.
+    index("bk_journal_entries_source_operation_id_idx").on(table.sourceOperationId),
   ],
 );
 
@@ -196,6 +199,7 @@ export const bkPostings = sqliteTable(
     index("bk_postings_organization_id_journal_entry_id_idx").on(table.organizationId, table.journalEntryId),
     index("bk_postings_organization_id_boat_id_idx").on(table.organizationId, table.boatId),
     index("bk_postings_organization_id_course_id_idx").on(table.organizationId, table.courseId),
+    index("bk_postings_journal_entry_id_idx").on(table.journalEntryId),
     check("bk_postings_amount_non_zero", sql`${table.amountCents} != 0`),
   ],
 );
@@ -265,6 +269,8 @@ export const bkAllocations = sqliteTable(
       table.kind,
       table.status,
     ),
+    index("bk_allocations_open_item_id_status_idx").on(table.openItemId, table.status),
+    index("bk_allocations_settlement_posting_id_status_idx").on(table.settlementPostingId, table.status),
     check("bk_allocations_amount_positive", sql`${table.amountCents} > 0`),
   ],
 );
@@ -289,6 +295,8 @@ export const bkReceipts = sqliteTable(
     linesJson: text("lines_json").notNull(),
     /** JSON array of jurisdiction-specific legal notices snapshotted when the receipt was issued. */
     legalNotesJson: text("legal_notes_json").notNull().default("[]"),
+    /** The organization's legal name, address and tax codes when it was issued; null when it had no tax code yet. */
+    issuerJson: text("issuer_json"),
     status: text("status", { enum: ["issued", "voided"] })
       .notNull()
       .default("issued"),
@@ -303,6 +311,7 @@ export const bkReceipts = sqliteTable(
       table.sequenceNo,
     ),
     uniqueIndex("bk_receipts_organization_id_operation_id_uq").on(table.organizationId, table.operationId),
+    index("bk_receipts_operation_id_idx").on(table.operationId),
   ],
 );
 

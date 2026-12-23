@@ -93,3 +93,20 @@ test("the stamp-duty exemption is only printed for organizations that have it", 
     "Operazione fuori campo IVA ai sensi dell'art. 4, c. 4, D.P.R. 633/1972 – proroga al 01/01/2036 ex D.Lgs. 186/2025",
   ]);
 });
+
+test("a receipt keeps the issuer it was issued by, or shows today's while the club had no tax code", () => {
+  const input = { id: "rcp_4", issueDate: "2026-03-05", beneficiary: minor, method: "cash" as const, lines };
+  const moved = { ...profile, legalName: "ASD Nuovo Nome", legalAddress: "Molo 2", taxCode: "91111111111" };
+
+  const issued = stored(buildReceipt({ ...profile, legalAddress: "Molo 1" }, input));
+  expect(receiptDocument(moved, issued, minor).issuer).toEqual({
+    legalName: "ASD Vela Test",
+    legalAddress: "Molo 1",
+    taxCode: "90000000000",
+    vatNumber: null,
+  });
+
+  const { taxCode: _, ...unset } = profile;
+  const early = stored(buildReceipt(unset, input));
+  expect(receiptDocument(moved, early, minor).issuer).toMatchObject({ legalAddress: "Molo 2", taxCode: "91111111111" });
+});

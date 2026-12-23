@@ -1,3 +1,4 @@
+import { identitySettingsInput } from "@capp/api/schemas";
 import { m } from "@capp/i18n/messages";
 import { Button, buttonVariants } from "@capp/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@capp/ui/components/card";
@@ -29,6 +30,71 @@ const legalDocsSchema = z.object({
   privacyPolicyUrl: optionalHttpUrl,
   privacyNoticeVersion: z.string().trim().max(40),
 });
+
+export function IdentityCard({ orgSlug }: { orgSlug: string }) {
+  const queryClient = useQueryClient();
+  const options = orpc.memberships.getIdentitySettings.queryOptions({ input: { orgSlug } });
+  const { data } = useQuery(options);
+  const save = useMutation({
+    mutationFn: (values: z.infer<typeof identitySettingsInput>) =>
+      client.memberships.updateIdentitySettings({ orgSlug, ...values }),
+    onError: showError,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: options.queryKey });
+      toast.success(m.dir_saved());
+    },
+  });
+
+  if (!data) return null;
+  return <IdentityForm initial={data} onSave={(values) => save.mutateAsync(values)} />;
+}
+
+function IdentityForm({
+  initial,
+  onSave,
+}: {
+  initial: z.infer<typeof identitySettingsInput>;
+  onSave: (values: z.infer<typeof identitySettingsInput>) => Promise<unknown>;
+}) {
+  const form = useAppForm({
+    defaultValues: initial,
+    validators: { onChange: identitySettingsInput },
+    onSubmit: async ({ value }) => {
+      await onSave(identitySettingsInput.parse(value));
+    },
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>{m.settings_identity_title()}</h2>
+        </CardTitle>
+        <CardDescription>{m.settings_identity_description()}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit(form)} noValidate className="sm:max-w-md">
+          <FieldGroup>
+            <form.AppField name="legalName">
+              {(field) => <field.TextField label={m.settings_identity_legal_name()} autoComplete="organization" />}
+            </form.AppField>
+            <form.AppField name="legalAddress">
+              {(field) => <field.TextField label={m.settings_identity_address()} />}
+            </form.AppField>
+            <form.AppField name="taxCode">
+              {(field) => <field.TextField label={m.settings_identity_tax_code()} />}
+            </form.AppField>
+            <form.AppField name="vatNumber">
+              {(field) => <field.TextField label={m.settings_identity_vat()} />}
+            </form.AppField>
+            <form.AppForm>
+              <form.SubmitButton className="self-start">{m.save_changes()}</form.SubmitButton>
+            </form.AppForm>
+          </FieldGroup>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function BankTransferCard({ orgSlug }: { orgSlug: string }) {
   const queryClient = useQueryClient();

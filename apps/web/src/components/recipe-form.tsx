@@ -137,41 +137,6 @@ export function RecordForm({
   const date = typeof values.date === "string" && values.date ? values.date : today();
   const prices = shared.prices.filter((price) => inForce(price, date));
 
-  // For courses with progressive pricing tiers, count prior enrolments and suggest the matching tier.
-  const enrolMember = recipe.recipeId === "course_enrollment" && typeof values.member === "string" ? values.member : "";
-  const enrolCourse = recipe.recipeId === "course_enrollment" && typeof values.course === "string" ? values.course : "";
-  const profileQuery = useQuery({
-    ...orpc.directory.getPartyProfile.queryOptions({ input: { orgSlug, id: enrolMember } }),
-    enabled: Boolean(enrolMember && enrolCourse),
-  });
-  const priorEnrollments =
-    enrolCourse && profileQuery.data
-      ? profileQuery.data.enrollments.filter((entry) => entry.courseId === enrolCourse).length
-      : undefined;
-  const autoTierFor = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!enrolMember || !enrolCourse || priorEnrollments === undefined) return;
-    const pairKey = `${enrolMember}:${enrolCourse}`;
-    if (autoTierFor.current === pairKey) return;
-    const course = shared.pickers.courses.find((candidate) => candidate.id === enrolCourse);
-    // A course with an amount of its own or no configured tiers has nothing to auto-pick.
-    if (!course || course.defaultPriceCents || course.pricingTiers.length === 0) return;
-    const matchedTier = [...course.pricingTiers]
-      .sort((a, b) => b.afterEnrollments - a.afterEnrollments)
-      .find((tier) => priorEnrollments >= tier.afterEnrollments);
-    const suggestedCode = matchedTier?.priceCode ?? course.defaultPriceCode;
-    if (!suggestedCode || !prices.some((price) => price.code === suggestedCode)) return;
-    autoTierFor.current = pairKey;
-    const tierCodes = new Set([
-      ...(course.defaultPriceCode ? [course.defaultPriceCode] : []),
-      ...course.pricingTiers.map((tier) => tier.priceCode),
-    ]);
-    const current = typeof values.price === "string" ? values.price : undefined;
-    if (current === undefined || tierCodes.has(current)) {
-      form.setFieldValue("price", suggestedCode, { dontRunListeners: true });
-    }
-  }, [enrolMember, enrolCourse, priorEnrollments, prices, shared.pickers.courses, values.price, form]);
-
   // One tap fills the amount with what is in the cash box, or brings it back to what is ticked.
   const ticked = tickedCents(values[itemsField(recipe.fields)]);
   const cashBox = recipe.recipeId === "cash_deposit" ? (catalog.cashBoxCents ?? 0) : 0;
@@ -190,7 +155,7 @@ export function RecordForm({
           fields={recipe.fields}
           values={values}
           prefix=""
-          shared={{ ...shared, prices, attempted, priorEnrollments }}
+          shared={{ ...shared, prices, attempted }}
           collapseOptional
           amountShortcut={
             shortcut && (

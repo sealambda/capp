@@ -1,5 +1,5 @@
 import { ValidationError } from "../errors.ts";
-import { AmountBelowSharesError, CashLimitExceededError } from "./errors.ts";
+import { AmountBelowSharesError, CashLimitExceededError, CommercialSharesError } from "./errors.ts";
 import type {
   Account,
   AllocationKind,
@@ -220,6 +220,8 @@ export function createPrimitives(env: {
 
       let legs: { accountCode: string; amountCents: MoneyCents; partyId?: string; nature?: FiscalNature }[];
       if (input.commercial) {
+        // shortcut: how VAT applies to a part collected for others is undecided; split it here once it is.
+        if (input.shares?.length) throw new CommercialSharesError();
         const net = input.vatRateBps > 0 ? Math.round((gross * 10000) / (10000 + input.vatRateBps)) : gross;
         legs = [
           { accountCode: input.incomeAccountCode, amountCents: net, nature },

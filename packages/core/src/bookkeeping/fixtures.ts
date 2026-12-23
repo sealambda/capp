@@ -79,6 +79,7 @@ export function createLedger() {
   const postings: PostingView[] = [];
   const openItems: OpenItemView[] = [];
   const allocations: AllocationView[] = [];
+  const enrollments: CompileContext["enrollments"] = [];
   let ids = 0;
   let operations = 0;
   const context = (): CompileContext => ({
@@ -119,6 +120,7 @@ export function createLedger() {
         pricingTiers: [],
       },
     ],
+    enrollments,
     cardTypes,
     openItems: openItems.filter((item) => item.allocatedCents < item.originalAmountCents),
     newId: (prefix) => `${prefix}_${++ids}`,
@@ -154,6 +156,7 @@ export function createLedger() {
           allocatedCents: 0,
         })),
       );
+      for (const effect of compiled.effects) if (effect.type === "enrollment") enrollments.push(effect);
       for (const allocation of compiled.allocations) {
         const item = openItems.find((candidate) => candidate.id === allocation.openItemId);
         if (!item) throw new Error(`Unknown open item ${allocation.openItemId}`);

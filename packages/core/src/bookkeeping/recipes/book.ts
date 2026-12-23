@@ -86,6 +86,10 @@ export function createBook(recipeId: string, date: string, context: CompileConte
     return found;
   }
 
+  /** How many times that person was already charged for that course. */
+  const timesCharged = (partyId: string, courseId: string) =>
+    context.enrollments.filter((row) => row.partyId === partyId && row.courseId === courseId).length;
+
   function sharePartyId(share: PriceShare) {
     const id = "partyId" in share ? share.partyId : context.partyIdsByCode[share.partyCode];
     if (!id) throw new ValidationError("A price is shared with a party that no longer exists");
@@ -512,6 +516,7 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       party,
       boat,
       course,
+      timesCharged,
       price,
       findPrice,
       claims,
