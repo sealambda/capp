@@ -299,6 +299,18 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
     ).rejects.toMatchObject({ code: "PERIOD_CLOSED", status: 409 });
   });
 
+  test("seeds its own organization and nothing else; seeding again gives every login the new password", async () => {
+    expect(await rows("select slug from organization")).toEqual([{ slug: DEMO_ORG.slug }]);
+    expect(await scalar("select count(*) from user")).toBe(DEMO_ORG.users.length);
+
+    await seedRealisticDemo({ db: createDb(env.DB), storage: createBucketStorage(), password: "a-private-password" });
+    for (const { email } of DEMO_ORG.users) {
+      await expect(sessionCookie(email), email).rejects.toMatchObject({ status: "UNAUTHORIZED" });
+      expect(await sessionCookie(email, "a-private-password"), email).not.toBe("");
+    }
+    await seedRealisticDemo({ db: createDb(env.DB), storage: createBucketStorage() });
+  });
+
   // Last: it removes what the tests above read.
   test("the owner deletes the organization: every row and file goes, other organizations keep theirs", async () => {
     const storage = createBucketStorage();

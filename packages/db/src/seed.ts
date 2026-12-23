@@ -121,16 +121,16 @@ export interface DemoOrgShellSpec {
   organization: { id: string; name: string; slug: string; metadata: string };
   users: readonly { id: string; name: string; email: string; locale?: string }[];
   members: readonly { id: string; organizationId: string; userId: string; role: string }[];
-  password?: string;
+  password: string;
 }
 
 /**
- * Ensures the base demo users exist, then idempotently creates a standalone demo organization,
- * its extra logins, memberships, and Italian ASD chart of accounts/prices/catalog.
+ * Idempotently creates a standalone demo organization, its logins, memberships, and Italian ASD
+ * chart of accounts/prices/catalog, and nothing else: it also runs against production. The logins
+ * outlive the organization, so seeding again gives them the new password.
  */
 export async function seedDemoOrgShell(db: Db, spec: DemoOrgShellSpec) {
-  await seed(db);
-  const password = await hashPassword(spec.password ?? demo.password);
+  const password = await hashPassword(spec.password);
   const now = new Date();
   if (spec.users.length > 0) {
     await db
@@ -157,7 +157,7 @@ export async function seedDemoOrgShell(db: Db, spec: DemoOrgShellSpec) {
           updatedAt: now,
         })),
       )
-      .onConflictDoNothing();
+      .onConflictDoUpdate({ target: account.id, set: { password, updatedAt: now } });
   }
   await db
     .insert(organization)

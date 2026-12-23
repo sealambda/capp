@@ -38,9 +38,12 @@ function createR2Storage(bucket: R2Bucket): StoragePort {
  * Workers Paid: any recipient, once the sending domain is onboarded.
  * Local dev: the binding is simulated — messages are logged, never delivered.
  */
-function createCloudflareEmail(binding: SendEmail, defaultFrom: string): EmailPort {
+function createCloudflareEmail(binding: SendEmail, defaultFrom: string, production: boolean): EmailPort {
   return {
     async send({ from = defaultFrom, replyTo, ...message }) {
+      // The people of the demo organization live at example.com, which accepts no mail: every message
+      // would bounce and cost the sending domain its reputation. Local dev still logs them.
+      if (production && [message.to].flat().every((to) => to.toLowerCase().endsWith("@example.com"))) return {};
       const { messageId } = await binding.send({ from, ...message, ...(replyTo ? { replyTo } : {}) });
       return { messageId };
     },
@@ -54,7 +57,7 @@ export function getRuntime() {
     env,
     db: createDb(bindings.DB),
     storage: createR2Storage(bindings.BUCKET),
-    email: createCloudflareEmail(bindings.EMAIL, env.EMAIL_FROM),
+    email: createCloudflareEmail(bindings.EMAIL, env.EMAIL_FROM, env.NODE_ENV === "production"),
     waitUntil,
   };
 }

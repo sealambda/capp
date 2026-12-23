@@ -154,6 +154,20 @@ Two things to know before the first deploy:
 - On the Workers Free plan, Email Sending only delivers to verified destination addresses on the
   account. The Paid plan allows any recipient.
 
+### A demo organization in production
+
+`vela-demo` is a sailing school with three years of books and one member's whole story, Chiara
+Conti's. After a deploy, seed it with a password of your own (12 characters or more) for its logins:
+
+```sh
+read -rs DEMO_PASSWORD && export DEMO_PASSWORD
+pnpm i18n:compile && pnpm --filter @capp/web db:seed:demo --remote
+```
+
+Sign in as `alice@example.com`, its owner. Delete it under Settings, also when a seed stopped
+halfway, and seed again to start over. Its people have `example.com` addresses, which the app never
+writes to in production.
+
 ## Contributing
 
 Contributions are welcome: start from [CONTRIBUTING.md](./CONTRIBUTING.md). You sign the

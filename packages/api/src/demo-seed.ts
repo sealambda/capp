@@ -20,7 +20,7 @@ import { summarizeOperation } from "@capp/i18n/bookkeeping";
 import { medicalCertReviewedEmail } from "@capp/i18n/emails";
 import { buildRequestEmails } from "./routers/services.ts";
 
-/** Organization and logins seeded by `pnpm db:seed:demo` (`password123` for every user). */
+/** Organization and logins seeded by `pnpm db:seed:demo` (locally, `password123` for every user). */
 export const DEMO_ORG = {
   id: "org_vela_demo",
   name: "Vela Demo ASD",
@@ -40,6 +40,9 @@ export const DEMO_ORG = {
     },
   }),
   users: [
+    { id: "usr_alice", name: "Alice", email: "alice@example.com" },
+    { id: "usr_sara", name: "Sara", email: "sara@example.com" },
+    { id: "usr_ivo", name: "Ivo", email: "ivo@example.com" },
     { id: "usr_chiara", name: "Chiara Conti", email: "chiara@example.com", locale: "it" },
     { id: "usr_lorenzo", name: "Lorenzo Bianchi", email: "lorenzo@example.com", locale: "it" },
     { id: "usr_paola", name: "Paola Verdi", email: "paola.verdi@example.com", locale: "it" },
@@ -1455,12 +1458,20 @@ async function seedSupportingClubActivity(
  * complete member-to-instructor lifecycle, ~30 parties, ~200+ operations, closed 2024/2025
  * periods, and live 2026 workbench items. Idempotent: skips if operations already exist.
  */
-export async function seedRealisticDemo({ db, storage }: { db: Db; storage: StoragePort }) {
+export async function seedRealisticDemo({
+  db,
+  storage,
+  password = DEMO_ORG.password,
+}: {
+  db: Db;
+  storage: StoragePort;
+  password?: string;
+}) {
   await seedDemoOrgShell(db, {
     organization: { id: DEMO_ORG.id, name: DEMO_ORG.name, slug: DEMO_ORG.slug, metadata: DEMO_ORG.metadata },
     users: DEMO_ORG.users,
     members: DEMO_ORG.members,
-    password: DEMO_ORG.password,
+    password,
   });
 
   const h = createHarness(db, storage);
