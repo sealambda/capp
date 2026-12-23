@@ -71,6 +71,7 @@ packages/db/src/
   migrations/
     0000_init.sql            # drizzle-kit generated
     0001_ledger_triggers.sql # hand-written SQLite triggers
+    0002_tenant_deletion.sql # lets the ledger go when its organization is deleted
   tenant/
     directory.ts             # NEW: tenant-scoped DirectoryRepo implementing PartyDirectoryPort
     fleet.ts, courses.ts     # NEW: tenant-scoped repos implementing FleetPort, CoursesPort

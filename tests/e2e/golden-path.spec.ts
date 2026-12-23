@@ -1,4 +1,4 @@
-import { alice, expect, signIn, signUp, test } from "./fixtures.ts";
+import { alice, expect, hydrated, signIn, signUp, test } from "./fixtures.ts";
 
 test("sign up, create an organization, invite, switch organization, sign out", async ({ page, account, suffix }) => {
   const first = { name: `Acme ${suffix}`, slug: `acme-${suffix}` };
@@ -38,6 +38,27 @@ test("sign up, create an organization, invite, switch organization, sign out", a
     await page.getByRole("menuitem", { name: first.name }).click();
     await expect(page).toHaveURL(`/org/${first.slug}/bookkeeping`);
     await expect(page.getByRole("button", { name: /Switch organization/ })).toContainText(first.name);
+  });
+
+  await test.step("delete the second organization", async () => {
+    await page.getByRole("button", { name: /Switch organization/ }).click();
+    await page.getByRole("menuitem", { name: second.name }).click();
+    await expect(page).toHaveURL(`/org/${second.slug}/bookkeeping`);
+    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Delete organization" }).click();
+    const dialog = page.getByRole("dialog");
+    const confirmation = dialog.getByLabel(`Type “${second.name}” to confirm`);
+    await confirmation.fill(first.name);
+    await dialog.getByRole("button", { name: "Delete organization" }).click();
+    await expect(dialog.getByText("Type the name exactly as shown")).toBeVisible();
+    await confirmation.fill(second.name);
+    await dialog.getByRole("button", { name: "Delete organization" }).click();
+    // Home sends its owner to the organization that is left.
+    await expect(page.getByRole("button", { name: /Switch organization/ })).toContainText(first.name);
+    await page.goto(`/org/${second.slug}/bookkeeping`);
+    await expect(page.getByRole("heading", { name: "This page doesn’t exist" })).toBeVisible();
+    await page.goto(`/org/${first.slug}/bookkeeping`);
+    await hydrated(page);
   });
 
   await test.step("sign out", async () => {

@@ -19,7 +19,7 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "./errors.ts";
-import { createTenantStorage } from "./storage.ts";
+import { createTenantStorage, emptyTenantStorage } from "./storage.ts";
 
 test.each([
   [new UnauthorizedError(), "UNAUTHORIZED", 401],
@@ -51,7 +51,9 @@ test("tenant storage keeps every key under the organization's prefix", async () 
         return { key, size: 0, etag: "etag" };
       },
       get: async () => null,
-      delete: async (key) => void keys.delete(key),
+      delete: async (gone) => {
+        for (const key of [gone].flat()) keys.delete(key);
+      },
       list: async (prefix) => ({ keys: [...keys].filter((key) => key.startsWith(prefix)) }),
     },
     "org_1",
@@ -61,4 +63,10 @@ test("tenant storage keeps every key under the organization's prefix", async () 
   expect(await storage.list("docs/")).toEqual({ keys: ["docs/a.txt"] });
   await storage.delete("docs/a.txt");
   expect(keys.size).toBe(0);
+
+  keys.add("org/org_2/theirs.txt");
+  await storage.put("docs/a.txt", "hi");
+  await storage.put("b.txt", "hi");
+  await emptyTenantStorage(storage);
+  expect([...keys]).toEqual(["org/org_2/theirs.txt"]);
 });

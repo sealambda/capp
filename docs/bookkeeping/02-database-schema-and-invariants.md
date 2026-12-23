@@ -41,7 +41,7 @@ Three slices, one table prefix each (`dir_`, `flt_`, `crs_`); kept intentionally
 | `bk_allocations` | `id`, `organizationId`, `openItemId` (FK -> `bk_open_items`), `settlementOperationId`, `settlementPostingId`, `allocationDate`, `kind` (`cash_payment | bank_payment | pos_payment | credit_note | netting | write_off`), `amountCents` (`CHECK > 0`), `status` (`active | voided`), `createdAt` | `INDEX(organizationId, openItemId, status)`; `INDEX(organizationId, allocationDate, kind, status)` |
 | `bk_receipts` | `id`, `organizationId`, `receiptYear` (int), `sequenceNo` (int), `formattedNumber` (e.g. `"2026/0001"`), `issueDate`, `operationId` (FK -> `bk_operations`), `beneficiaryPartyId`, `payerName`, `payerTaxCode` (nullable), `paymentMethod`, `totalCents` (int), `linesJson`, `legalNotesJson` (JSON `string[]`), `status` (`issued | voided`), `voidReason` (nullable), `createdAt` | `UNIQUE(organizationId, receiptYear, sequenceNo)`; `UNIQUE(organizationId, operationId)` |
 
-## 4. Database-Enforced Invariants (SQLite Triggers in `0001_ledger_triggers.sql`)
+## 4. Database-Enforced Invariants (SQLite Triggers in `0001_ledger_triggers.sql` and `0002_tenant_deletion.sql`)
 
 Append these triggers to the Drizzle migration so even a buggy service call cannot corrupt the ledger:
 
@@ -87,6 +87,7 @@ END;
 CREATE TRIGGER trg_bk_journal_entry_immutable_del
 BEFORE DELETE ON bk_journal_entries
 WHEN OLD.status = 'posted'
+  AND EXISTS (SELECT 1 FROM organization WHERE id = OLD.organization_id) -- else the whole tenant is being deleted
 BEGIN
   SELECT RAISE(ABORT, 'JOURNAL_ENTRY_IMMUTABLE');
 END;
@@ -102,6 +103,7 @@ END;
 CREATE TRIGGER trg_bk_postings_no_del_after_post
 BEFORE DELETE ON bk_postings
 WHEN (SELECT status FROM bk_journal_entries WHERE id = OLD.journal_entry_id) = 'posted'
+  AND EXISTS (SELECT 1 FROM organization WHERE id = OLD.organization_id)
 BEGIN
   SELECT RAISE(ABORT, 'POSTINGS_IMMUTABLE');
 END;

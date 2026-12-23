@@ -1,11 +1,13 @@
 import { env } from "cloudflare:workers";
 import type { AppRouterClient } from "@capp/api";
 import { createDb } from "@capp/api/runtime";
-import { DEMO_ORG, seedRealisticDemo } from "@capp/api/testing";
+import { DEMO_ORG, seed, seedRealisticDemo } from "@capp/api/testing";
 import type { StoragePort } from "@capp/core";
 import { checkBeancount, readXlsx } from "@capp/core/testing";
 import { beforeAll, describe, expect, test } from "vitest";
+import { createAppContext } from "~/server/context.ts";
 import { key, rows, scalar, signIn } from "./ledger.ts";
+import { sessionCookie } from "./session.ts";
 
 const org = { orgSlug: DEMO_ORG.slug };
 const orgId = DEMO_ORG.id;
@@ -295,5 +297,48 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
         },
       }),
     ).rejects.toMatchObject({ code: "PERIOD_CLOSED", status: 409 });
+  });
+
+  // Last: it removes what the tests above read.
+  test("the owner deletes the organization: every row and file goes, other organizations keep theirs", async () => {
+    const storage = createBucketStorage();
+    await seed(createDb(env.DB));
+    await storage.put("org/org_acme/keep.pdf", "acme");
+    expect((await storage.list(`org/${orgId}/`)).keys).not.toEqual([]);
+
+    const tables = (
+      await rows<{ name: string }>(
+        `select t.name from sqlite_master t join pragma_table_info(t.name) c
+         where t.type = 'table' and c.name = 'organization_id' order by t.name`,
+      )
+    ).map((row) => row.name);
+    expect(tables).toEqual(expect.arrayContaining(["member", "bk_postings", "mem_medical_certificates"]));
+    const counts = async (id: string) =>
+      Object.fromEntries(
+        await Promise.all(
+          tables.map(async (table) => [
+            table,
+            await scalar(`select count(*) from "${table}" where organization_id = ?`, id),
+          ]),
+        ),
+      );
+    const before = await counts(orgId);
+    const acme = await counts("org_acme");
+    const deleteAs = async (email: string) =>
+      createAppContext(new Headers()).auth.api.deleteOrganization({
+        body: { organizationId: orgId },
+        headers: new Headers({ cookie: await sessionCookie(email) }),
+      });
+
+    await expect(deleteAs("sara@example.com")).rejects.toMatchObject({ status: "FORBIDDEN" });
+    expect(await counts(orgId)).toEqual(before);
+
+    await deleteAs("alice@example.com");
+    expect(await scalar("select count(*) from organization where id = ?", orgId)).toBe(0);
+    expect(await counts(orgId)).toEqual(Object.fromEntries(tables.map((table) => [table, 0])));
+    expect((await storage.list(`org/${orgId}/`)).keys).toEqual([]);
+
+    expect(await counts("org_acme")).toEqual(acme);
+    expect((await storage.list("org/org_acme/")).keys).toEqual(["org/org_acme/keep.pdf"]);
   });
 });

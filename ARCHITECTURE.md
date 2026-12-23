@@ -29,16 +29,16 @@ graph TD
   config["packages/config<br/>tsconfig, env, logger"]
 ```
 
-| Package    | Owns                                                                      | Must not                                                |
-| ---------- | ------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `config`   | Base tsconfigs, `parseEnv(rawEnv)`, JSON logger with redaction            | Read env at module top level                            |
-| `db`       | Drizzle SQLite schema, SQL migrations, `createTenantDb`, seed             | Know about HTTP or auth sessions                        |
-| `core`     | Domain services, `can()`/`authorize()`, typed errors, port interfaces     | Import Drizzle query builders, oRPC or any platform API |
-| `i18n`     | Message catalogs, compiled Paraglide output, formatters, localized emails | Be imported by `core`                                   |
-| `auth`     | `createAuth({ db, env, email, waitUntil })` (Better Auth + organizations) | Hold module-level singletons                            |
-| `api`      | oRPC procedures, auth/org middleware, RPC + OpenAPI handlers              | Contain business rules or queries                       |
-| `ui`       | shadcn/ui components, Tailwind tokens, `cn()`                             | Know about the app or its data                          |
-| `apps/web` | Routes, UI compositions, the Cloudflare runtime adapter                   | Depend on `@capp/db`                                    |
+| Package    | Owns                                                                               | Must not                                                |
+| ---------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `config`   | Base tsconfigs, `parseEnv(rawEnv)`, JSON logger with redaction                     | Read env at module top level                            |
+| `db`       | Drizzle SQLite schema, SQL migrations, `createTenantDb`, seed                      | Know about HTTP or auth sessions                        |
+| `core`     | Domain services, `can()`/`authorize()`, typed errors, port interfaces              | Import Drizzle query builders, oRPC or any platform API |
+| `i18n`     | Message catalogs, compiled Paraglide output, formatters, localized emails          | Be imported by `core`                                   |
+| `auth`     | `createAuth({ db, env, email, storage, waitUntil })` (Better Auth + organizations) | Hold module-level singletons                            |
+| `api`      | oRPC procedures, auth/org middleware, RPC + OpenAPI handlers                       | Contain business rules or queries                       |
+| `ui`       | shadcn/ui components, Tailwind tokens, `cn()`                                      | Know about the app or its data                          |
+| `apps/web` | Routes, UI compositions, the Cloudflare runtime adapter                            | Depend on `@capp/db`                                    |
 
 Boundaries are enforced by each `package.json`: a package can only import what it lists, `knip`
 fails on unlisted or unused dependencies, and `apps/web` does not list `@capp/db`. The one thing
@@ -104,6 +104,10 @@ database, so nothing needs a Cloudflare-only stateful primitive.
   organizationId)`, which prefixes every key with `org/<organizationId>/`.
 - Tenant-owned tables carry `organizationId` (FK, cascade delete) and an `(organizationId, id)`
   index. `can()` additionally refuses any resource whose `organizationId` differs from the actor's.
+- An owner deletes an organization from its settings (Better Auth's `/organization/delete`). One
+  statement removes the `organization` row and, by cascade, every row that is its own, then its
+  files go. The ledger's triggers let postings go only when their organization is already gone.
+  Logins stay: a person may belong to other organizations.
 - `apps/web/test/tenancy.test.ts` and the bookkeeping suites prove it against real D1: a member
   of `acme` gets 403 for anything in `globex`, and an id from another organization is a 404.
 
@@ -187,7 +191,7 @@ this is where each part of it lives.
 | Layer                                    | What it holds                                                                                         |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `packages/db/src/schema/`                | `dir_*` (people, cards), `flt_*` (boats, boat log), `crs_*` (courses, enrolments), `bk_*` (ledger)    |
-| `packages/db/migrations/0001_*.sql`      | Triggers: the invariants hold even for SQL that bypasses the application                              |
+| `packages/db/migrations/000{1,2}_*.sql`  | Triggers: the invariants hold even for SQL that bypasses the application                              |
 | `packages/db/src/tenant/`                | Tenant-scoped repositories; `commit` and `voidOperation` are one `db.batch` each                      |
 | `packages/core/src/bookkeeping/`         | Primitives, recipes, compiler, statements, reports, receipts, the service, agent tools                |
 | `packages/core/src/bookkeeping/books*`   | The books: trial balance, income statement, balance sheet, registers, aging (pure), and their service |
@@ -225,7 +229,8 @@ Rules that are easy to break by accident:
 
 - Money is integer cents; a posting is positive for a debit and negative for a credit.
 - Nothing posted is ever updated or deleted. A correction is a void (a mirrored entry on the
-  original date) followed by a new operation; an organization with posted entries cannot be deleted.
+  original date) followed by a new operation. The one exception is deleting the whole organization,
+  which takes its books with it (see Multitenancy).
 - Whatever adds to the books takes an `idempotencyKey`. The same key with the same payload returns
   the first result; with another payload it is a `409`. Approving or discarding a draft, voiding and
   closing a year need none: doing one of them twice changes nothing.

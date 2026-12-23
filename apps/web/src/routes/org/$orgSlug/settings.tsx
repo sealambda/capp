@@ -21,6 +21,7 @@ import { ApiKeysCard } from "~/components/settings-api-keys.tsx";
 import { CardTypesCard } from "~/components/settings-card-types.tsx";
 import { BankTransferCard, LegalDocsCard, PublicJoinLinkCard } from "~/components/settings-club.tsx";
 import { ConsentPurposesCard } from "~/components/settings-consents.tsx";
+import { DeleteOrganizationCard } from "~/components/settings-delete.tsx";
 import { orpc } from "~/lib/orpc.ts";
 
 export const Route = createFileRoute("/org/$orgSlug/settings")({ component: SettingsPage });
@@ -217,6 +218,8 @@ function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {organization.role === "owner" && <DeleteOrganizationCard organization={organization} />}
     </>
   );
 }

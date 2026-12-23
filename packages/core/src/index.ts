@@ -88,4 +88,4 @@ export {
 export { ACTIVITY_IDS, JURISDICTION_IDS, resolveModules } from "./modules/index.ts";
 export type { EmailPort, StoragePort, WaitUntilFn } from "./ports.ts";
 export { type Action, type Actor, authorize, can, canGrant, type Identity, ROLES, type Role } from "./rbac.ts";
-export { createTenantStorage } from "./storage.ts";
+export { createTenantStorage, emptyTenantStorage } from "./storage.ts";

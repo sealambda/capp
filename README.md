@@ -55,12 +55,12 @@ bucket, stop the server and delete `apps/web/.wrangler`.
    account registers with bank reconciliation, open items and the fiscal reports. The accountant's
    Excel workbook and a Beancount ledger download from there.
 
-   | Role                | In Bookkeeping and the Directory                                                                                                              |
-   | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Owner (treasurer)   | Records and cancels anything, pays instructors and suppliers, the books and exports, reconciles, sets prices, closes a year                   |
-   | Admin (secretary)   | Records member operations and outings, keeps the directory, boats and courses, invites members and auditors; treasury waits for the treasurer |
-   | Member (instructor) | Records their own outings and sees their own balance; anything about members waits for confirmation                                           |
-   | Auditor             | Reads everything, the books and exports included; changes nothing                                                                             |
+   | Role                | In Bookkeeping and the Directory                                                                                                                      |
+   | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Owner (treasurer)   | Records and cancels anything, pays instructors and suppliers, the books and exports, reconciles, sets prices, closes a year, deletes the organization |
+   | Admin (secretary)   | Records member operations and outings, keeps the directory, boats and courses, invites members and auditors; treasury waits for the treasurer         |
+   | Member (instructor) | Records their own outings and sees their own balance; anything about members waits for confirmation                                                   |
+   | Auditor             | Reads everything, the books and exports included; changes nothing                                                                                     |
 
    What a role may only prepare is saved as a draft in "To confirm". Everything an AI assistant
    records through the agent endpoints (`/api/rest/orgs/<slug>/agent/tools`) is a draft too, for

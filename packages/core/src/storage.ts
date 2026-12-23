@@ -9,10 +9,20 @@ export function createTenantStorage(storage: StoragePort, organizationId: string
   return {
     put: async (key, body, options) => ({ ...(await storage.put(prefix + key, body, options)), key }),
     get: (key) => storage.get(prefix + key),
-    delete: (key) => storage.delete(prefix + key),
+    delete: (keys) => storage.delete(Array.isArray(keys) ? keys.map((key) => prefix + key) : prefix + keys),
     list: async (keyPrefix, options) => {
       const page = await storage.list(prefix + keyPrefix, options);
       return { ...page, keys: page.keys.map((key) => key.slice(prefix.length)) };
     },
   };
+}
+
+/** Deletes every object of a tenant's storage: the files of an organization that is no more. */
+export async function emptyTenantStorage(storage: StoragePort) {
+  // Always the first page: what it listed is gone by the next round.
+  for (;;) {
+    const { keys } = await storage.list("");
+    if (keys.length === 0) return;
+    await storage.delete(keys);
+  }
 }

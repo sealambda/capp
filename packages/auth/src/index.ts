@@ -1,5 +1,13 @@
 import type { AppEnv } from "@capp/config/env";
-import { canGrant, type EmailPort, parseOrgProfile, type WaitUntilFn } from "@capp/core";
+import {
+  canGrant,
+  createTenantStorage,
+  type EmailPort,
+  emptyTenantStorage,
+  parseOrgProfile,
+  type StoragePort,
+  type WaitUntilFn,
+} from "@capp/core";
 import {
   type Db,
   deleteOrganization,
@@ -28,8 +36,14 @@ const localeOf = (user: object) => ("locale" in user && isSupportedLocale(user.l
  * Ready to extend: add `apiKey()` / `mcp()` to `plugins` (and their tables to the schema), then
  * teach `resolveSession` in `@capp/api` to accept the new credential.
  */
-export function createAuth(deps: { db: Db; env: AppEnv; email: EmailPort; waitUntil: WaitUntilFn }) {
-  const { db, env, email, waitUntil } = deps;
+export function createAuth(deps: {
+  db: Db;
+  env: AppEnv;
+  email: EmailPort;
+  storage: StoragePort;
+  waitUntil: WaitUntilFn;
+}) {
+  const { db, env, email, storage, waitUntil } = deps;
   const production = env.NODE_ENV === "production";
   // Emails are sent in the background so a slow provider never delays (or times) the response.
   // Every message below is built with an explicit `{ locale }` for its recipient: the request that
@@ -105,6 +119,16 @@ export function createAuth(deps: { db: Db; env: AppEnv; email: EmailPort; waitUn
               await deleteOrganization(db, created.id);
               throw error;
             }
+          },
+          // Better Auth deletes the members, then the invitations, then the organization, each on its
+          // own: a failure in between would leave an organization nobody can open. One statement
+          // removes everything or nothing, and Better Auth's then find nothing left to delete.
+          beforeDeleteOrganization: async ({ organization: { id } }) => {
+            await deleteOrganization(db, id);
+            // It is gone either way; files left behind have to be removed by hand.
+            await emptyTenantStorage(createTenantStorage(storage, id)).catch((error) =>
+              console.error("Deleting an organization's files failed", id, String(error)),
+            );
           },
           // An invitation sent from the directory links the new login to the person it was for.
           afterAcceptInvitation: async ({ invitation, user }) =>

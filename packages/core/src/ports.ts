@@ -22,7 +22,8 @@ export interface StoragePort {
     options?: { contentType?: string; customMetadata?: Record<string, string> },
   ): Promise<{ key: string; size: number; etag: string }>;
   get(key: string): Promise<{ body: ReadableStream; contentType?: string; size: number; etag: string } | null>;
-  delete(key: string): Promise<void>;
+  /** At most 1000 keys at once, which is also the largest page `list` returns. */
+  delete(keys: string | string[]): Promise<void>;
   list(prefix: string, options?: { limit?: number; cursor?: string }): Promise<{ keys: string[]; cursor?: string }>;
 }
 

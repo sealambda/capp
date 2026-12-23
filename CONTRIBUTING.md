@@ -157,8 +157,8 @@ Migrations are append-only once merged. D1 has no interactive transactions, so s
 `db.transaction`; what must be atomic (a ledger commit) is one `db.batch([...])`.
 
 Drizzle does not model triggers. The ledger's invariants (balanced entries, immutable posted
-entries, closed periods, no over-allocation) are triggers in a hand-written migration,
-`0001_ledger_triggers.sql`: change them with a new `pnpm --filter @capp/db exec drizzle-kit
+entries, closed periods, no over-allocation) are triggers in hand-written migrations,
+`0001_ledger_triggers.sql` and `0002_tenant_deletion.sql`: change them with a new `pnpm --filter @capp/db exec drizzle-kit
 generate --custom` migration, and cover each with a test in `apps/web/test/bookkeeping-ledger.test.ts`.
 
 To change Better Auth plugins: update `packages/auth/src/index.ts`, then regenerate
