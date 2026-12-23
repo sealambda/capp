@@ -36,5 +36,16 @@ export function usePersonal() {
   const { data } = useSuspenseQuery(options);
   // `requirePerson` keeps these pages from opening without one.
   if (!data.linked || !partyId) throw new Error("No person is open");
-  return { orgSlug, partyId, data, refresh: () => queryClient.invalidateQueries({ queryKey: options.queryKey }) };
+  return {
+    orgSlug,
+    partyId,
+    data,
+    refresh: () => queryClient.invalidateQueries({ queryKey: options.queryKey }),
+    /** What the server has at this moment, for the page too. */
+    load: async () => {
+      const now = await queryClient.fetchQuery({ ...options, staleTime: 0 });
+      if (!now.linked) throw new Error("No person is open");
+      return now;
+    },
+  };
 }

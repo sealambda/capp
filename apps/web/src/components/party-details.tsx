@@ -2,58 +2,46 @@ import { PARTY_TAGS } from "@capp/api/schemas";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
 import { FieldDescription, FieldGroup, FieldLabel, Field as FieldRow } from "@capp/ui/components/field";
-import { Input } from "@capp/ui/components/input";
-import { Textarea } from "@capp/ui/components/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@capp/ui/components/toggle-group";
-import { useMutation } from "@tanstack/react-query";
+import { useStore } from "@tanstack/react-form";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Archive, ArchiveRestore } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 import { Chips, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
+import { ConfirmByName } from "~/components/confirm-by-name.tsx";
 import {
-  type AddressDraft,
   AddressesEditor,
   ConsentsEditor,
-  type ContactDraft,
   ContactsEditor,
   type IdentifierDraft,
   IdentifiersEditor,
   LoginEmailNotice,
 } from "~/components/crm.tsx";
 import { tagLabel, toPartyCode } from "~/components/directory.tsx";
-import type { Profile } from "~/components/party-section.tsx";
-import { client } from "~/lib/orpc.ts";
+import { submit, useAppForm } from "~/components/form.tsx";
+import { type Profile, queries } from "~/components/party-section.tsx";
+import { client, orpc } from "~/lib/orpc.ts";
+import { checkAddresses, contactPatch, contactValues, editsOf } from "~/lib/person-values.ts";
 
-export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; profile: Profile; officer: boolean }) {
-  const refresh = useRefreshBooks();
-  const rolesId = useId();
-  const [kind, setKind] = useState<"person" | "organization">(profile.kind);
-  const [displayName, setDisplayName] = useState(profile.displayName);
-  const [firstName, setFirstName] = useState(profile.firstName ?? "");
-  const [lastName, setLastName] = useState(profile.lastName ?? "");
-  const [birthDate, setBirthDate] = useState(profile.birthDate ?? "");
-  const [birthPlace, setBirthPlace] = useState(profile.birthPlace ?? "");
-  const [birthProvince, setBirthProvince] = useState(profile.birthProvince ?? "");
-  const [tags, setTags] = useState<string[]>(() => profile.tags.filter((tag) => tag !== "member"));
-  const [code, setCode] = useState(profile.code ?? "");
-  const [crmTagsText, setCrmTagsText] = useState(profile.crmTags.join(", "));
-  const [notes, setNotes] = useState(profile.notes ?? "");
-  const [emails, setEmails] = useState<ContactDraft[]>(() => profile.contacts.filter((c) => c.channel === "email"));
-  const [phones, setPhones] = useState<ContactDraft[]>(() => profile.contacts.filter((c) => c.channel === "phone"));
-  const [addresses, setAddresses] = useState<AddressDraft[]>(() =>
-    profile.addresses.map((a) => ({
-      id: a.id,
-      label: a.label,
-      street: a.street,
-      postalCode: a.postalCode ?? "",
-      city: a.city,
-      province: a.province ?? "",
-      country: a.country,
-      isPrimary: a.isPrimary,
-    })),
-  );
-  const [identifiers, setIdentifiers] = useState<IdentifierDraft[]>(() =>
-    profile.identifiers.map((i) => ({
+type Tag = (typeof PARTY_TAGS)[number];
+
+const valuesOf = (profile: Profile) => ({
+  kind: profile.kind,
+  displayName: profile.displayName,
+  firstName: profile.firstName ?? "",
+  lastName: profile.lastName ?? "",
+  birthDate: profile.birthDate ?? "",
+  birthPlace: profile.birthPlace ?? "",
+  birthProvince: profile.birthProvince ?? "",
+  tags: profile.tags,
+  code: profile.code ?? "",
+  crmTags: profile.crmTags.join(", "),
+  notes: profile.notes ?? "",
+  identifiers: profile.identifiers.map(
+    (i): IdentifierDraft => ({
       id: i.id,
       kind: i.kind,
       value: i.value,
@@ -61,11 +49,66 @@ export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; pro
       issuedOn: i.issuedOn ?? "",
       expiresOn: i.expiresOn ?? "",
       isPrimary: i.isPrimary,
-    })),
-  );
-  const [consentValues, setConsentValues] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(profile.consents.map((c) => [c.purposeCode, c.granted])),
-  );
+    }),
+  ),
+  ...contactValues(profile),
+});
+
+/** The form as the API takes it. */
+const patchOf = (values: ReturnType<typeof valuesOf>) => ({
+  kind: values.kind,
+  ...(values.kind === "person"
+    ? {
+        firstName: values.firstName || null,
+        lastName: values.lastName || null,
+        birthDate: values.birthDate || null,
+        birthPlace: values.birthPlace || null,
+        birthProvince: values.birthProvince || null,
+      }
+    : { displayName: values.displayName }),
+  tags: values.tags as Tag[],
+  ...(values.tags.includes("federation") ? { code: values.code } : {}),
+  crmTags: values.crmTags
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean),
+  notes: values.notes,
+  identifiers: values.identifiers
+    .filter((i) => i.value.trim() !== "")
+    .map((i) => ({ ...i, issuer: i.issuer || null, issuedOn: i.issuedOn || null, expiresOn: i.expiresOn || null })),
+  ...contactPatch(values),
+});
+
+export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; profile: Profile; officer: boolean }) {
+  const refresh = useRefreshBooks();
+  const rolesId = useId();
+  const queryClient = useQueryClient();
+  const load = async () =>
+    valuesOf(await queryClient.fetchQuery({ ...queries(orgSlug, profile.id).profile, staleTime: 0 }));
+  // What the server had when the form was opened, or last saved: what differs from it is what changed.
+  const [saved, setSaved] = useState(() => valuesOf(profile));
+  const form = useAppForm({
+    defaultValues: saved,
+    onSubmit: async ({ value }) => {
+      try {
+        const edits = editsOf(patchOf(saved), patchOf(value), patchOf(await load()));
+        await client.directory.updateParty({ orgSlug, id: profile.id, ...edits });
+        await refresh();
+        // From here on the form shows what is stored: also what others changed, and the ids of new rows.
+        const stored = await load();
+        setSaved(stored);
+        form.reset(stored);
+        toast.success(m.dir_saved());
+      } catch (error) {
+        showError(error);
+      }
+    },
+  });
+  const person = useStore(form.store, (state) => state.values.kind === "person");
+  const federation = useStore(form.store, (state) => state.values.tags.includes("federation"));
+  const attempted = useStore(form.store, (state) => state.submissionAttempts > 0);
+  // Saving ends with the form showing what is stored, so what is typed meanwhile would be lost.
+  const saving = useStore(form.store, (state) => state.isSubmitting);
   const consentMeta = Object.fromEntries(profile.consents.map((c) => [c.purposeCode, c]));
 
   const toggleArchive = async () => {
@@ -78,219 +121,192 @@ export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; pro
     }
   };
 
-  const saveAll = useMutation({
-    mutationFn: () => {
-      const nextTags = profile.tags.includes("member") ? [...tags, "member"] : tags;
-      return client.directory.updateParty({
-        orgSlug,
-        id: profile.id,
-        kind,
-        ...(kind === "person"
-          ? {
-              firstName: firstName || null,
-              lastName: lastName || null,
-              birthDate: birthDate || null,
-              birthPlace: birthPlace || null,
-              birthProvince: birthProvince || null,
-            }
-          : { displayName }),
-        tags: nextTags as (typeof PARTY_TAGS)[number][],
-        ...(tags.includes("federation") && !profile.code ? { code } : {}),
-        crmTags: crmTagsText
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean),
-        notes,
-        contacts: [...emails, ...phones].filter((c) => c.value.trim().length > 0),
-        addresses: addresses.filter((a) => a.street.trim().length > 0 && a.city.trim().length > 0),
-        identifiers: identifiers
-          .filter((i) => i.value.trim().length > 0)
-          .map((i) => ({
-            ...i,
-            issuer: i.issuer || null,
-            issuedOn: i.issuedOn || null,
-            expiresOn: i.expiresOn || null,
-          })),
-        consents: profile.consentPurposes.map((p) => ({
-          purposeCode: p.code,
-          granted: Boolean(consentValues[p.code]),
-        })),
-      });
-    },
-    onError: showError,
-    onSuccess: async () => {
-      await refresh();
-      toast.success(m.dir_saved());
-    },
-  });
+  const text = (
+    name: "displayName" | "firstName" | "lastName" | "birthDate" | "birthPlace" | "birthProvince",
+    label: string,
+    type = "text",
+  ) => (
+    <form.AppField name={name}>
+      {(field) => <field.TextField label={label} type={type} disabled={!officer} />}
+    </form.AppField>
+  );
 
   return (
-    <form
-      className="grid gap-6"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (officer) void saveAll.mutate();
-      }}
-    >
-      <FieldGroup>
-        <Chips
-          label={m.dir_kind()}
-          value={kind}
-          disabled={!officer}
-          options={[
-            { value: "person", label: m.dir_kind_person() },
-            { value: "organization", label: m.dir_kind_organization() },
-          ]}
-          onChange={(next) => setKind(next === "organization" ? "organization" : "person")}
-        />
+    <div className="grid gap-6">
+      <form className="grid gap-6" onSubmit={submit(form)} noValidate inert={saving}>
+        <FieldGroup>
+          <form.AppField name="kind">
+            {(field) => (
+              <Chips
+                label={m.dir_kind()}
+                value={field.state.value}
+                disabled={!officer}
+                options={[
+                  { value: "person", label: m.dir_kind_person() },
+                  { value: "organization", label: m.dir_kind_organization() },
+                ]}
+                onChange={(next) => field.handleChange(next === "organization" ? "organization" : "person")}
+              />
+            )}
+          </form.AppField>
 
-        {kind === "person" ? (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2">
+          {person ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {text("firstName", m.crm_first_name())}
+                {text("lastName", m.crm_last_name())}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-3">
+                {text("birthDate", m.crm_birth_date(), "date")}
+                {text("birthPlace", m.crm_birth_place())}
+                {text("birthProvince", m.crm_birth_province())}
+              </div>
+            </>
+          ) : (
+            text("displayName", m.dir_company_name())
+          )}
+
+          <form.AppField name="tags">
+            {(field) => (
               <FieldRow>
-                <FieldLabel htmlFor="p-first-name">{m.crm_first_name()}</FieldLabel>
-                <Input
-                  id="p-first-name"
+                <FieldLabel id={rolesId}>{m.dir_roles()}</FieldLabel>
+                <ToggleGroup
+                  multiple
+                  aria-labelledby={rolesId}
+                  variant="outline"
+                  className="w-full flex-wrap"
                   disabled={!officer}
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                />
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                >
+                  {/* Being a member is not chosen here: approving a request or selling a card says so. */}
+                  {PARTY_TAGS.filter((tag) => tag !== "member").map((tag) => (
+                    <ToggleGroupItem key={tag} value={tag}>
+                      {tagLabel(tag)}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
               </FieldRow>
-              <FieldRow>
-                <FieldLabel htmlFor="p-last-name">{m.crm_last_name()}</FieldLabel>
-                <Input
-                  id="p-last-name"
-                  disabled={!officer}
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
+            )}
+          </form.AppField>
+
+          {federation && (
+            <form.AppField name="code" validators={{ onChange: z.string().min(1) }}>
+              {(field) => (
+                <field.TextField
+                  label={m.dir_code()}
+                  description={m.dir_federation_code_hint()}
+                  transform={toPartyCode}
+                  maxLength={32}
+                  disabled={!officer || Boolean(profile.code)}
                 />
-              </FieldRow>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <FieldRow>
-                <FieldLabel htmlFor="p-birth-date">{m.crm_birth_date()}</FieldLabel>
-                <Input
-                  id="p-birth-date"
-                  type="date"
-                  disabled={!officer}
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                />
-              </FieldRow>
-              <FieldRow>
-                <FieldLabel htmlFor="p-birth-place">{m.crm_birth_place()}</FieldLabel>
-                <Input
-                  id="p-birth-place"
-                  disabled={!officer}
-                  value={birthPlace}
-                  onChange={(e) => setBirthPlace(e.target.value)}
-                />
-              </FieldRow>
-              <FieldRow>
-                <FieldLabel htmlFor="p-birth-province">{m.crm_birth_province()}</FieldLabel>
-                <Input
-                  id="p-birth-province"
-                  disabled={!officer}
-                  value={birthProvince}
-                  onChange={(e) => setBirthProvince(e.target.value)}
-                />
-              </FieldRow>
-            </div>
-          </>
-        ) : (
-          <FieldRow>
-            <FieldLabel htmlFor="p-company-name">{m.dir_company_name()}</FieldLabel>
-            <Input
-              id="p-company-name"
+              )}
+            </form.AppField>
+          )}
+
+          <form.AppField name="crmTags">
+            {(field) => (
+              <field.TextField label={m.crm_tags_label()} placeholder={m.crm_tags_placeholder()} disabled={!officer} />
+            )}
+          </form.AppField>
+          <form.AppField name="notes">
+            {(field) => <field.TextField label={m.dir_notes()} rows={3} disabled={!officer} />}
+          </form.AppField>
+        </FieldGroup>
+
+        <form.AppField name="identifiers">
+          {(field) => <IdentifiersEditor items={field.state.value} onChange={field.handleChange} disabled={!officer} />}
+        </form.AppField>
+        <LoginEmailNotice email={profile.loginEmail} />
+        <form.AppField name="emails">
+          {(field) => (
+            <ContactsEditor
+              channel="email"
+              items={field.state.value}
+              onChange={field.handleChange}
               disabled={!officer}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
             />
-          </FieldRow>
-        )}
-
-        <FieldRow>
-          <FieldLabel id={rolesId}>{m.dir_roles()}</FieldLabel>
-          <ToggleGroup
-            multiple
-            aria-labelledby={rolesId}
-            variant="outline"
-            className="w-full flex-wrap"
-            disabled={!officer}
-            value={tags}
-            onValueChange={setTags}
-          >
-            {PARTY_TAGS.filter((tag) => tag !== "member").map((tag) => (
-              <ToggleGroupItem key={tag} value={tag}>
-                {tagLabel(tag)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </FieldRow>
-
-        {tags.includes("federation") && (
-          <FieldRow>
-            <FieldLabel htmlFor="p-code">{m.dir_code()}</FieldLabel>
-            <Input
-              id="p-code"
-              required
-              maxLength={32}
-              disabled={!officer || Boolean(profile.code)}
-              aria-describedby="p-code-hint"
-              value={code}
-              onChange={(e) => setCode(toPartyCode(e.target.value))}
+          )}
+        </form.AppField>
+        <form.AppField name="phones">
+          {(field) => (
+            <ContactsEditor
+              channel="phone"
+              items={field.state.value}
+              onChange={field.handleChange}
+              disabled={!officer}
             />
-            <FieldDescription id="p-code-hint">{m.dir_federation_code_hint()}</FieldDescription>
-          </FieldRow>
+          )}
+        </form.AppField>
+        <form.AppField name="addresses" validators={{ onChange: checkAddresses }}>
+          {(field) => (
+            <AddressesEditor
+              items={field.state.value}
+              onChange={field.handleChange}
+              attempted={attempted}
+              disabled={!officer}
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="consents">
+          {(field) => (
+            <ConsentsEditor
+              purposes={profile.consentPurposes}
+              values={field.state.value}
+              meta={consentMeta}
+              onChange={field.handleChange}
+              disabled={!officer}
+            />
+          )}
+        </form.AppField>
+
+        {officer && (
+          <div className="flex flex-wrap items-center gap-3">
+            <form.AppForm>
+              <form.SubmitButton>{m.dir_save()}</form.SubmitButton>
+            </form.AppForm>
+            <Button type="button" variant="ghost" onClick={() => void toggleArchive()}>
+              {profile.active ? <Archive aria-hidden /> : <ArchiveRestore aria-hidden />}
+              {profile.active ? m.dir_archive() : m.dir_unarchive()}
+            </Button>
+          </div>
         )}
+      </form>
+      {officer && profile.kind === "person" && <ErasePerson orgSlug={orgSlug} profile={profile} />}
+    </div>
+  );
+}
 
-        <FieldRow>
-          <FieldLabel htmlFor="p-crm-tags">{m.crm_tags_label()}</FieldLabel>
-          <Input
-            id="p-crm-tags"
-            disabled={!officer}
-            placeholder={m.crm_tags_placeholder()}
-            value={crmTagsText}
-            onChange={(e) => setCrmTagsText(e.target.value)}
-          />
-        </FieldRow>
-
-        <FieldRow>
-          <FieldLabel htmlFor="p-notes">{m.dir_notes()}</FieldLabel>
-          <Textarea
-            id="p-notes"
-            rows={3}
-            disabled={!officer}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </FieldRow>
-      </FieldGroup>
-
-      <IdentifiersEditor items={identifiers} onChange={setIdentifiers} disabled={!officer} />
-      <LoginEmailNotice email={profile.loginEmail} />
-      <ContactsEditor channel="email" items={emails} onChange={setEmails} disabled={!officer} />
-      <ContactsEditor channel="phone" items={phones} onChange={setPhones} disabled={!officer} />
-      <AddressesEditor items={addresses} onChange={setAddresses} disabled={!officer} />
-      <ConsentsEditor
-        purposes={profile.consentPurposes}
-        values={consentValues}
-        meta={consentMeta}
-        onChange={setConsentValues}
-        disabled={!officer}
+/** For someone who asks to be forgotten: what only the club's memory needs goes, what the books need stays. */
+function ErasePerson({ orgSlug, profile }: { orgSlug: string; profile: Profile }) {
+  const refresh = useRefreshBooks();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { displayName: name } = profile;
+  // Mirrors the server: whoever still signs in for them would fill it all in again.
+  if (profile.access.status !== "none" || profile.grants.length > 0) {
+    return <FieldDescription>{m.dir_erase_access_first()}</FieldDescription>;
+  }
+  const erase = async () => {
+    try {
+      await client.memberships.erasePerson({ orgSlug, partyId: profile.id });
+      await navigate({ to: "/org/$orgSlug/directory", params: { orgSlug } });
+      // Their certificates and join requests are gone from the membership lists too.
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: orpc.memberships.key() })]);
+      toast.success(m.dir_erased({ name }));
+    } catch (error) {
+      showError(error);
+    }
+  };
+  return (
+    <div>
+      <ConfirmByName
+        name={name}
+        action={m.dir_erase()}
+        title={m.dir_erase_title({ name })}
+        warning={m.dir_erase_warning()}
+        onConfirm={erase}
       />
-
-      {officer && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={saveAll.isPending}>
-            {m.dir_save()}
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => void toggleArchive()}>
-            {profile.active ? <Archive aria-hidden /> : <ArchiveRestore aria-hidden />}
-            {profile.active ? m.dir_archive() : m.dir_unarchive()}
-          </Button>
-        </div>
-      )}
-    </form>
+    </div>
   );
 }

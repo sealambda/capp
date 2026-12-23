@@ -79,8 +79,8 @@ function PartyPage() {
         {tab === "statement" && (
           <StatementTab key={statement.party.id} orgSlug={orgSlug} statement={statement} officer={officer} />
         )}
-        {tab === "details" && <DetailsTab orgSlug={orgSlug} profile={profile} officer={officer} />}
-        {tab === "cards" && <CardsTab orgSlug={orgSlug} profile={profile} officer={officer} />}
+        {tab === "details" && <DetailsTab key={profile.id} orgSlug={orgSlug} profile={profile} officer={officer} />}
+        {tab === "cards" && <CardsTab key={profile.id} orgSlug={orgSlug} profile={profile} officer={officer} />}
         {tab === "access" && officer && (
           <>
             <AccessTab orgSlug={orgSlug} profile={profile} canGrantOwner={role === "owner"} />

@@ -4,10 +4,11 @@ import { m } from "@capp/i18n/messages";
 import { Alert, AlertDescription, AlertTitle } from "@capp/ui/components/alert";
 import { Button } from "@capp/ui/components/button";
 import { Checkbox } from "@capp/ui/components/checkbox";
-import { Field, FieldLabel } from "@capp/ui/components/field";
+import { Field, FieldError, FieldLabel } from "@capp/ui/components/field";
 import { Input } from "@capp/ui/components/input";
 import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
 import { Plus, Trash2 } from "lucide-react";
+import { missingIn } from "~/lib/person-values.ts";
 
 export type ContactDraft = {
   id?: string | undefined;
@@ -205,12 +206,19 @@ export function ContactsEditor({
 export function AddressesEditor({
   items,
   onChange,
+  attempted,
   disabled,
 }: {
   items: AddressDraft[];
   onChange: (next: AddressDraft[]) => void;
+  /** Saving was tried: from then on an address without its street or city says so. */
+  attempted: boolean;
   disabled?: boolean;
 }) {
+  const required = (missing: boolean) =>
+    attempted && missing
+      ? { field: { "data-invalid": true }, input: { "aria-invalid": true }, error: m.validation_required() }
+      : { field: {}, input: {}, error: null };
   const update = (index: number, patch: Partial<AddressDraft>) => {
     const next = items.map((item, idx) => {
       if (patch.isPrimary === true) {
@@ -252,80 +260,98 @@ export function AddressesEditor({
         )}
       </div>
       {items.length === 0 && <p className="text-muted-foreground text-sm">{m.dir_none()}</p>}
-      {items.map((item, idx) => (
-        <div key={item.id ?? `addr-${idx}`} className="grid gap-3 rounded-lg border p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-3">
-              <NativeSelect
-                aria-label="Address label"
-                disabled={disabled}
-                value={item.label}
-                onChange={(e) => update(idx, { label: e.target.value })}
-              >
-                {ADDRESS_LABELS.map((label) => (
-                  <NativeSelectOption key={label} value={label}>
-                    {crmLabelText(label)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-              <label htmlFor={`addr-primary-${idx}`} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  id={`addr-primary-${idx}`}
-                  checked={item.isPrimary}
+      {items.map((item, idx) => {
+        const missing = missingIn(item);
+        const [street, city] = [required(missing.street), required(missing.city)];
+        return (
+          <div key={item.id ?? `addr-${idx}`} className="grid gap-3 rounded-lg border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <NativeSelect
+                  aria-label="Address label"
                   disabled={disabled}
-                  onCheckedChange={() => update(idx, { isPrimary: true })}
-                />
-                <span>{m.crm_primary()}</span>
-              </label>
+                  value={item.label}
+                  onChange={(e) => update(idx, { label: e.target.value })}
+                >
+                  {ADDRESS_LABELS.map((label) => (
+                    <NativeSelectOption key={label} value={label}>
+                      {crmLabelText(label)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <label htmlFor={`addr-primary-${idx}`} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    id={`addr-primary-${idx}`}
+                    checked={item.isPrimary}
+                    disabled={disabled}
+                    onCheckedChange={() => update(idx, { isPrimary: true })}
+                  />
+                  <span>{m.crm_primary()}</span>
+                </label>
+              </div>
+              {!disabled && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={m.bk_remove_row()}
+                  onClick={() => remove(idx)}
+                >
+                  <Trash2 aria-hidden />
+                </Button>
+              )}
             </div>
-            {!disabled && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={m.bk_remove_row()}
-                onClick={() => remove(idx)}
-              >
-                <Trash2 aria-hidden />
-              </Button>
-            )}
+            <Field {...street.field}>
+              <FieldLabel htmlFor={`addr-street-${idx}`}>{m.crm_street()}</FieldLabel>
+              <Input
+                id={`addr-street-${idx}`}
+                {...street.input}
+                disabled={disabled}
+                value={item.street}
+                onChange={(e) => update(idx, { street: e.target.value })}
+              />
+              <FieldError>{street.error}</FieldError>
+            </Field>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <Field>
+                <FieldLabel>{m.crm_postal_code()}</FieldLabel>
+                <Input
+                  disabled={disabled}
+                  value={item.postalCode}
+                  onChange={(e) => update(idx, { postalCode: e.target.value })}
+                />
+              </Field>
+              <Field {...city.field}>
+                <FieldLabel htmlFor={`addr-city-${idx}`}>{m.crm_city()}</FieldLabel>
+                <Input
+                  id={`addr-city-${idx}`}
+                  {...city.input}
+                  disabled={disabled}
+                  value={item.city}
+                  onChange={(e) => update(idx, { city: e.target.value })}
+                />
+                <FieldError>{city.error}</FieldError>
+              </Field>
+              <Field>
+                <FieldLabel>{m.crm_province()}</FieldLabel>
+                <Input
+                  disabled={disabled}
+                  value={item.province}
+                  onChange={(e) => update(idx, { province: e.target.value })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>{m.crm_country()}</FieldLabel>
+                <Input
+                  disabled={disabled}
+                  value={item.country}
+                  onChange={(e) => update(idx, { country: e.target.value })}
+                />
+              </Field>
+            </div>
           </div>
-          <Field>
-            <FieldLabel>{m.crm_street()}</FieldLabel>
-            <Input disabled={disabled} value={item.street} onChange={(e) => update(idx, { street: e.target.value })} />
-          </Field>
-          <div className="grid gap-2 sm:grid-cols-4">
-            <Field>
-              <FieldLabel>{m.crm_postal_code()}</FieldLabel>
-              <Input
-                disabled={disabled}
-                value={item.postalCode}
-                onChange={(e) => update(idx, { postalCode: e.target.value })}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>{m.crm_city()}</FieldLabel>
-              <Input disabled={disabled} value={item.city} onChange={(e) => update(idx, { city: e.target.value })} />
-            </Field>
-            <Field>
-              <FieldLabel>{m.crm_province()}</FieldLabel>
-              <Input
-                disabled={disabled}
-                value={item.province}
-                onChange={(e) => update(idx, { province: e.target.value })}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>{m.crm_country()}</FieldLabel>
-              <Input
-                disabled={disabled}
-                value={item.country}
-                onChange={(e) => update(idx, { country: e.target.value })}
-              />
-            </Field>
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

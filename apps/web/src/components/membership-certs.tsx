@@ -3,12 +3,21 @@ import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
 import { Button } from "@capp/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@capp/ui/components/card";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@capp/ui/components/dialog";
 import { Field, FieldLabel } from "@capp/ui/components/field";
 import { Input } from "@capp/ui/components/input";
 import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, Download, Eye, X } from "lucide-react";
+import { Check, Download, Eye, Trash2, X } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Nothing, showError, today } from "~/components/bookkeeping.tsx";
@@ -33,6 +42,7 @@ export function MedicalCertsTab({
   const { data: certs } = useQuery(options);
   const [issuedDates, setIssuedDates] = useState<Record<string, string>>({});
   const [rejecting, setRejecting] = useState<{ certId: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<{ certId: string; name: string } | null>(null);
   const onDate = today();
 
   const review = useMutation({
@@ -47,6 +57,20 @@ export function MedicalCertsTab({
       setRejecting(null);
       await queryClient.invalidateQueries({ queryKey: orpc.memberships.listMedicalCerts.key() });
       toast.success(vars.decision === "approved" ? m.mem_cert_approved_toast() : m.mem_cert_rejected_toast());
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (certId: string) => client.memberships.deleteMedicalCert({ orgSlug, certId }),
+    onError: showError,
+    onSuccess: async () => {
+      setDeleting(null);
+      // The person's page and the join request it came with show it too.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: orpc.memberships.key() }),
+        queryClient.invalidateQueries({ queryKey: orpc.directory.key() }),
+      ]);
+      toast.success(m.mem_cert_deleted_toast());
     },
   });
 
@@ -126,6 +150,13 @@ export function MedicalCertsTab({
                       >
                         <Download aria-hidden /> {m.med_download()}
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setDeleting({ certId: cert.id, name: cert.partyDisplayName })}
+                      >
+                        <Trash2 aria-hidden /> {m.mem_cert_delete()}
+                      </Button>
                     </div>
                   </div>
                   {cert.status === "pending_review" && (
@@ -169,6 +200,25 @@ export function MedicalCertsTab({
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{m.mem_cert_delete_title({ name: deleting?.name ?? "" })}</DialogTitle>
+            <DialogDescription>{m.mem_cert_delete_description()}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>{m.cancel()}</DialogClose>
+            <Button
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={() => deleting && remove.mutate(deleting.certId)}
+            >
+              <Trash2 aria-hidden /> {m.mem_cert_delete()}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <RejectDialog
         open={rejecting !== null}

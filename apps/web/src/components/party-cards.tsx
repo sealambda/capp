@@ -1,76 +1,67 @@
 import { formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
-import { Button } from "@capp/ui/components/button";
-import { FieldLabel, Field as FieldRow } from "@capp/ui/components/field";
-import { Input } from "@capp/ui/components/input";
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Nothing, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
+import { submit, useAppForm } from "~/components/form.tsx";
 import { useCardName } from "~/components/membership.tsx";
 import { Line, lines, type Profile, Section } from "~/components/party-section.tsx";
 import { client } from "~/lib/orpc.ts";
+import { changes } from "~/lib/person-values.ts";
 
 export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profile: Profile; officer: boolean }) {
   const refresh = useRefreshBooks();
   const cardName = useCardName(orgSlug);
-  const [guardianName, setGuardianName] = useState(profile.memberRecord?.guardianName ?? "");
-  const [initiative, setInitiative] = useState(profile.memberRecord?.initiative ?? "");
-  const [privacyVersion, setPrivacyVersion] = useState(profile.memberRecord?.privacyNoticeVersion ?? "");
-  const saveMemberRecord = useMutation({
-    mutationFn: () =>
-      client.directory.updateParty({
-        orgSlug,
-        id: profile.id,
-        memberRecord: {
-          guardianName: guardianName || null,
-          initiative: initiative || null,
-          privacyNoticeVersion: privacyVersion || null,
-        },
-      }),
-    onError: showError,
-    onSuccess: async () => {
-      await refresh();
-      toast.success(m.dir_saved());
+  const { memberRecord } = profile;
+  // What the server had when the form was opened, or last saved: what differs from it is what changed.
+  const [saved, setSaved] = useState(() => ({
+    guardianName: memberRecord?.guardianName ?? "",
+    initiative: memberRecord?.initiative ?? "",
+    privacyNoticeVersion: memberRecord?.privacyNoticeVersion ?? "",
+  }));
+  const form = useAppForm({
+    defaultValues: saved,
+    onSubmit: async ({ value }) => {
+      try {
+        await client.directory.updateParty({ orgSlug, id: profile.id, memberRecord: changes(saved, value) });
+        setSaved(value);
+        await refresh();
+        toast.success(m.dir_saved());
+      } catch (error) {
+        showError(error);
+      }
     },
   });
   return (
     <>
       <Section title={m.crm_member_record_title()}>
-        <div className="grid gap-3">
-          {profile.memberRecord?.statuteAcceptedAt && (
+        <form className="grid gap-3" onSubmit={submit(form)} noValidate>
+          {memberRecord?.statuteAcceptedAt && (
             <p className="text-muted-foreground text-sm">
               {m.crm_statute_accepted()}:{" "}
-              {formatDay(new Date(profile.memberRecord.statuteAcceptedAt).toISOString().slice(0, 10))}
+              {formatDay(new Date(memberRecord.statuteAcceptedAt).toISOString().slice(0, 10))}
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-3">
-            <FieldRow>
-              <FieldLabel>{m.crm_guardian_name()}</FieldLabel>
-              <Input disabled={!officer} value={guardianName} onChange={(e) => setGuardianName(e.target.value)} />
-            </FieldRow>
-            <FieldRow>
-              <FieldLabel>{m.crm_initiative()}</FieldLabel>
-              <Input disabled={!officer} value={initiative} onChange={(e) => setInitiative(e.target.value)} />
-            </FieldRow>
-            <FieldRow>
-              <FieldLabel>{m.crm_privacy_version()}</FieldLabel>
-              <Input disabled={!officer} value={privacyVersion} onChange={(e) => setPrivacyVersion(e.target.value)} />
-            </FieldRow>
+            <form.AppField name="guardianName">
+              {(field) => <field.TextField label={m.crm_guardian_name()} disabled={!officer} />}
+            </form.AppField>
+            <form.AppField name="initiative">
+              {(field) => <field.TextField label={m.crm_initiative()} disabled={!officer} />}
+            </form.AppField>
+            <form.AppField name="privacyNoticeVersion">
+              {(field) => <field.TextField label={m.crm_privacy_version()} disabled={!officer} />}
+            </form.AppField>
           </div>
           {officer && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="justify-self-start"
-              disabled={saveMemberRecord.isPending}
-              onClick={() => void saveMemberRecord.mutate()}
-            >
-              {m.dir_save()}
-            </Button>
+            <form.AppForm>
+              <form.SubmitButton variant="outline" size="sm" className="justify-self-start">
+                {m.dir_save()}
+              </form.SubmitButton>
+            </form.AppForm>
           )}
-        </div>
+        </form>
       </Section>
       <Section title={m.dir_memberships()}>
         {profile.memberships.length === 0 ? (
