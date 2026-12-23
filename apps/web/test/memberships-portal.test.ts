@@ -131,7 +131,7 @@ describe("private API key intake, anti-enumeration, approval and payment finaliz
         phone: "+39 333 0001122",
         email: "giada.nuova@example.com",
         statuteAccepted: true,
-        photoConsent: true,
+        consents: { photo_video: true },
         privacyNoticeVersion: "2026-12",
         seasonYear: 2026,
         cards: ["CLUB", "UISP"],
@@ -161,7 +161,7 @@ describe("private API key intake, anti-enumeration, approval and payment finaliz
         phone: "+39 333 9998877",
         email: "marco@example.com",
         statuteAccepted: true,
-        photoConsent: false,
+        consents: { photo_video: false },
         privacyNoticeVersion: "2026-12",
         seasonYear: 2026,
         cards: ["CLUB"],
@@ -225,7 +225,7 @@ describe("private API key intake, anti-enumeration, approval and payment finaliz
         phone: "+39 333 0001122",
         email: "giada.other@example.com",
         statuteAccepted: true,
-        photoConsent: true,
+        consents: { photo_video: true },
         privacyNoticeVersion: "2026-12",
         seasonYear: 2026,
         cards: ["CLUB"],
@@ -316,7 +316,7 @@ describe("private API key intake, anti-enumeration, approval and payment finaliz
           phone: "+39 333 0000000",
           email: "noscope@example.com",
           statuteAccepted: true,
-          photoConsent: false,
+          consents: { photo_video: false },
           privacyNoticeVersion: "2026-12",
           cards: ["CLUB"],
           paymentMethodHint: "bank_transfer",
@@ -413,10 +413,12 @@ describe("automated self-service renewal and mid-year card add-on", () => {
       ...acme,
       statuteUrl: "https://acme.example.org/statuto",
       privacyPolicyUrl: "https://acme.example.org/privacy",
+      privacyNoticeVersion: "2026-09",
     });
     expect(saved).toEqual({
       statuteUrl: "https://acme.example.org/statuto",
       privacyPolicyUrl: "https://acme.example.org/privacy",
+      privacyNoticeVersion: "2026-09",
     });
 
     const offerings = await alice.publicJoin.getOfferings(acme);
@@ -424,5 +426,32 @@ describe("automated self-service renewal and mid-year card add-on", () => {
 
     const globexOfferings = await bob.publicJoin.getOfferings({ orgSlug: "globex" });
     expect(globexOfferings.legalDocs).toBeNull();
+  });
+
+  test("officers can create and delete custom card types, and deletion is blocked once memberships exist", async () => {
+    const created = await alice.memberships.createCardType({
+      ...acme,
+      code: "CSEN",
+      name: "CSEN",
+      description: "Tessera ente CSEN",
+      isBase: false,
+      requiresMedicalCert: true,
+      federationPartyCode: null,
+      periodEndMonth: 8,
+      periodEndDay: 31,
+      graceDays: 0,
+      sortOrder: 40,
+      active: true,
+    });
+    expect(created.code).toBe("CSEN");
+
+    await expect(alice.memberships.deleteCardType({ ...acme, code: "CLUB" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      status: 409,
+    });
+
+    await alice.memberships.deleteCardType({ ...acme, code: "CSEN" });
+    const types = await alice.memberships.listCardTypes({ ...acme, activeOnly: false });
+    expect(types.some((c) => c.code === "CSEN")).toBe(false);
   });
 });

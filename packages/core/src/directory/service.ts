@@ -2,10 +2,16 @@ import { z } from "zod";
 import { IdempotencyConflictError } from "../bookkeeping/errors.ts";
 import { partiesSheet } from "../bookkeeping/exports/workbook.ts";
 import { buildXlsx } from "../bookkeeping/exports/xlsx.ts";
-import type { BookkeepingRepo, PartyCandidate, PartyDirectoryPort, PartyRef } from "../bookkeeping/ports.ts";
+import type {
+  BookkeepingRepo,
+  OrgProfilePort,
+  PartyCandidate,
+  PartyDirectoryPort,
+  PartyRef,
+} from "../bookkeeping/ports.ts";
 import { ACCOUNT } from "../bookkeeping/primitives.ts";
 import { summarizeBalances } from "../bookkeeping/statements.ts";
-import { todayInRome } from "../bookkeeping/types.ts";
+import { todayInTimeZone } from "../bookkeeping/types.ts";
 import type { CoursesRepo } from "../courses.ts";
 import type { CrmRepo } from "../crm/ports.ts";
 import { saveConsents } from "../crm/service.ts";
@@ -242,11 +248,13 @@ export function createDirectoryService(deps: {
   repo: Pick<BookkeepingRepo, "listAccounts" | "sumPostingsByParty">;
   courses: Pick<CoursesRepo, "listEnrollments">;
   staff: StaffAccessPort;
+  profile?: OrgProfilePort;
   crm?: CrmRepo;
 }) {
   const { actor, directory } = deps;
   const organization = { organizationId: actor.organizationId };
   const ownedBy = (userId: string | null) => ({ ...organization, ...(userId ? { createdById: userId } : {}) });
+  const today = async () => todayInTimeZone((await deps.profile?.getProfile())?.timeZone ?? "Europe/Rome");
 
   const requireParty = async (partyId: string) => {
     const party = await directory.getPartyDetails(partyId);
@@ -279,7 +287,7 @@ export function createDirectoryService(deps: {
   const listParties = async (filter: z.output<typeof partyListFilter>) => {
     authorize(actor, "directory:read", organization);
     const everyone = can(actor, "bk:party_balances:read", organization);
-    const on = todayInRome();
+    const on = await today();
     const [parties, memberships, invitations, accounts, sums, certSnapshots, allContacts] = await Promise.all([
       directory.listParties(),
       directory.listMemberships(),
@@ -409,7 +417,7 @@ export function createDirectoryService(deps: {
       const query = params.query.trim().toLowerCase();
       const found = await directory.searchParties({
         query,
-        activeMemberOn: todayInRome(),
+        activeMemberOn: await today(),
         ...(params.filterTag ? { filterTag: params.filterTag } : {}),
         limit: 20,
       });
@@ -460,7 +468,7 @@ export function createDirectoryService(deps: {
     async getPartyProfile(partyId: string) {
       const party = await requireParty(partyId);
       authorize(actor, "bk:party_balances:read", ownedBy(party.userId));
-      const on = todayInRome();
+      const on = await today();
       const [
         memberships,
         enrollments,

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { OrgProfilePort, PartyDirectoryPort } from "../bookkeeping/ports.ts";
 import { todayInTimeZone } from "../bookkeeping/types.ts";
 import type { DirectoryAdminPort } from "../directory/ports.ts";
-import { NotFoundError, ValidationError } from "../errors.ts";
+import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
 import type { EmailPort, StoragePort, WaitUntilFn } from "../ports.ts";
 import { type Actor, authorize } from "../rbac.ts";
 import { computeCertificateExpiry, membershipScope } from "./cards.ts";
@@ -30,14 +30,53 @@ export const medicalCertReviewInput = z.object({
   rejectionReason: z.string().trim().max(500).optional(),
 });
 
+export const cardTypeCreateInput = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9][A-Z0-9_-]{0,63}$/, "Code must be uppercase letters, numbers, dashes or underscores"),
+  name: z.string().trim().min(1).max(120),
+  description: z
+    .string()
+    .trim()
+    .max(300)
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v : null)),
+  isBase: z.boolean().default(false),
+  requiresMedicalCert: z.boolean().default(false),
+  federationPartyCode: z
+    .string()
+    .trim()
+    .max(32)
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v : null)),
+  periodEndMonth: z.number().int().min(1).max(12).default(12),
+  periodEndDay: z.number().int().min(1).max(31).default(31),
+  graceDays: z.number().int().min(0).max(90).default(0),
+  sortOrder: z.number().int().min(0).max(9999).default(10),
+  active: z.boolean().default(true),
+});
+
 export const cardTypePatchInput = z.object({
   code: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(300).nullable().optional(),
+  isBase: z.boolean().optional(),
   requiresMedicalCert: z.boolean().optional(),
+  federationPartyCode: z
+    .string()
+    .trim()
+    .max(32)
+    .nullable()
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v || null)),
   periodEndMonth: z.number().int().min(1).max(12).optional(),
   periodEndDay: z.number().int().min(1).max(31).optional(),
   graceDays: z.number().int().min(0).max(90).optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
   active: z.boolean().optional(),
 });
 
@@ -89,15 +128,41 @@ export function createMembershipService(deps: {
       return repo.listCardTypes(activeOnly);
     },
 
+    async createCardType(input: z.output<typeof cardTypeCreateInput>) {
+      authorize(actor, "membership:manage", organization);
+      const existing = await repo.listCardTypes(false);
+      if (existing.some((c) => c.code === input.code)) {
+        throw new ConflictError(`Card type "${input.code}" already exists`);
+      }
+      if (input.federationPartyCode && !(await directory.getPartyByCode(input.federationPartyCode))) {
+        throw new ValidationError(`Unknown federation party code "${input.federationPartyCode}"`);
+      }
+      return repo.insertCardType({ id: newId("crd"), ...input });
+    },
+
     async updateCardType(input: z.output<typeof cardTypePatchInput>) {
       authorize(actor, "membership:manage", organization);
       const { code, ...rawPatch } = input;
+      if (rawPatch.federationPartyCode && !(await directory.getPartyByCode(rawPatch.federationPartyCode))) {
+        throw new ValidationError(`Unknown federation party code "${rawPatch.federationPartyCode}"`);
+      }
       const patch = Object.fromEntries(Object.entries(rawPatch).filter(([, v]) => v !== undefined)) as Parameters<
         MembershipRepo["updateCardType"]
       >[1];
       const updated = await repo.updateCardType(code, patch);
       if (!updated) throw new NotFoundError(`Card type "${code}" not found`);
       return updated;
+    },
+
+    async deleteCardType(code: string) {
+      authorize(actor, "membership:manage", organization);
+      const used = await repo.countMembershipsByCardType(code);
+      if (used > 0) {
+        throw new ConflictError(`Card type "${code}" has recorded memberships; deactivate it instead`);
+      }
+      if (!(await repo.deleteCardType(code))) {
+        throw new NotFoundError(`Card type "${code}" not found`);
+      }
     },
 
     async listPendingPaymentCards() {

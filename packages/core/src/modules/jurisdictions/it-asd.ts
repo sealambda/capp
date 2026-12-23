@@ -21,6 +21,9 @@ export const IT_ASD_MODULE: JurisdictionModule = {
     fiscalLegend:
       "Operazione fuori campo IVA ai sensi dell'art. 4, c. 4, D.P.R. 633/1972 – proroga al 01/01/2036 ex D.Lgs. 186/2025",
     bolloLegend: "Esente da imposta di bollo in modo assoluto ai sensi dell'art. 27-bis, Tabella B, D.P.R. 642/1972",
+    paymentPrefix: "Modalità di pagamento",
+    traceableLabel: "pagamento tracciabile",
+    nonTraceableLabel: "non detraibile ai fini IRPEF",
     methodLabels: {
       cash: "Contanti",
       bank_transfer: "Bonifico bancario",

@@ -377,7 +377,7 @@ export function createMembershipRequestsService(deps: {
           vatNumber: null,
           email: applicant.email,
           phone: applicant.phone,
-          notes: applicant.initiative ? `Iniziativa: ${applicant.initiative}` : null,
+          notes: null,
           tags: ["member"],
           userId: null,
           idempotencyKey: partyKey,
@@ -472,23 +472,23 @@ export function createMembershipRequestsService(deps: {
         }
       }
 
+      const noticeVersion = applicant.privacyNoticeVersion ?? orgProfile.legalDocs?.privacyNoticeVersion ?? null;
       await deps.crm.upsertMemberRecord(partyId, {
         // What the form left empty does not erase what a merged person has on file.
         ...(applicant.guardianName ? { guardianName: applicant.guardianName } : {}),
         ...(applicant.initiative ? { initiative: applicant.initiative } : {}),
         statuteAcceptedAt: timestamp,
-        privacyNoticeVersion: applicant.privacyNoticeVersion,
+        privacyNoticeVersion: noticeVersion,
       });
 
-      const consentMap: Record<string, boolean> = { ...(applicant.consents ?? {}) };
-      if (applicant.photoConsent !== undefined && consentMap.photo_video === undefined) {
-        consentMap.photo_video = applicant.photoConsent;
-      }
-      const consentEntries = Object.entries(consentMap).map(([purposeCode, granted]) => ({ purposeCode, granted }));
+      const consentEntries = Object.entries(applicant.consents ?? {}).map(([purposeCode, granted]) => ({
+        purposeCode,
+        granted,
+      }));
       if (consentEntries.length > 0) {
         await deps.crm.upsertPartyConsents(partyId, consentEntries, {
           source: "join_form",
-          noticeVersion: applicant.privacyNoticeVersion,
+          noticeVersion,
           updatedAt: timestamp,
         });
       }

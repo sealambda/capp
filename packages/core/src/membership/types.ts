@@ -120,7 +120,6 @@ export const portalProfilePatchSchema = z.object({
   city: patchStr(120),
   province: patchStr(40),
   country: patchStr(80),
-  photoConsent: z.boolean().nullable().optional(),
   contacts: z.array(partyContactInput).max(20).optional(),
   addresses: z.array(partyAddressInput).max(10).optional(),
   consents: z.array(partyConsentInput).max(30).optional(),
@@ -151,9 +150,8 @@ export const joinRequestPayloadSchema = z.object({
   guardianName: optStr(120),
   initiative: optStr(200),
   statuteAccepted: z.literal(true),
-  photoConsent: z.boolean().optional(),
   consents: z.record(z.string().min(1).max(64), z.boolean()).optional(),
-  privacyNoticeVersion: z.string().trim().min(1).max(32).default("2026-12"),
+  privacyNoticeVersion: z.string().trim().min(1).max(32).optional(),
   seasonYear: z.number().int().min(2000).max(2100).optional(),
   cards: z.array(z.string().trim().min(1).max(64)).min(1).max(10),
   paymentMethodHint: z.enum(["bank_transfer", "cash"]).default("bank_transfer"),
@@ -198,6 +196,7 @@ export function extensionForMime(mimeType: (typeof ALLOWED_UPLOAD_MIMES)[number]
 
 export interface MembershipRepo {
   listCardTypes(activeOnly?: boolean): Promise<CardTypeRow[]>;
+  insertCardType(row: CardTypeRow): Promise<CardTypeRow>;
   updateCardType(
     code: string,
     patch: Partial<
@@ -216,6 +215,8 @@ export interface MembershipRepo {
       >
     >,
   ): Promise<CardTypeRow | null>;
+  deleteCardType(code: string): Promise<boolean>;
+  countMembershipsByCardType(code: string): Promise<number>;
 
   listMedicalCerts(filter: {
     partyId?: string;

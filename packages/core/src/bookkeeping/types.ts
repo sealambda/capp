@@ -35,7 +35,7 @@ export interface OrgBookkeepingProfile {
   /** Optional bank transfer instructions shown to members for paying dues. */
   bankTransfer?: { iban?: string; accountHolder?: string; bankName?: string };
   /** Optional links to the club statute and GDPR privacy notice shown on the join form. */
-  legalDocs?: { statuteUrl?: string; privacyPolicyUrl?: string };
+  legalDocs?: { statuteUrl?: string; privacyPolicyUrl?: string; privacyNoticeVersion?: string };
   receipt: ReceiptTemplate;
 }
 
@@ -255,9 +255,6 @@ export interface AllocationView extends AllocationRow {
 /** The date (`YYYY-MM-DD`) in a given IANA time zone. */
 export const todayInTimeZone = (timeZone: string, now: number = Date.now()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date(now));
-
-/** The date (`YYYY-MM-DD`) where Italian clubs are: a day turns at midnight in Rome, not in UTC. */
-export const todayInRome = (now: number = Date.now()) => todayInTimeZone("Europe/Rome", now);
 
 /** Language-neutral facts about an operation; `@capp/i18n` renders the confirmation sentence from them. */
 export type OperationSummary = { recipeId: string; values: Record<string, string | number | boolean> };

@@ -17,6 +17,9 @@ export interface ReceiptTemplate {
   fiscalLegend: string;
   bolloLegend: string | null;
   advanceLine: string;
+  paymentPrefix: string;
+  traceableLabel: string;
+  nonTraceableLabel: string;
   methodLabels: Record<PaymentMethod, string>;
 }
 

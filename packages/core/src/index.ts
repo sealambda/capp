@@ -13,7 +13,7 @@ export { checkPriceInput, choosePrice, inForce, priceInput, pricePatch } from ".
 export { RECIPES } from "./bookkeeping/recipes/registry.ts";
 export { type Cond, type Field, holds } from "./bookkeeping/recipes/schema.ts";
 export { createBookkeepingService, parseOrgProfile } from "./bookkeeping/service.ts";
-export { type OperationSummary, PAYMENT_METHODS, todayInRome } from "./bookkeeping/types.ts";
+export { type OperationSummary, PAYMENT_METHODS, todayInTimeZone } from "./bookkeeping/types.ts";
 export {
   courseInput,
   courseParticipantInput,
@@ -72,6 +72,7 @@ export {
   submitMembershipRequest,
 } from "./membership/requests-service.ts";
 export {
+  cardTypeCreateInput,
   cardTypePatchInput,
   createMembershipService,
   medicalCertReviewInput,

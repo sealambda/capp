@@ -49,10 +49,9 @@ export function buildReceipt(
 export function receiptDocument(profile: OrgBookkeepingProfile, receipt: StoredReceipt, beneficiary: PartyRef) {
   const method = receipt.paymentMethod as PaymentMethod;
   const traceable = isTraceable(method);
-  const methodLabel = profile.receipt.methodLabels[method] ?? receipt.paymentMethod;
-  const paymentLine = `Modalità di pagamento: ${methodLabel} – ${
-    traceable ? "pagamento tracciabile" : "non detraibile ai fini IRPEF"
-  }`;
+  const { paymentPrefix, traceableLabel, nonTraceableLabel, methodLabels } = profile.receipt;
+  const methodLabel = methodLabels[method] ?? receipt.paymentMethod;
+  const paymentLine = `${paymentPrefix}: ${methodLabel} – ${traceable ? traceableLabel : nonTraceableLabel}`;
   // The name as it was at issue, or the same tax code: a name corrected since is the same person.
   const paidByBeneficiary =
     receipt.payerName === beneficiary.displayName ||

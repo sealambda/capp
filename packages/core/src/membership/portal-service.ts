@@ -175,7 +175,6 @@ export function createPortalService(deps: {
           : null;
 
       const primaryAddress = addresses.find((a) => a.isPrimary) ?? addresses[0] ?? null;
-      const photoConsent = consents.find((c) => c.purposeCode === "photo_video")?.granted ?? null;
       const personIdentity = {
         partyId: party.id,
         firstName: party.firstName,
@@ -194,7 +193,6 @@ export function createPortalService(deps: {
         guardianName: memberRecord?.guardianName ?? null,
         statuteAcceptedAt: memberRecord?.statuteAcceptedAt ?? null,
         privacyNoticeVersion: memberRecord?.privacyNoticeVersion ?? null,
-        photoConsent,
       };
 
       return {
@@ -294,15 +292,7 @@ export function createPortalService(deps: {
             await deps.crm.replacePartyAddresses(party.id, [nextPrimary, ...others]);
           }
         }
-        const consentUpdates: { purposeCode: string; granted: boolean }[] = [...(input.consents ?? [])];
-        if (
-          input.photoConsent !== undefined &&
-          input.photoConsent !== null &&
-          !consentUpdates.some((c) => c.purposeCode === "photo_video")
-        ) {
-          consentUpdates.push({ purposeCode: "photo_video", granted: input.photoConsent });
-        }
-        await saveConsents(deps.crm, party.id, consentUpdates, { source: "portal", updatedAt: now() });
+        await saveConsents(deps.crm, party.id, input.consents ?? [], { source: "portal", updatedAt: now() });
       }
       return {
         profile: {

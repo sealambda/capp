@@ -208,7 +208,6 @@ test("approving a minor's request lets the parent act for them; an adult's makes
         phone: "+39 333 7654321",
         email: address,
         statuteAccepted: true,
-        photoConsent: false,
         privacyNoticeVersion: "2026-12",
         cards: ["CLUB"],
         paymentMethodHint: "bank_transfer",

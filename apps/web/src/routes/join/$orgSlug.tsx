@@ -203,9 +203,10 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
             guardianName: value.guardianName || undefined,
             initiative: value.initiative || undefined,
             statuteAccepted: true,
-            photoConsent: Boolean(value.consents.photo_video),
             consents: value.consents,
-            privacyNoticeVersion: "2026-12",
+            ...(offerings.legalDocs?.privacyNoticeVersion
+              ? { privacyNoticeVersion: offerings.legalDocs.privacyNoticeVersion }
+              : {}),
             seasonYear: offerings.defaultSeasonYear,
             cards: value.selectedCards,
             paymentMethodHint: value.paymentMethodHint,

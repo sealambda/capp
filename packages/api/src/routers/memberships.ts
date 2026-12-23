@@ -2,6 +2,7 @@ import {
   apiKeyCreateInput,
   approveRequestInput,
   authorize,
+  cardTypeCreateInput,
   cardTypePatchInput,
   createTenantStorage,
   getOrgJoinOfferings,
@@ -68,10 +69,21 @@ export const membershipsRouter = {
     .input(orgInput.extend({ activeOnly: z.boolean().default(false) }))
     .handler(({ context, input }) => context.membership.listCardTypes(input.activeOnly)),
 
+  createCardType: membershipAdmin
+    .route({ method: "POST", path: "/orgs/{orgSlug}/memberships/card-types", successStatus: 201, tags })
+    .input(orgInput.extend(cardTypeCreateInput.shape))
+    .handler(({ context, input: { orgSlug: _, ...payload } }) => context.membership.createCardType(payload)),
+
   updateCardType: membershipAdmin
     .route({ method: "PATCH", path: "/orgs/{orgSlug}/memberships/card-types/{code}", tags })
     .input(orgInput.extend(cardTypePatchInput.shape))
     .handler(({ context, input: { orgSlug: _, ...patch } }) => context.membership.updateCardType(patch)),
+
+  deleteCardType: membershipAdmin
+    .route({ method: "DELETE", path: "/orgs/{orgSlug}/memberships/card-types/{code}", tags })
+    .input(orgInput.extend({ code: id }))
+    .output(z.void())
+    .handler(({ context, input }) => context.membership.deleteCardType(input.code)),
 
   listPendingPayment: membershipAdmin
     .route({ method: "GET", path: "/orgs/{orgSlug}/memberships/pending-payment", tags })
@@ -197,7 +209,11 @@ export const membershipsRouter = {
     .handler(async ({ context }) => {
       authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
       const profile = parseOrgProfile(await context.tenantDb.organization());
-      return profile.legalDocs ?? { statuteUrl: "", privacyPolicyUrl: "" };
+      return {
+        statuteUrl: profile.legalDocs?.statuteUrl ?? "",
+        privacyPolicyUrl: profile.legalDocs?.privacyPolicyUrl ?? "",
+        privacyNoticeVersion: profile.legalDocs?.privacyNoticeVersion ?? "",
+      };
     }),
 
   updateLegalDocsSettings: orgProcedure
@@ -206,6 +222,7 @@ export const membershipsRouter = {
       orgInput.extend({
         statuteUrl: optionalHttpUrl,
         privacyPolicyUrl: optionalHttpUrl,
+        privacyNoticeVersion: z.string().trim().max(32).default(""),
       }),
     )
     .handler(async ({ context, input }) => {
@@ -213,6 +230,7 @@ export const membershipsRouter = {
       const legalDocs = {
         statuteUrl: input.statuteUrl,
         privacyPolicyUrl: input.privacyPolicyUrl,
+        privacyNoticeVersion: input.privacyNoticeVersion,
       };
       await setBookkeepingSetting(context.db, context.actor.organizationId, "legalDocs", legalDocs);
       return legalDocs;

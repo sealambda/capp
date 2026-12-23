@@ -2,11 +2,12 @@ import {
   CONSENT_CHANNELS,
   CONSENT_SOURCES,
   CONTACT_CHANNELS,
+  parseOrgProfile,
   partyInput,
   partyListFilter,
   partyPatch,
   staffRole,
-  todayInRome,
+  todayInTimeZone,
   XLSX_MIME,
 } from "@capp/core";
 import { z } from "zod";
@@ -120,7 +121,8 @@ export const directoryRouter = {
     .output(downloadOutput)
     .handler(async ({ context, input }) => {
       const bytes = await context.directory.exportParties(input);
-      const name = `${input.orgSlug}-rubrica-saldi-${todayInRome()}.xlsx`;
+      const { timeZone } = parseOrgProfile(await context.tenantDb.organization());
+      const name = `${input.orgSlug}-rubrica-saldi-${todayInTimeZone(timeZone)}.xlsx`;
       return download(new File([bytes], name, { type: XLSX_MIME }));
     }),
   getParty: directory

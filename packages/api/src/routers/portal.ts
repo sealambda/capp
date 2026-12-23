@@ -29,7 +29,7 @@ export const portalRouter = {
     .input(personInput)
     .handler(({ context, input }) => context.portal.getDashboard(input.partyId)),
 
-  /** Self-service update of whitelisted contact details and photo consent. */
+  /** Self-service update of whitelisted contact details and consents. */
   updateProfile: portal
     .route({ method: "PATCH", path: "/orgs/{orgSlug}/me/profile", tags })
     .input(personInput.extend(portalProfilePatchSchema.shape))

@@ -27,6 +27,7 @@ const optionalHttpUrl = z
 const legalDocsSchema = z.object({
   statuteUrl: optionalHttpUrl,
   privacyPolicyUrl: optionalHttpUrl,
+  privacyNoticeVersion: z.string().trim().max(40),
 });
 
 export function BankTransferCard({ orgSlug }: { orgSlug: string }) {
@@ -120,6 +121,7 @@ export function LegalDocsCard({ orgSlug }: { orgSlug: string }) {
       initial={{
         statuteUrl: data.statuteUrl ?? "",
         privacyPolicyUrl: data.privacyPolicyUrl ?? "",
+        privacyNoticeVersion: data.privacyNoticeVersion ?? "",
       }}
       onSave={(values) => save.mutateAsync(values)}
     />
@@ -168,6 +170,9 @@ function LegalDocsForm({
                   placeholder="https://example.org/privacy"
                 />
               )}
+            </form.AppField>
+            <form.AppField name="privacyNoticeVersion">
+              {(field) => <field.TextField label={m.settings_privacy_version()} placeholder="2026-01" />}
             </form.AppField>
             <form.AppForm>
               <form.SubmitButton className="self-start">{m.save_changes()}</form.SubmitButton>

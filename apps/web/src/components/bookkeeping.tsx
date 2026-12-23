@@ -39,9 +39,9 @@ export type OpenItem = Awaited<ReturnType<AppRouterClient["bookkeeping"]["openIt
 /** A sentence as the title of a list row: read on a phone, so larger than the compact style's and never cut short. */
 export const row = "line-clamp-none font-normal text-sm";
 
-/** Today as a business date: the club keeps its books on Rome time, wherever the phone is. */
-export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
-export const thisYear = () => Number(today().slice(0, 4));
+/** Today as a business date in the given IANA time zone (defaulting to Europe/Rome). */
+export const today = (timeZone = "Europe/Rome") => new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+export const thisYear = (timeZone = "Europe/Rome") => Number(today(timeZone).slice(0, 4));
 
 /** After anything is recorded, every balance and list on screen may have changed. */
 export function useRefreshBooks() {

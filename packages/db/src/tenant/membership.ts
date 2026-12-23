@@ -69,6 +69,16 @@ export function createMembershipRepo(db: Db, organizationId: string) {
         )
         .orderBy(asc(memCardTypes.sortOrder), asc(memCardTypes.code)),
 
+    async insertCardType(row: Omit<CardTypeInsert, "organizationId" | "createdAt">) {
+      const inserted = await db
+        .insert(memCardTypes)
+        .values({ ...row, organizationId })
+        .returning()
+        .get();
+      const { organizationId: _o, createdAt: _c, ...rest } = inserted;
+      return rest;
+    },
+
     async updateCardType(
       code: string,
       patch: Partial<
@@ -97,6 +107,20 @@ export function createMembershipRepo(db: Db, organizationId: string) {
       const { organizationId: _o, createdAt: _c, ...rest } = updated;
       return rest;
     },
+
+    async deleteCardType(code: string) {
+      const deleted = await db
+        .delete(memCardTypes)
+        .where(and(eq(memCardTypes.organizationId, organizationId), eq(memCardTypes.code, code)))
+        .returning({ id: memCardTypes.id });
+      return deleted.length > 0;
+    },
+
+    countMembershipsByCardType: (code: string) =>
+      db.$count(
+        dirMemberships,
+        and(eq(dirMemberships.organizationId, organizationId), eq(dirMemberships.cardType, code)),
+      ),
 
     async listMedicalCerts(filter: { partyId?: string; status?: MedicalCertRow["status"] }) {
       const rows = await db

@@ -75,6 +75,7 @@ export const createServices = ({
       courses: tenantDb.courses,
       staff: createStaffAccess(auth, headers, actor.organizationId),
       crm: tenantDb.crm,
+      profile,
     }),
     crm: createCrmService({
       actor,

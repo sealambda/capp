@@ -79,7 +79,7 @@ const ID_KIND_TEXT: Record<string, () => string> = {
   vat_number: m.crm_id_vat_number,
   id_card: m.crm_id_id_card,
   passport: m.crm_id_passport,
-  patente_nautica: m.crm_id_patente_nautica,
+  licence: m.crm_id_licence,
   other: m.crm_id_other,
 };
 
@@ -345,7 +345,7 @@ export function IdentifiersEditor({
     onChange([
       ...items,
       {
-        kind: items.some((i) => i.kind === "codice_fiscale") ? "patente_nautica" : "codice_fiscale",
+        kind: items.some((i) => i.kind === "codice_fiscale") ? "id_card" : "codice_fiscale",
         value: "",
         issuer: "",
         issuedOn: "",

@@ -144,7 +144,8 @@ export function priceLabel(conditions: Record<string, string>, options: Options 
 }
 
 /** Integer cents → "€12.50" / "12,50 €". */
-export const formatCents = (cents: number, locale: string = getLocale()) => formatCurrency(cents / 100, "EUR", locale);
+export const formatCents = (cents: number, locale: string = getLocale(), currency = "EUR") =>
+  formatCurrency(cents / 100, currency, locale);
 
 /** A `YYYY-MM-DD` business date, which has no time zone: formatted as written. */
 export const formatDay = (

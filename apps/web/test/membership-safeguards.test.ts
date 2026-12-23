@@ -322,7 +322,7 @@ test("a member who changes one detail keeps the others", async () => {
     province: "CO",
   });
   const before = await mine();
-  await marco.portal.updateProfile({ ...acme, photoConsent: true });
+  await marco.portal.updateProfile({ ...acme, consents: [{ purposeCode: "photo_video", granted: true }] });
   expect(await mine()).toEqual(before);
   await marco.portal.updateProfile({ ...acme, city: "Lecco" });
   expect(await mine()).toEqual({ ...before, city: "Lecco" });
@@ -390,7 +390,7 @@ describe("the public form's limits", () => {
 test("two officers saving different settings at once both keep theirs", async () => {
   const metadata = () => scalar("select metadata from organization where id = 'org_acme'");
   const bank = { iban: "IT60X0542811101000000123456", accountHolder: 'Acme\'s "ASD"', bankName: "Banca" };
-  const docs = { statuteUrl: "https://example.org/statuto", privacyPolicyUrl: "" };
+  const docs = { statuteUrl: "https://example.org/statuto", privacyPolicyUrl: "", privacyNoticeVersion: "" };
   await env.DB.prepare("update organization set metadata = ? where id = 'org_acme'")
     .bind(JSON.stringify({ other: [1], bookkeeping: { taxCode: "95000000000" } }))
     .run();

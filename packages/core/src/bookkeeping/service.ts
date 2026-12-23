@@ -81,6 +81,7 @@ const profileOverrides = z
       .object({
         statuteUrl: z.string().trim().max(500).optional(),
         privacyPolicyUrl: z.string().trim().max(500).optional(),
+        privacyNoticeVersion: z.string().trim().max(40).optional(),
       })
       .optional(),
   })
