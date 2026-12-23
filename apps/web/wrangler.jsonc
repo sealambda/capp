@@ -8,6 +8,12 @@
   "observability": {
     "enabled": true
   },
+  "routes": [
+    {
+      "pattern": "capp.sealambda.cloud",
+      "custom_domain": true
+    }
+  ],
   // Production values. Local development overrides them from .dev.vars (copied from .env.example).
   // BETTER_AUTH_SECRET is a secret: `wrangler secret put BETTER_AUTH_SECRET`.
   "vars": {
