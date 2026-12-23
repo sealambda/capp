@@ -20,7 +20,7 @@ import type {
   PartyDirectoryPort,
   PartyRef,
 } from "./ports.ts";
-import { buildSplits, PRICE_KINDS, type priceInput, type pricePatch, priceView, sharesOf } from "./prices.ts";
+import { buildSplits, type priceInput, type pricePatch, priceView, sharesOf } from "./prices.ts";
 import { ACCOUNT } from "./primitives.ts";
 import { buildReceipt, receiptDocument } from "./receipts.ts";
 import {
@@ -453,6 +453,9 @@ export function createBookkeepingService(deps: {
         accounts
           .filter((account) => account.active && account.type === type)
           .map(({ code, name, defaultFiscalNature }) => ({ code, name, fiscalNature: defaultFiscalNature }));
+      const payableAccounts = accounts
+        .filter((account) => account.active && account.type === "liability" && account.subledgerKind === "ap")
+        .map(({ code, name }) => ({ code, name }));
       const allAccounts = accounts
         .filter((account) => account.active)
         .map(({ code, name, type, defaultFiscalNature }) => ({
@@ -476,6 +479,7 @@ export function createBookkeepingService(deps: {
         cardTypes: cardTypes.map(({ code, name, active }) => ({ code, name, active })),
         expenseAccounts: accountsOf("expense"),
         incomeAccounts: accountsOf("income"),
+        payableAccounts,
         allAccounts,
         federations: federations.map((fed) => ({ ...view(fed), code: fed.code ?? null })),
         self: self ? view(self) : null,
@@ -939,7 +943,7 @@ export function createBookkeepingService(deps: {
 
     /**
      * Adds a price, either cloned from an existing one (`from`, optionally retiring it with
-     * `replace`) or created from scratch using a `kind` preset.
+     * `replace`) or created from scratch with its account and tags.
      */
     async createPrice(input: z.output<typeof priceInput>) {
       requirePerson();
@@ -953,10 +957,44 @@ export function createBookkeepingService(deps: {
           throw new ValidationError("A price replaces another from a day it is in force on, or later");
         }
       }
-      const preset = input.kind ? PRICE_KINDS[input.kind] : undefined;
-      const defaultAccountCode = source?.defaultAccountCode ?? preset?.defaultAccountCode;
-      if (!defaultAccountCode) throw new ValidationError("Choose a price kind or copy an existing price");
+      const defaultAccountCode = input.defaultAccountCode ?? source?.defaultAccountCode;
+      if (!defaultAccountCode) throw new ValidationError("Choose an account or copy an existing price");
+      const accounts = await repo.listAccounts();
+      const byCode = new Map(accounts.filter((a) => a.active).map((a) => [a.code, a]));
+      const mainAccount = byCode.get(defaultAccountCode);
+      if (!mainAccount || (mainAccount.type !== "income" && mainAccount.type !== "expense")) {
+        throw new ValidationError(`"${defaultAccountCode}" is not an active income or expense account`);
+      }
+      const payableAccountCode =
+        input.payableAccountCode !== undefined ? input.payableAccountCode : (source?.payableAccountCode ?? null);
+      if (payableAccountCode) {
+        const payable = byCode.get(payableAccountCode);
+        if (payable?.type !== "liability" || payable.subledgerKind !== "ap") {
+          throw new ValidationError(`"${payableAccountCode}" is not an active payable account`);
+        }
+        if (mainAccount.type !== "expense") {
+          throw new ValidationError("Only an expense price may specify a payable account");
+        }
+      }
+      const commercialAccountCode =
+        input.commercialAccountCode !== undefined
+          ? input.commercialAccountCode
+          : (source?.commercialAccountCode ?? null);
+      if (commercialAccountCode) {
+        const commercial = byCode.get(commercialAccountCode);
+        if (commercial?.type !== "income") {
+          throw new ValidationError(`"${commercialAccountCode}" is not an active income account`);
+        }
+        if (mainAccount.type !== "income") {
+          throw new ValidationError("Only an income price may specify a commercial income account");
+        }
+      }
       const shares = input.shares ? await toShares(input.shares) : source ? sharesOf(source) : [];
+      if (shares.length > 0 && (mainAccount.type === "expense" || payableAccountCode)) {
+        throw new ValidationError("Expense prices cannot carry shares");
+      }
+      const resolvedTags = input.tags ?? (source ? parseJson<string[]>(source.tagsJson) : []);
+      if (resolvedTags.length === 0) throw new ValidationError("A price must have at least one tag");
       const price: PriceRow = {
         id: newId("prc"),
         code: input.code,
@@ -964,12 +1002,19 @@ export function createBookkeepingService(deps: {
         grossAmountCents: input.grossAmountCents,
         validFrom: input.validFrom,
         retiredOn: null,
-        tagsJson: input.tags ? JSON.stringify(input.tags) : (source?.tagsJson ?? JSON.stringify(preset?.tags ?? [])),
+        tagsJson: JSON.stringify(resolvedTags),
         conditionsJson: input.conditions ? JSON.stringify(input.conditions) : (source?.conditionsJson ?? "{}"),
         defaultAccountCode,
-        payableAccountCode: source ? source.payableAccountCode : (preset?.payableAccountCode ?? null),
-        commercialAccountCode: source ? source.commercialAccountCode : (preset?.commercialAccountCode ?? null),
-        commercialVatRateBps: source ? source.commercialVatRateBps : (preset?.commercialVatRateBps ?? 0),
+        payableAccountCode,
+        commercialAccountCode,
+        commercialVatRateBps:
+          input.commercialVatRateBps !== undefined
+            ? input.commercialVatRateBps
+            : source
+              ? source.commercialVatRateBps
+              : commercialAccountCode
+                ? 2200
+                : 0,
         splitsJson: buildSplits(input.grossAmountCents, shares),
       };
       await repo.insertPrice(price, input.replace && source ? source.code : undefined);
@@ -990,7 +1035,14 @@ export function createBookkeepingService(deps: {
       const nextGross = patch.grossAmountCents ?? price.grossAmountCents;
       let splitsJson = price.splitsJson;
       if (patch.shares !== undefined || patch.grossAmountCents !== undefined) {
-        splitsJson = buildSplits(nextGross, patch.shares ? await toShares(patch.shares) : sharesOf(price));
+        const nextShares = patch.shares ? await toShares(patch.shares) : sharesOf(price);
+        if (nextShares.length > 0) {
+          const account = (await repo.listAccounts()).find((a) => a.code === price.defaultAccountCode);
+          if (account?.type === "expense" || price.payableAccountCode) {
+            throw new ValidationError("Expense prices cannot carry shares");
+          }
+        }
+        splitsJson = buildSplits(nextGross, nextShares);
       }
       const changes = {
         ...(patch.name !== undefined ? { name: patch.name } : {}),

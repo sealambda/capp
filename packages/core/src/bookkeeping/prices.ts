@@ -11,54 +11,6 @@ export const sharesOf = (price: PriceRow): PriceShare[] =>
   parseJson<PriceShare[]>(price.splitsJson ?? "[]").filter((share) => "partyId" in share || "partyCode" in share);
 const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
 
-/** Preset account/tag/VAT mappings when creating a price from scratch. */
-export const PRICE_KINDS = {
-  card: {
-    tags: ["tessera"],
-    defaultAccountCode: "4010",
-    payableAccountCode: null,
-    commercialAccountCode: null,
-    commercialVatRateBps: 0,
-  },
-  licence_course: {
-    tags: ["corso", "patente"],
-    defaultAccountCode: "4020",
-    payableAccountCode: null,
-    commercialAccountCode: null,
-    commercialVatRateBps: 0,
-  },
-  sailing_course: {
-    tags: ["corso", "vela"],
-    defaultAccountCode: "4030",
-    payableAccountCode: null,
-    commercialAccountCode: null,
-    commercialVatRateBps: 0,
-  },
-  outing: {
-    tags: ["uscita"],
-    defaultAccountCode: "4030",
-    payableAccountCode: null,
-    commercialAccountCode: "4110",
-    commercialVatRateBps: 2200,
-  },
-  rental: {
-    tags: ["noleggio"],
-    defaultAccountCode: "4040",
-    payableAccountCode: null,
-    commercialAccountCode: "4110",
-    commercialVatRateBps: 2200,
-  },
-  instructor_reimbursement: {
-    tags: ["rimborso-uscita"],
-    defaultAccountCode: "5010",
-    payableAccountCode: "2010",
-    commercialAccountCode: null,
-    commercialVatRateBps: 0,
-  },
-} as const;
-
-export type PriceKind = keyof typeof PRICE_KINDS;
-
 /** In force on `date`: started, and not retired yet (`retiredOn` is the first day it no longer is). */
 export const inForce = (price: { validFrom: string; retiredOn: string | null }, date: string) =>
   price.validFrom <= date && (price.retiredOn === null || date < price.retiredOn);
@@ -143,25 +95,40 @@ const tags = z
 const conditions = z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(64));
 const cents = z.number().int().positive().max(1_000_000_000);
 const shareCents = z.number().int().nonnegative().max(1_000_000_000);
-const priceKindKeys = Object.keys(PRICE_KINDS) as [PriceKind, ...PriceKind[]];
+const accountCode = z.string().regex(/^\d{4}$/);
 
 export function checkPriceInput(
-  value: { from?: string | undefined; kind?: PriceKind | undefined; replace?: boolean | undefined },
+  value: {
+    from?: string | undefined;
+    defaultAccountCode?: string | undefined;
+    tags?: readonly string[] | undefined;
+    replace?: boolean | undefined;
+  },
   ctx: z.RefinementCtx,
 ): void {
-  if (!value.from && !value.kind) {
-    ctx.addIssue({ code: "custom", path: ["kind"], message: "Choose a price kind or copy an existing price" });
+  if (!value.from && !value.defaultAccountCode) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["defaultAccountCode"],
+      message: "Choose an account or copy an existing price",
+    });
+  }
+  if (!value.from && (!value.tags || value.tags.length === 0)) {
+    ctx.addIssue({ code: "custom", path: ["tags"], message: "Add at least one tag when creating a price" });
   }
   if (value.replace && !value.from) {
     ctx.addIssue({ code: "custom", path: ["replace"], message: "Only a copied price can replace its source" });
   }
 }
 
-/** A new price: either cloned from an existing one (`from`) or created from scratch with a `kind` preset. */
+/** A new price: either cloned from an existing one (`from`) or created from scratch with its account & tags. */
 export const priceInput = z
   .object({
     from: z.string().min(1).max(64).optional(),
-    kind: z.enum(priceKindKeys).optional(),
+    defaultAccountCode: accountCode.optional(),
+    payableAccountCode: accountCode.nullable().optional(),
+    commercialAccountCode: accountCode.nullable().optional(),
+    commercialVatRateBps: z.number().int().min(0).max(10_000).optional(),
     code: z
       .string()
       .trim()

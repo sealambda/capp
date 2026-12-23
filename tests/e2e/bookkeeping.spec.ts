@@ -361,7 +361,7 @@ test("a partner school is owed its part of a course, and less when a student dro
   const course = (await pickers.json()).courses.find((row: { code: string }) => row.code === "PAT-2026-10");
   const price = `PAT-${suffix}`.toUpperCase();
   await post("/bookkeeping/prices", {
-    kind: "licence_course",
+    defaultAccountCode: "4020",
     code: price,
     name: `Patente ${suffix}`,
     grossAmountCents: 70_000,

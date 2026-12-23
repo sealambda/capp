@@ -169,6 +169,7 @@ export const bookkeepingRouter = {
         cardTypes: z.array(named.extend({ active: z.boolean() })),
         expenseAccounts: z.array(named.extend({ fiscalNature: z.string() })),
         incomeAccounts: z.array(named.extend({ fiscalNature: z.string() })),
+        payableAccounts: z.array(named),
         allAccounts: z.array(named.extend({ type: z.string(), fiscalNature: z.string() })),
         federations: z.array(pickedParty.extend({ code: z.string().nullable() })),
         /** The caller's own party, when their login is linked to one. */

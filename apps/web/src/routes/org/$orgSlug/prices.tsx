@@ -150,13 +150,14 @@ function PricesPage() {
             </DialogTitle>
           </DialogHeader>
           {editing?.mode === "create" && (
-            <NewPriceForm orgSlug={orgSlug} federations={pickers.federations} onDone={() => setEditing(null)} />
+            <NewPriceForm orgSlug={orgSlug} pickers={pickers} knownTags={tags} onDone={() => setEditing(null)} />
           )}
           {editing?.mode === "copy" && (
             <NewPriceForm
               orgSlug={orgSlug}
               source={editing.price}
-              federations={pickers.federations}
+              pickers={pickers}
+              knownTags={tags}
               onDone={() => setEditing(null)}
             />
           )}

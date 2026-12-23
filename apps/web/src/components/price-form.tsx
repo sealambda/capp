@@ -1,6 +1,5 @@
 import type { AppRouterClient } from "@capp/api";
-import { PRICE_KINDS } from "@capp/api/schemas";
-import { formatCents } from "@capp/i18n/bookkeeping";
+import { formatCents, optionLabel } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
 import { Checkbox } from "@capp/ui/components/checkbox";
@@ -17,20 +16,12 @@ import { submit, useAppForm } from "~/components/form.tsx";
 import { isRetired, type Price } from "~/components/price-table.tsx";
 import { client } from "~/lib/orpc.ts";
 
-type Federation = Awaited<ReturnType<AppRouterClient["bookkeeping"]["getPickers"]>>["federations"][number];
-
-type PriceKind = keyof typeof PRICE_KINDS;
+type Pickers = Awaited<ReturnType<AppRouterClient["bookkeeping"]["getPickers"]>>;
+type Federation = Pickers["federations"][number];
 
 type ShareDraft = { partyId: string; name: string; amountCents: number | undefined };
 
-const KIND_LABELS: Record<PriceKind, () => string> = {
-  card: m.bk_prices_kind_card,
-  licence_course: m.bk_prices_kind_licence_course,
-  sailing_course: m.bk_prices_kind_sailing_course,
-  outing: m.bk_prices_kind_outing,
-  rental: m.bk_prices_kind_rental,
-  instructor_reimbursement: m.bk_prices_kind_instructor_reimbursement,
-};
+const VAT_RATES = ["2200", "1000", "500", "400", "0"] as const;
 
 const splitTags = (text: string) =>
   text
@@ -153,7 +144,11 @@ const sharesFit = ({ amount, shares }: { amount: number; shares: ShareDraft[] })
 
 const newPriceSchema = z
   .object({
-    kind: z.string(),
+    defaultAccountCode: z.string(),
+    payableAccountCode: z.string(),
+    hasCommercial: z.boolean(),
+    commercialAccountCode: z.string(),
+    commercialVatRateBps: z.string(),
     code: z
       .string()
       .trim()
@@ -171,43 +166,72 @@ const newPriceSchema = z
 export function NewPriceForm({
   orgSlug,
   source,
-  federations,
+  pickers,
+  knownTags,
   onDone,
 }: {
   orgSlug: string;
   source?: Price;
-  federations: Federation[];
+  pickers: Pickers;
+  knownTags: string[];
   onDone: () => void;
 }) {
   const refresh = useRefreshBooks();
   const replaceId = useId();
-  const kindId = useId();
+  const accountId = useId();
+  const payableId = useId();
+  const commercialToggleId = useId();
+  const commercialAccountId = useId();
+  const commercialVatId = useId();
+  const commercialAccounts = pickers.incomeAccounts.filter((account) => account.fiscalNature === "commercial");
+  const defaultIncomeCode =
+    pickers.incomeAccounts.find((account) => account.fiscalNature === "institutional")?.code ??
+    pickers.incomeAccounts[0]?.code ??
+    "";
 
   const form = useAppForm({
     defaultValues: {
-      kind: "sailing_course" as string,
+      defaultAccountCode: defaultIncomeCode,
+      payableAccountCode: "",
+      hasCommercial: false,
+      commercialAccountCode: commercialAccounts[0]?.code ?? "",
+      commercialVatRateBps: "2200",
       code: "",
       name: source?.name ?? "",
       amount: source?.grossAmountCents as number | undefined,
       validFrom: source ? ([today(), source.validFrom].sort().at(-1) ?? today()) : today(),
-      tags: source ? source.tags.join(", ") : PRICE_KINDS.sailing_course.tags.join(", "),
+      tags: source ? source.tags.join(", ") : "",
       conditions: source ? formatConditions(source.conditions) : "",
       shares: (source?.shares ?? []) as ShareDraft[],
       replace: source ? !isRetired(source) : false,
     },
     validators: { onChange: newPriceSchema },
     onSubmit: async ({ value }) => {
+      const expenseSelected = !source && pickers.expenseAccounts.some((a) => a.code === value.defaultAccountCode);
       try {
         const created = await client.bookkeeping.createPrice({
           orgSlug,
-          ...(source ? { from: source.code } : { kind: value.kind as PriceKind }),
+          ...(source
+            ? { from: source.code }
+            : {
+                defaultAccountCode: value.defaultAccountCode,
+                ...(expenseSelected && value.payableAccountCode
+                  ? { payableAccountCode: value.payableAccountCode }
+                  : {}),
+                ...(!expenseSelected && value.hasCommercial && value.commercialAccountCode
+                  ? {
+                      commercialAccountCode: value.commercialAccountCode,
+                      commercialVatRateBps: Number(value.commercialVatRateBps),
+                    }
+                  : {}),
+              }),
           code: value.code,
           name: value.name,
           grossAmountCents: value.amount ?? 0,
           validFrom: value.validFrom,
           tags: splitTags(value.tags),
           conditions: parseConditions(value.conditions),
-          shares: sharesPayload(value.shares),
+          shares: expenseSelected ? {} : sharesPayload(value.shares),
           replace: source ? value.replace : false,
         });
         await refresh();
@@ -218,37 +242,138 @@ export function NewPriceForm({
       }
     },
   });
-  const amount = useStore(form.store, (state) => state.values.amount);
+  const values = useStore(form.store, (state) => state.values);
   const attempted = useStore(form.store, (state) => state.submissionAttempts > 0);
-  const kindKeys = Object.keys(PRICE_KINDS) as PriceKind[];
+  const isExpense = !source && pickers.expenseAccounts.some((a) => a.code === values.defaultAccountCode);
+
+  const toggleTag = (tag: string) => {
+    const current = splitTags(values.tags);
+    const next = current.includes(tag) ? current.filter((t) => t !== tag) : [...current, tag];
+    form.setFieldValue("tags", next.join(", "));
+  };
 
   return (
     <form onSubmit={submit(form)} noValidate>
       <FieldGroup>
         {!source && (
-          <form.AppField name="kind">
+          <form.AppField name="defaultAccountCode">
             {(field) => (
               <Field>
-                <FieldLabel htmlFor={kindId}>{m.bk_prices_kind()}</FieldLabel>
+                <FieldLabel htmlFor={accountId}>{m.bk_prices_account()}</FieldLabel>
                 <NativeSelect
-                  id={kindId}
+                  id={accountId}
                   className="w-full"
                   value={field.state.value}
                   onChange={(event) => {
-                    const nextKind = event.target.value as PriceKind;
-                    field.handleChange(nextKind);
-                    form.setFieldValue("tags", PRICE_KINDS[nextKind].tags.join(", "));
+                    const nextCode = event.target.value;
+                    field.handleChange(nextCode);
+                    const nextExpense = pickers.expenseAccounts.some((a) => a.code === nextCode);
+                    if (nextExpense) {
+                      form.setFieldValue("hasCommercial", false);
+                      form.setFieldValue("shares", []);
+                    } else {
+                      form.setFieldValue("payableAccountCode", "");
+                    }
                   }}
                 >
-                  {kindKeys.map((key) => (
-                    <NativeSelectOption key={key} value={key}>
-                      {KIND_LABELS[key]()}
+                  <optgroup label={m.bk_prices_account_income()}>
+                    {pickers.incomeAccounts.map((account) => (
+                      <NativeSelectOption key={account.code} value={account.code}>
+                        {account.name}
+                      </NativeSelectOption>
+                    ))}
+                  </optgroup>
+                  <optgroup label={m.bk_prices_account_expense()}>
+                    {pickers.expenseAccounts.map((account) => (
+                      <NativeSelectOption key={account.code} value={account.code}>
+                        {account.name}
+                      </NativeSelectOption>
+                    ))}
+                  </optgroup>
+                </NativeSelect>
+              </Field>
+            )}
+          </form.AppField>
+        )}
+        {isExpense && pickers.payableAccounts.length > 0 && (
+          <form.AppField name="payableAccountCode">
+            {(field) => (
+              <Field>
+                <FieldLabel htmlFor={payableId}>{m.bk_prices_payable_account()}</FieldLabel>
+                <NativeSelect
+                  id={payableId}
+                  className="w-full"
+                  value={field.state.value}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                >
+                  <NativeSelectOption value="">—</NativeSelectOption>
+                  {pickers.payableAccounts.map((account) => (
+                    <NativeSelectOption key={account.code} value={account.code}>
+                      {account.name}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
               </Field>
             )}
           </form.AppField>
+        )}
+        {!source && !isExpense && commercialAccounts.length > 0 && (
+          <>
+            <form.AppField name="hasCommercial">
+              {(field) => (
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id={commercialToggleId}
+                    checked={field.state.value}
+                    onCheckedChange={(checked) => field.handleChange(checked === true)}
+                  />
+                  <FieldLabel htmlFor={commercialToggleId}>{m.bk_prices_commercial()}</FieldLabel>
+                </Field>
+              )}
+            </form.AppField>
+            {values.hasCommercial && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <form.AppField name="commercialAccountCode">
+                  {(field) => (
+                    <Field>
+                      <FieldLabel htmlFor={commercialAccountId}>{m.bk_prices_commercial_account()}</FieldLabel>
+                      <NativeSelect
+                        id={commercialAccountId}
+                        className="w-full"
+                        value={field.state.value}
+                        onChange={(event) => field.handleChange(event.target.value)}
+                      >
+                        {commercialAccounts.map((account) => (
+                          <NativeSelectOption key={account.code} value={account.code}>
+                            {account.name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                </form.AppField>
+                <form.AppField name="commercialVatRateBps">
+                  {(field) => (
+                    <Field>
+                      <FieldLabel htmlFor={commercialVatId}>{m.bk_prices_commercial_vat()}</FieldLabel>
+                      <NativeSelect
+                        id={commercialVatId}
+                        className="w-full"
+                        value={field.state.value}
+                        onChange={(event) => field.handleChange(event.target.value)}
+                      >
+                        {VAT_RATES.map((rate) => (
+                          <NativeSelectOption key={rate} value={rate}>
+                            {optionLabel(rate)}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                </form.AppField>
+              </div>
+            )}
+          </>
         )}
         <form.AppField name="code">
           {(field) => (
@@ -269,18 +394,20 @@ export function NewPriceForm({
             />
           )}
         </form.AppField>
-        <form.AppField name="shares">
-          {(field) => (
-            <SharesEditor
-              orgSlug={orgSlug}
-              grossCents={amount}
-              shares={field.state.value}
-              federations={federations}
-              attempted={attempted}
-              onChange={field.handleChange}
-            />
-          )}
-        </form.AppField>
+        {!isExpense && (
+          <form.AppField name="shares">
+            {(field) => (
+              <SharesEditor
+                orgSlug={orgSlug}
+                grossCents={values.amount}
+                shares={field.state.value}
+                federations={pickers.federations}
+                attempted={attempted}
+                onChange={field.handleChange}
+              />
+            )}
+          </form.AppField>
+        )}
         <form.AppField name="validFrom">
           {(field) => <field.TextField label={m.bk_prices_valid_from()} type="date" />}
         </form.AppField>
@@ -289,6 +416,24 @@ export function NewPriceForm({
             <>
               <field.TextField label={m.bk_prices_tags_field()} />
               <FieldDescription>{m.bk_prices_tags_hint()}</FieldDescription>
+              {knownTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {knownTags.map((tag) => {
+                    const active = splitTags(values.tags).includes(tag);
+                    return (
+                      <Button
+                        key={tag}
+                        type="button"
+                        size="sm"
+                        variant={active ? "secondary" : "outline"}
+                        onClick={() => toggleTag(tag)}
+                      >
+                        {tag}
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
         </form.AppField>

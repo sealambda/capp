@@ -84,10 +84,11 @@ test("everyone sees the prices, without accounts; owners and admins manage them"
   }
   expect(await priceOf("VELA-BASE-2040")).toBeUndefined();
 
-  // Admin (Sara) can create from scratch, edit amount & shares, and delete.
+  // Admin (Sara) can create from scratch using account codes & tags, edit amount & shares, and delete.
   const created = await create(
     {
-      kind: "card",
+      defaultAccountCode: "4010",
+      tags: ["tessera"],
       code: "TESSERA-TEST-ADMIN",
       name: "Tessera test admin",
       grossAmountCents: 4000,
@@ -193,7 +194,7 @@ test("a share is owed whatever amount is charged, and whether the price is picke
   const [course] = await rows<{ id: string }>("select id from crs_courses where code = 'PAT-2026-10'");
   // Tagged `patente` only: nothing but the variant leads to it.
   await create({
-    kind: "licence_course",
+    defaultAccountCode: "4020",
     code: "PAT-2042-SHARED",
     name: "Patente 2042",
     grossAmountCents: 70_000,
@@ -238,6 +239,25 @@ test("what does not fit is refused and changes nothing", async () => {
     { ...uisp, grossAmountCents: 0 },
     { ...uisp, grossAmountCents: 3000, code: "with space" },
     { ...uisp, grossAmountCents: 3000, validFrom: "01/01/2041" },
+    // Unknown account, expense price with shares, or missing tags.
+    {
+      defaultAccountCode: "9999",
+      tags: ["corso"],
+      code: "BAD-ACC",
+      name: "x",
+      grossAmountCents: 3000,
+      validFrom: "2041-01-01",
+    },
+    {
+      defaultAccountCode: "5010",
+      payableAccountCode: "2010",
+      tags: ["rimborso-uscita"],
+      code: "BAD-EXP-SHARE",
+      name: "x",
+      grossAmountCents: 3000,
+      validFrom: "2041-01-01",
+      shares: { [uispId]: 100 },
+    },
     { ...uisp, grossAmountCents: 3000, validFrom: "2025-12-31", replace: true },
   ]) {
     await expect(create(input)).rejects.toMatchObject(invalid);
@@ -253,7 +273,8 @@ test("what does not fit is refused and changes nothing", async () => {
 test("a supplier's share is a cost: officers and auditors see it, instructors do not", async () => {
   const code = "PAT-2043-PARTNER";
   const created = await create({
-    kind: "licence_course",
+    defaultAccountCode: "4020",
+    tags: ["corso", "patente"],
     code,
     name: "Patente con scuola partner",
     grossAmountCents: 70_000,

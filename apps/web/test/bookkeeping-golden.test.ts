@@ -1113,7 +1113,8 @@ describe("golden scenarios", () => {
     const partner = await actors.person("Scuola Nautica Partner", { tags: ["supplier"] });
     await alice.bookkeeping.createPrice({
       ...acme,
-      kind: "licence_course",
+      defaultAccountCode: "4020",
+      tags: ["corso", "patente"],
       code: "PAT-2028-PARTNER",
       name: "Patente 2028 con scuola partner",
       grossAmountCents: 70_000,
