@@ -3,13 +3,13 @@ import { buildXlsx } from "../bookkeeping/exports/xlsx.ts";
 import type { OrgProfilePort } from "../bookkeeping/ports.ts";
 import { todayInTimeZone } from "../bookkeeping/types.ts";
 import type { DirectoryAdminPort } from "../directory/ports.ts";
-import { NotFoundError } from "../errors.ts";
+import { ConflictError, NotFoundError } from "../errors.ts";
 import { type Actor, authorize } from "../rbac.ts";
 import type { CrmRepo } from "./ports.ts";
 import { audienceSheet, buildAudienceCsv, evaluateSegment, type SegmentCandidate } from "./segments.ts";
 import type { consentPurposeInput, segmentInput, segmentPreviewInput } from "./types.ts";
 
-function groupByParty<T extends { partyId: string }>(rows: readonly T[]): Map<string, T[]> {
+export function groupByParty<T extends { partyId: string }>(rows: readonly T[]): Map<string, T[]> {
   const map = new Map<string, T[]>();
   for (const row of rows) {
     const list = map.get(row.partyId) ?? [];
@@ -76,14 +76,17 @@ export function createCrmService(deps: {
   };
 
   return {
-    async listConsentPurposes(activeOnly = false) {
+    async listConsentPurposes() {
       authorize(actor, "crm:read", organization);
-      return crm.listConsentPurposes(activeOnly);
+      return crm.listConsentPurposes();
     },
 
     async saveConsentPurpose(input: z.output<typeof consentPurposeInput>) {
       authorize(actor, "crm:manage", organization);
-      return crm.saveConsentPurpose(input);
+      const saved = await crm.saveConsentPurpose(input);
+      if (saved) return saved;
+      if (input.id) throw new NotFoundError("Consent purpose not found");
+      throw new ConflictError(`There is already a consent purpose with the code "${input.code}"`);
     },
 
     async listSegments() {

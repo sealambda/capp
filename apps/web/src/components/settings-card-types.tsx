@@ -17,7 +17,7 @@ import { client, orpc } from "~/lib/orpc.ts";
 
 export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
   const queryClient = useQueryClient();
-  const options = orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug, activeOnly: false } });
+  const options = orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug } });
   const { data: cardTypes } = useQuery(options);
   const { data: pickers } = useQuery(orpc.bookkeeping.getPickers.queryOptions({ input: { orgSlug } }));
   const federations = pickers?.federations.filter((f) => Boolean(f.code)) ?? [];

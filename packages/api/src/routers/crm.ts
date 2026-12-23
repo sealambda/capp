@@ -13,8 +13,8 @@ const crm = orgProcedure.use(({ context, next }) => next({ context: { crm: creat
 export const crmRouter = {
   listConsentPurposes: crm
     .route({ method: "GET", path: `${base}/consent-purposes`, tags })
-    .input(orgInput.extend({ activeOnly: z.boolean().default(false) }))
-    .handler(({ context, input }) => context.crm.listConsentPurposes(input.activeOnly)),
+    .input(orgInput)
+    .handler(({ context }) => context.crm.listConsentPurposes()),
 
   saveConsentPurpose: crm
     .route({ method: "POST", path: `${base}/consent-purposes`, tags })

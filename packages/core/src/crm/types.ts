@@ -74,10 +74,20 @@ export const partyIdentifierInput = z
     value: val.kind === "codice_fiscale" || val.kind === "vat_number" ? val.value.toUpperCase() : val.value,
   }));
 
+/** In a patch, a field left out stays as it is and an empty one is cleared. */
+const patchText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v || null));
+
 export const memberRecordInput = z.object({
-  guardianName: optText(120),
-  initiative: optText(200),
-  privacyNoticeVersion: optText(32),
+  guardianName: patchText(120),
+  initiative: patchText(200),
+  privacyNoticeVersion: patchText(32),
 });
 
 export const partyConsentInput = z.object({

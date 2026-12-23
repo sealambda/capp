@@ -42,8 +42,8 @@ function AudiencesPage() {
   const segmentsQuery = useQuery(segmentsOptions);
   const templatesQuery = useQuery(orpc.courses.listTemplates.queryOptions({ input: { orgSlug } }));
   const coursesQuery = useQuery(orpc.courses.listCourses.queryOptions({ input: { orgSlug } }));
-  const cardsQuery = useQuery(orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug, activeOnly: false } }));
-  const purposesQuery = useQuery(orpc.crm.listConsentPurposes.queryOptions({ input: { orgSlug, activeOnly: false } }));
+  const cardsQuery = useQuery(orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug } }));
+  const purposesQuery = useQuery(orpc.crm.listConsentPurposes.queryOptions({ input: { orgSlug } }));
 
   const [segmentId, setSegmentId] = useState<string | undefined>(undefined);
   const [name, setName] = useState("");

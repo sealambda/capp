@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, like, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { newId } from "../id.ts";
@@ -7,6 +7,8 @@ import { listPeople } from "../memberships.ts";
 import {
   dirMemberships,
   dirParties,
+  dirPartyAddresses,
+  dirPartyConsents,
   dirPartyContacts,
   dirPartyGrants,
   dirPartyIdentifiers,
@@ -14,6 +16,8 @@ import {
   invitation,
   member,
   memMedicalCertificates,
+  memMemberRecords,
+  memRequests,
   user,
 } from "../schema.ts";
 
@@ -256,6 +260,16 @@ export function createDirectoryRepo(db: Db, organizationId: string) {
     ];
   };
 
+  /** The join requests about a person: the one they came with, and settled ones that only looked like them. */
+  const requestsAbout = (partyId: string) =>
+    and(
+      eq(memRequests.organizationId, organizationId),
+      or(
+        eq(memRequests.partyId, partyId),
+        and(isNull(memRequests.partyId), eq(memRequests.matchedPartyId, partyId), ne(memRequests.status, "submitted")),
+      ),
+    );
+
   return {
     getPartyById: (partyId: string) => findParty(eq(dirParties.id, partyId)),
     getPartyByUserId: (userId: string) => findParty(eq(dirParties.userId, userId)),
@@ -419,6 +433,67 @@ export function createDirectoryRepo(db: Db, organizationId: string) {
         ...identifierWrites(partyId, "vat_number", vatNumber, identifiers),
       ]);
       return findParty(eq(dirParties.id, partyId));
+    },
+
+    /** The stored files that go with a person: certificates and what their join requests carried. */
+    async listPersonFiles(partyId: string) {
+      const [certs, requests] = await Promise.all([
+        db
+          .select({ key: memMedicalCertificates.fileStorageKey })
+          .from(memMedicalCertificates)
+          .where(
+            and(eq(memMedicalCertificates.organizationId, organizationId), eq(memMedicalCertificates.partyId, partyId)),
+          ),
+        db
+          .select({ pdf: memRequests.signedPdfStorageKey, cert: memRequests.medicalCertStorageKey })
+          .from(memRequests)
+          .where(requestsAbout(partyId)),
+      ]);
+      const keys = [...certs.map(({ key }) => key), ...requests.flatMap(({ pdf, cert }) => [pdf, cert])];
+      return [...new Set(keys)].flatMap((key) => key ?? []);
+    },
+
+    /** Clears a person's private data, all of it or none, and archives them: their name and tax code stay. */
+    async erasePerson(partyId: string) {
+      const theirs = (table: { organizationId: AnySQLiteColumn; partyId: AnySQLiteColumn }) =>
+        and(eq(table.organizationId, organizationId), eq(table.partyId, partyId));
+      const emails = db
+        .select({ email: dirPartyContacts.value })
+        .from(dirPartyContacts)
+        .where(and(theirs(dirPartyContacts), eq(dirPartyContacts.channel, "email")));
+      await db.batch([
+        db
+          .update(dirParties)
+          .set({
+            userId: null,
+            birthDate: null,
+            birthPlace: null,
+            birthProvince: null,
+            notes: null,
+            crmTagsJson: "[]",
+            active: false,
+          })
+          .where(and(inTenant, eq(dirParties.id, partyId))),
+        // Old invitations hold the address too; found through the contacts, so before those go.
+        db
+          .delete(invitation)
+          .where(
+            and(
+              eq(invitation.organizationId, organizationId),
+              inArray(invitation.email, emails),
+              or(ne(invitation.status, "pending"), lte(invitation.expiresAt, new Date())),
+            ),
+          ),
+        db.delete(dirPartyContacts).where(theirs(dirPartyContacts)),
+        db.delete(dirPartyAddresses).where(theirs(dirPartyAddresses)),
+        db
+          .delete(dirPartyIdentifiers)
+          .where(and(theirs(dirPartyIdentifiers), ne(dirPartyIdentifiers.kind, "codice_fiscale"))),
+        db.delete(dirPartyConsents).where(theirs(dirPartyConsents)),
+        db.delete(memMemberRecords).where(theirs(memMemberRecords)),
+        db.delete(memMedicalCertificates).where(theirs(memMedicalCertificates)),
+        db.delete(memRequests).where(requestsAbout(partyId)),
+      ]);
     },
 
     /** Links a login to the party, or unlinks it with `null`. */

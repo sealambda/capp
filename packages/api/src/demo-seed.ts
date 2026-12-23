@@ -127,6 +127,8 @@ function createHarness(db: Db, storage: StoragePort) {
       repo: tenantDb.bookkeeping,
       courses: tenantDb.courses,
       staff: staffFor(actor.userId),
+      crm: tenantDb.crm,
+      profile,
     });
     const courses = createCoursesService({
       actor,

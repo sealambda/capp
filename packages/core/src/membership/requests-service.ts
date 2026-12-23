@@ -14,6 +14,7 @@ import { shareParty } from "../directory/service.ts";
 import { ConflictError, NotFoundError, rethrowPartyError, ValidationError } from "../errors.ts";
 import type { EmailPort, StoragePort, WaitUntilFn } from "../ports.ts";
 import { type Actor, authorize } from "../rbac.ts";
+import { storeWithFiles } from "../storage.ts";
 import {
   cardPricesByType,
   computeCardValidity,
@@ -71,7 +72,7 @@ export async function getOrgJoinOfferings(deps: {
   membership: Pick<MembershipRepo, "listCardTypes">;
   bookkeeping: Pick<BookkeepingRepo, "listPrices">;
   profile: OrgProfilePort;
-  crm?: Pick<CrmRepo, "listConsentPurposes">;
+  crm: Pick<CrmRepo, "listConsentPurposes">;
   now?: () => number;
 }) {
   const orgProfile = await deps.profile.getProfile();
@@ -79,7 +80,7 @@ export async function getOrgJoinOfferings(deps: {
   const [cardTypes, prices, consentPurposes] = await Promise.all([
     deps.membership.listCardTypes(true),
     deps.bookkeeping.listPrices(on),
-    deps.crm ? deps.crm.listConsentPurposes(true) : Promise.resolve([]),
+    deps.crm.listConsentPurposes(true),
   ]);
   const cardPrices = cardPricesByType(prices);
   return {
@@ -146,41 +147,28 @@ export async function submitMembershipRequest(deps: {
   for (const card of cardTypes) if (requestedCards.includes(card.code)) computeCardValidity(card, seasonYear, on);
   const requestId = newId("mrq");
 
-  // Upload optional signed PDF and medical certificate privately in tenant storage.
+  // Everything that can be refused comes before the first file is stored.
+  const files: Parameters<typeof storeWithFiles>[1] = [];
+  const decode = (base64Data: string, invalid: string) => {
+    try {
+      return decodeBase64File(base64Data);
+    } catch (error) {
+      throw new ValidationError(error instanceof Error ? error.message : invalid);
+    }
+  };
   let signedPdfStorageKey: string | null = null;
   if (payload.signedPdf) {
-    let bytes: ArrayBuffer;
-    try {
-      bytes = decodeBase64File(payload.signedPdf.base64Data);
-    } catch (error) {
-      throw new ValidationError(error instanceof Error ? error.message : "Invalid signed PDF");
-    }
+    const bytes = decode(payload.signedPdf.base64Data, "Invalid signed PDF");
     signedPdfStorageKey = `requests/${requestId}/signed.pdf`;
-    await storage.put(signedPdfStorageKey, bytes, { contentType: "application/pdf" });
+    files.push({ key: signedPdfStorageKey, bytes, contentType: "application/pdf" });
   }
-
   let medicalCertStorageKey: string | null = null;
-  let medicalCertFileName: string | null = null;
-  let medicalCertMimeType: string | null = null;
-  let medicalCertIssuedOn: string | null = null;
-  let medicalCertKind: "non_agonistico" | "agonistico" | null = null;
-  if (payload.medicalCert) {
-    if (payload.medicalCert.issuedOn > on) {
-      throw new ValidationError("Certificate issue date cannot be in the future");
-    }
-    let bytes: ArrayBuffer;
-    try {
-      bytes = decodeBase64File(payload.medicalCert.base64Data);
-    } catch (error) {
-      throw new ValidationError(error instanceof Error ? error.message : "Invalid medical certificate file");
-    }
-    const ext = extensionForMime(payload.medicalCert.mimeType);
-    medicalCertStorageKey = `requests/${requestId}/medical-cert.${ext}`;
-    medicalCertFileName = payload.medicalCert.fileName;
-    medicalCertMimeType = payload.medicalCert.mimeType;
-    medicalCertIssuedOn = payload.medicalCert.issuedOn;
-    medicalCertKind = payload.medicalCert.kind;
-    await storage.put(medicalCertStorageKey, bytes, { contentType: payload.medicalCert.mimeType });
+  const { medicalCert } = payload;
+  if (medicalCert) {
+    if (medicalCert.issuedOn > on) throw new ValidationError("Certificate issue date cannot be in the future");
+    const bytes = decode(medicalCert.base64Data, "Invalid medical certificate file");
+    medicalCertStorageKey = `requests/${requestId}/medical-cert.${extensionForMime(medicalCert.mimeType)}`;
+    files.push({ key: medicalCertStorageKey, bytes, contentType: medicalCert.mimeType });
   }
 
   // Silent server-side matching (never leaked in the HTTP response).
@@ -193,24 +181,35 @@ export async function submitMembershipRequest(deps: {
   // Store applicant data without raw base64 blobs.
   const { signedPdf: _p, medicalCert: _m, ...cleanPayload } = payload;
   const applicant: StoredApplicant = { ...cleanPayload, ...(deps.locale ? { locale: deps.locale } : {}) };
-  const row = await membership.insertRequest({
-    id: requestId,
-    kind: "join",
-    status: "submitted",
-    matchedPartyId,
-    matchReason,
-    seasonYear,
-    requestedCardsJson: JSON.stringify(requestedCards),
-    applicantPayloadJson: JSON.stringify(applicant),
-    signedPdfStorageKey,
-    medicalCertStorageKey,
-    medicalCertFileName,
-    medicalCertMimeType,
-    medicalCertIssuedOn,
-    medicalCertKind,
-    paymentMethodHint: payload.paymentMethodHint,
-    idempotencyKey: deps.idempotencyKey ?? null,
-  });
+  try {
+    await storeWithFiles(storage, files, {
+      insert: () =>
+        membership.insertRequest({
+          id: requestId,
+          kind: "join",
+          status: "submitted",
+          matchedPartyId,
+          matchReason,
+          seasonYear,
+          requestedCardsJson: JSON.stringify(requestedCards),
+          applicantPayloadJson: JSON.stringify(applicant),
+          signedPdfStorageKey,
+          medicalCertStorageKey,
+          medicalCertFileName: medicalCert?.fileName ?? null,
+          medicalCertMimeType: medicalCert?.mimeType ?? null,
+          medicalCertIssuedOn: medicalCert?.issuedOn ?? null,
+          medicalCertKind: medicalCert?.kind ?? null,
+          paymentMethodHint: payload.paymentMethodHint,
+          idempotencyKey: deps.idempotencyKey ?? null,
+        }),
+      find: () => membership.getRequestById(requestId),
+    });
+  } catch (error) {
+    // The same form sent twice at once: the other one is the request, and has sent the email.
+    const winner = deps.idempotencyKey ? await membership.findRequestByIdempotencyKey(deps.idempotencyKey) : null;
+    if (!winner) throw error;
+    return { status: "received" as const, requestId: winner.id };
+  }
 
   // Notify the email address directly (neutral HTTP response prevents enumeration).
   const send = (msg: { subject: string; text: string; html: string }) =>
@@ -236,7 +235,7 @@ export async function submitMembershipRequest(deps: {
     );
   }
 
-  return { status: "received" as const, requestId: row.id };
+  return { status: "received" as const, requestId };
 }
 
 export function createMembershipRequestsService(deps: {
@@ -249,7 +248,7 @@ export function createMembershipRequestsService(deps: {
   storage: StoragePort;
   profile: OrgProfilePort;
   staff: StaffAccessPort;
-  crm?: CrmRepo;
+  crm: CrmRepo;
   email: EmailPort;
   waitUntil: WaitUntilFn;
   appUrl: string;
@@ -258,7 +257,7 @@ export function createMembershipRequestsService(deps: {
   newId: (prefix: string) => string;
   now?: () => number;
 }) {
-  const { actor, membership, directory, bookkeeping, storage, newId } = deps;
+  const { actor, membership, directory, bookkeeping, storage, crm, newId } = deps;
   const now = deps.now ?? Date.now;
   const organization = { organizationId: actor.organizationId };
 
@@ -388,110 +387,110 @@ export function createMembershipRequestsService(deps: {
 
     const operation = charged ?? (await bk.submit({ ...charge(partyId), idempotencyKey: chargeKey(row.id) })).operation;
 
-    if (deps.crm) {
-      const existingContacts = await deps.crm.listPartyContacts(partyId);
-      const mergedContacts = [
-        ...existingContacts.map((c) => ({
-          id: c.id,
-          channel: c.channel,
-          value: c.value,
-          label: c.label,
-          isPreferred: c.isPreferred,
-        })),
-      ];
-      if (!mergedContacts.some((c) => c.channel === "email" && c.value === applicant.email.toLowerCase())) {
-        mergedContacts.push({
-          id: newId("cnt"),
-          channel: "email",
-          value: applicant.email.toLowerCase(),
-          label: "personal",
-          isPreferred: !mergedContacts.some((c) => c.channel === "email" && c.isPreferred),
-        });
-      }
-      if (!mergedContacts.some((c) => c.channel === "phone" && c.value === applicant.phone)) {
-        mergedContacts.push({
-          id: newId("cnt"),
-          channel: "phone",
-          value: applicant.phone,
-          label: "mobile",
-          isPreferred: !mergedContacts.some((c) => c.channel === "phone" && c.isPreferred),
-        });
-      }
-      await deps.crm.replacePartyContacts(partyId, mergedContacts);
+    const existingContacts = await crm.listPartyContacts(partyId);
+    const mergedContacts = [
+      ...existingContacts.map((c) => ({
+        id: c.id,
+        channel: c.channel,
+        value: c.value,
+        label: c.label,
+        isPreferred: c.isPreferred,
+      })),
+    ];
+    if (!mergedContacts.some((c) => c.channel === "email" && c.value === applicant.email.toLowerCase())) {
+      mergedContacts.push({
+        id: newId("cnt"),
+        channel: "email",
+        value: applicant.email.toLowerCase(),
+        label: "personal",
+        isPreferred: !mergedContacts.some((c) => c.channel === "email" && c.isPreferred),
+      });
+    }
+    if (!mergedContacts.some((c) => c.channel === "phone" && c.value === applicant.phone)) {
+      mergedContacts.push({
+        id: newId("cnt"),
+        channel: "phone",
+        value: applicant.phone,
+        label: "mobile",
+        isPreferred: !mergedContacts.some((c) => c.channel === "phone" && c.isPreferred),
+      });
+    }
+    await crm.replacePartyContacts(partyId, mergedContacts);
 
-      const existingAddresses = await deps.crm.listPartyAddresses(partyId);
-      const hasResidence = existingAddresses.some((a) => a.label === "residence" && a.street === applicant.address);
-      if (!hasResidence) {
-        await deps.crm.replacePartyAddresses(partyId, [
-          ...existingAddresses.map((a) => ({
-            id: a.id,
-            label: a.label,
-            street: a.street,
-            postalCode: a.postalCode,
-            city: a.city,
-            province: a.province,
-            country: a.country,
-            isPrimary: a.isPrimary,
+    const existingAddresses = await crm.listPartyAddresses(partyId);
+    const hasResidence = existingAddresses.some((a) => a.label === "residence" && a.street === applicant.address);
+    if (!hasResidence) {
+      await crm.replacePartyAddresses(partyId, [
+        ...existingAddresses.map((a) => ({
+          id: a.id,
+          label: a.label,
+          street: a.street,
+          postalCode: a.postalCode,
+          city: a.city,
+          province: a.province,
+          country: a.country,
+          isPrimary: a.isPrimary,
+        })),
+        {
+          id: newId("adr"),
+          label: "residence",
+          street: applicant.address,
+          postalCode: applicant.postalCode,
+          city: applicant.city,
+          province: applicant.province ?? null,
+          country: applicant.country,
+          isPrimary: existingAddresses.length === 0,
+        },
+      ]);
+    }
+
+    if (applicant.taxCode) {
+      const existingIds = await crm.listPartyIdentifiers(partyId);
+      if (!existingIds.some((i) => i.kind === "codice_fiscale")) {
+        await crm.replacePartyIdentifiers(partyId, [
+          ...existingIds.map((i) => ({
+            id: i.id,
+            kind: i.kind,
+            value: i.value,
+            issuer: i.issuer,
+            issuedOn: i.issuedOn,
+            expiresOn: i.expiresOn,
+            isPrimary: i.isPrimary,
           })),
           {
-            id: newId("adr"),
-            label: "residence",
-            street: applicant.address,
-            postalCode: applicant.postalCode,
-            city: applicant.city,
-            province: applicant.province ?? null,
-            country: applicant.country,
-            isPrimary: existingAddresses.length === 0,
+            id: newId("pid"),
+            kind: "codice_fiscale",
+            value: applicant.taxCode.toUpperCase(),
+            issuer: null,
+            issuedOn: null,
+            expiresOn: null,
+            isPrimary: true,
           },
         ]);
       }
+    }
 
-      if (applicant.taxCode) {
-        const existingIds = await deps.crm.listPartyIdentifiers(partyId);
-        if (!existingIds.some((i) => i.kind === "codice_fiscale")) {
-          await deps.crm.replacePartyIdentifiers(partyId, [
-            ...existingIds.map((i) => ({
-              id: i.id,
-              kind: i.kind,
-              value: i.value,
-              issuer: i.issuer,
-              issuedOn: i.issuedOn,
-              expiresOn: i.expiresOn,
-              isPrimary: i.isPrimary,
-            })),
-            {
-              id: newId("pid"),
-              kind: "codice_fiscale",
-              value: applicant.taxCode.toUpperCase(),
-              issuer: null,
-              issuedOn: null,
-              expiresOn: null,
-              isPrimary: true,
-            },
-          ]);
-        }
-      }
+    const noticeVersion = applicant.privacyNoticeVersion ?? orgProfile.legalDocs?.privacyNoticeVersion ?? null;
+    // The applicant accepted and answered when they sent the form, not when an officer read it.
+    const answeredAt = row.createdAt;
+    const acceptedAt = (await crm.getMemberRecord(partyId))?.statuteAcceptedAt ?? 0;
+    await crm.upsertMemberRecord(partyId, {
+      // What the form left empty does not erase what a merged person has on file.
+      ...(applicant.guardianName ? { guardianName: applicant.guardianName } : {}),
+      ...(applicant.initiative ? { initiative: applicant.initiative } : {}),
+      ...(acceptedAt < answeredAt ? { statuteAcceptedAt: answeredAt, privacyNoticeVersion: noticeVersion } : {}),
+    });
 
-      const noticeVersion = applicant.privacyNoticeVersion ?? orgProfile.legalDocs?.privacyNoticeVersion ?? null;
-      await deps.crm.upsertMemberRecord(partyId, {
-        // What the form left empty does not erase what a merged person has on file.
-        ...(applicant.guardianName ? { guardianName: applicant.guardianName } : {}),
-        ...(applicant.initiative ? { initiative: applicant.initiative } : {}),
-        statuteAcceptedAt: timestamp,
-        privacyNoticeVersion: noticeVersion,
-      });
-
-      const consentEntries = Object.entries(applicant.consents ?? {}).map(([purposeCode, granted]) => ({
-        purposeCode,
-        granted,
-      }));
-      if (consentEntries.length > 0) {
-        await deps.crm.upsertPartyConsents(partyId, consentEntries, {
-          source: "join_form",
-          noticeVersion,
-          updatedAt: timestamp,
-        });
-      }
+    const stored = new Map((await crm.listPartyConsents(partyId)).map((consent) => [consent.purposeCode, consent]));
+    const answers = Object.entries(applicant.consents ?? {}).flatMap(([purposeCode, granted]) => {
+      const current = stored.get(purposeCode);
+      // What the person said since stands. So does an earlier refusal: anyone can fill the form with
+      // a member's name, and only the member (or an officer they told) turns a no into a yes.
+      const stands = current && (current.updatedAt >= answeredAt || (granted && !current.granted));
+      return stands ? [] : [{ purposeCode, granted }];
+    });
+    if (answers.length > 0) {
+      await crm.upsertPartyConsents(partyId, answers, { source: "join_form", noticeVersion, updatedAt: answeredAt });
     }
 
     // If the request brought a medical certificate, promote it into mem_medical_certificates.

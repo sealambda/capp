@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { accounts } from "../bookkeeping/fixtures.ts";
+import { parseOrgProfile } from "../bookkeeping/service.ts";
+import type { CrmRepo } from "../crm/ports.ts";
 import { ConflictError, ForbiddenError, LastOwnerError, NotFoundError, ValidationError } from "../errors.ts";
 import type { Actor, Role } from "../rbac.ts";
 import type { PartyDetails } from "./ports.ts";
@@ -98,6 +100,7 @@ function setup(role: Role, userId = "usr_me") {
       invitations.push({ partyId, invitationId, email: "nina@example.com", role: "member", expiresAt: new Date() });
     },
     listPartyGrants: async () => [],
+    listMedicalCertSnapshots: async () => [],
     unlinkInvitations: async (partyId: string) => {
       invitations.splice(0, invitations.length, ...invitations.filter((row) => row.partyId !== partyId));
     },
@@ -120,6 +123,15 @@ function setup(role: Role, userId = "usr_me") {
     directory: directory as unknown as Parameters<typeof createDirectoryService>[0]["directory"],
     repo: { listAccounts: async () => accounts, sumPostingsByParty: async () => sums },
     courses: { listEnrollments: async () => [] },
+    crm: {
+      listPartyContacts: async () => [],
+      listPartyAddresses: async () => [],
+      listPartyIdentifiers: async () => [],
+      listPartyConsents: async () => [],
+      listConsentPurposes: async () => [],
+      getMemberRecord: async () => null,
+    } as unknown as CrmRepo,
+    profile: { getProfile: async () => parseOrgProfile({ name: "Club", metadata: null }) },
     staff: {
       invite: async ({ email, role: invited }) => {
         calls.push(`invite ${email} ${invited}`);

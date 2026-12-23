@@ -16,7 +16,7 @@ import { client, orpc } from "~/lib/orpc.ts";
 
 export function ConsentPurposesCard({ orgSlug }: { orgSlug: string }) {
   const queryClient = useQueryClient();
-  const options = orpc.crm.listConsentPurposes.queryOptions({ input: { orgSlug, activeOnly: false } });
+  const options = orpc.crm.listConsentPurposes.queryOptions({ input: { orgSlug } });
   const { data: purposes } = useQuery(options);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");

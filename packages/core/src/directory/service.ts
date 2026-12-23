@@ -14,7 +14,7 @@ import { summarizeBalances } from "../bookkeeping/statements.ts";
 import { todayInTimeZone } from "../bookkeeping/types.ts";
 import type { CoursesRepo } from "../courses.ts";
 import type { CrmRepo } from "../crm/ports.ts";
-import { saveConsents } from "../crm/service.ts";
+import { groupByParty, saveConsents } from "../crm/service.ts";
 import {
   memberRecordInput,
   partyAddressInput,
@@ -257,13 +257,13 @@ export function createDirectoryService(deps: {
   repo: Pick<BookkeepingRepo, "listAccounts" | "sumPostingsByParty">;
   courses: Pick<CoursesRepo, "listEnrollments">;
   staff: StaffAccessPort;
-  profile?: OrgProfilePort;
-  crm?: CrmRepo;
+  profile: OrgProfilePort;
+  crm: CrmRepo;
 }) {
-  const { actor, directory } = deps;
+  const { actor, directory, crm } = deps;
   const organization = { organizationId: actor.organizationId };
   const ownedBy = (userId: string | null) => ({ ...organization, ...(userId ? { createdById: userId } : {}) });
-  const today = async () => todayInTimeZone((await deps.profile?.getProfile())?.timeZone ?? "Europe/Rome");
+  const today = async () => todayInTimeZone((await deps.profile.getProfile()).timeZone);
 
   const requireParty = async (partyId: string) => {
     const party = await directory.getPartyDetails(partyId);
@@ -291,7 +291,7 @@ export function createDirectoryService(deps: {
 
   /**
    * The address book with every party's balances, filtered. Members see only their own party.
-   * Four queries whatever the size: parties, membership cards, invitations, balances.
+   * One query per kind of record, whatever the size.
    */
   const listParties = async (filter: z.output<typeof partyListFilter>) => {
     authorize(actor, "directory:read", organization);
@@ -303,24 +303,13 @@ export function createDirectoryService(deps: {
       directory.listPendingInvitations(),
       deps.repo.listAccounts(),
       deps.repo.sumPostingsByParty(),
-      directory.listMedicalCertSnapshots ? directory.listMedicalCertSnapshots() : Promise.resolve([]),
-      deps.crm ? deps.crm.listPartyContacts() : Promise.resolve([]),
+      directory.listMedicalCertSnapshots(),
+      crm.listPartyContacts(),
     ]);
-    const contactEmailsByParty = new Map<string, string[]>();
-    for (const c of allContacts) {
-      if (c.channel !== "email") continue;
-      const list = contactEmailsByParty.get(c.partyId) ?? [];
-      list.push(c.value);
-      contactEmailsByParty.set(c.partyId, list);
-    }
-    const certsByParty = new Map<string, typeof certSnapshots>();
-    for (const snap of certSnapshots) {
-      const list = certsByParty.get(snap.partyId) ?? [];
-      list.push(snap);
-      certsByParty.set(snap.partyId, list);
-    }
-    const certSummaries = new Map<string, MedicalCertSummary>();
-    for (const [id, list] of certsByParty) certSummaries.set(id, classifyMedicalCertStatus(list, on));
+    const contactsBy = groupByParty(allContacts);
+    const certsBy = groupByParty(certSnapshots);
+    const cardsBy = groupByParty(memberships);
+    const invitationsBy = groupByParty(invitations);
     const codes = new Map(accounts.map((account) => [account.id, account.code]));
     const balances = new Map<string, Map<string, number>>();
     for (const row of sums) {
@@ -338,7 +327,7 @@ export function createDirectoryService(deps: {
         // From balances alone, what is open on membership charges is their net balance.
         const summary = summarizeBalances(accounts, own, Math.max(0, own.get(ACCOUNT.receivablesInstitutional) ?? 0));
         // The cards valid today (for a season with composable cards), else pending/newest season's cards.
-        const cards = memberships.filter((membership) => membership.partyId === party.id);
+        const cards = cardsBy.get(party.id) ?? [];
         const activeCards = cards.filter(
           (row) => row.status === "active" && row.validFrom <= on && on <= row.graceUntil,
         );
@@ -347,12 +336,6 @@ export function createDirectoryService(deps: {
         const seasonCards = pickedSeason !== undefined ? cards.filter((row) => row.seasonYear === pickedSeason) : [];
         const card = seasonCards[0];
         const cardTypes = [...new Set(seasonCards.map((row) => row.cardType))];
-        const medicalCert: MedicalCertSummary = certSummaries.get(party.id) ?? {
-          valid: false,
-          status: "missing",
-          expiresOn: null,
-          latestCertId: null,
-        };
         return {
           id: party.id,
           kind: party.kind,
@@ -363,7 +346,9 @@ export function createDirectoryService(deps: {
           phone: party.phone,
           vatNumber: party.vatNumber,
           active: party.active,
-          extraEmails: contactEmailsByParty.get(party.id) ?? [],
+          emails: (contactsBy.get(party.id) ?? []).flatMap((contact) =>
+            contact.channel === "email" ? contact.value : [],
+          ),
           membership: card
             ? {
                 seasonYear: card.seasonYear,
@@ -376,11 +361,8 @@ export function createDirectoryService(deps: {
                 pendingPayment: pendingCards.length > 0,
               }
             : null,
-          medicalCert,
-          access: accessOf(
-            party,
-            invitations.find((invitation) => invitation.partyId === party.id),
-          ),
+          medicalCert: classifyMedicalCertStatus(certsBy.get(party.id) ?? [], on),
+          access: accessOf(party, invitationsBy.get(party.id)?.[0]),
           balances: summary,
         };
       })
@@ -407,12 +389,12 @@ export function createDirectoryService(deps: {
           (filter.membership === "active" ? row.membership?.current === true : row.membership?.current === false);
         const text =
           !query ||
-          [row.displayName, row.email, row.vatNumber, ...row.extraEmails, ...row.crmTags].some((value) =>
+          [row.displayName, row.email, row.vatNumber, ...row.emails, ...row.crmTags].some((value) =>
             value?.toLowerCase().includes(query),
           );
         return tab && balance && membership && text;
       })
-      .map(({ extraEmails: _, ...row }) => row);
+      .map(({ emails: _, ...row }) => row);
   };
 
   return {
@@ -495,13 +477,13 @@ export function createDirectoryService(deps: {
         deps.courses.listEnrollments(partyId),
         pendingInvitation(partyId),
         directory.listPartyGrants(partyId),
-        directory.listMedicalCertSnapshots ? directory.listMedicalCertSnapshots(partyId) : Promise.resolve([]),
-        deps.crm ? deps.crm.listPartyContacts(partyId) : Promise.resolve([]),
-        deps.crm ? deps.crm.listPartyAddresses(partyId) : Promise.resolve([]),
-        deps.crm ? deps.crm.listPartyIdentifiers(partyId) : Promise.resolve([]),
-        deps.crm ? deps.crm.listPartyConsents(partyId) : Promise.resolve([]),
-        deps.crm ? deps.crm.listConsentPurposes(false) : Promise.resolve([]),
-        deps.crm ? deps.crm.getMemberRecord(partyId) : Promise.resolve(null),
+        directory.listMedicalCertSnapshots(partyId),
+        crm.listPartyContacts(partyId),
+        crm.listPartyAddresses(partyId),
+        crm.listPartyIdentifiers(partyId),
+        crm.listPartyConsents(partyId),
+        crm.listConsentPurposes(false),
+        crm.getMemberRecord(partyId),
       ]);
       const { memberRole: _, userId, ...details } = party;
       const medicalCert: MedicalCertSummary = classifyMedicalCertStatus(certSnapshots, on);
@@ -588,8 +570,8 @@ export function createDirectoryService(deps: {
         if (await directory.getPartyByCode(base.code)) throw new PartyCodeTakenError();
       }
       // Then identifiers: a tax code someone else has is the other thing that can be refused here.
-      if (deps.crm && identifiers !== undefined) {
-        await deps.crm.replacePartyIdentifiers(partyId, identifiers).catch(rethrowPartyError);
+      if (identifiers !== undefined) {
+        await crm.replacePartyIdentifiers(partyId, identifiers).catch(rethrowPartyError);
       }
       const party = await directory
         .updateParty(partyId, {
@@ -603,25 +585,17 @@ export function createDirectoryService(deps: {
         })
         .catch(rethrowPartyError);
       if (!party) throw new NotFoundError("Party not found");
-      if (deps.crm) {
-        if (contacts !== undefined) await deps.crm.replacePartyContacts(partyId, contacts);
-        if (addresses !== undefined) await deps.crm.replacePartyAddresses(partyId, addresses);
-        if (consents !== undefined) {
-          await saveConsents(deps.crm, partyId, consents, {
-            source: "staff",
-            // Not said: the version stored with the answer stays.
-            ...(memberRecord?.privacyNoticeVersion && { noticeVersion: memberRecord.privacyNoticeVersion }),
-            updatedAt: Date.now(),
-          });
-        }
-        if (memberRecord !== undefined) {
-          await deps.crm.upsertMemberRecord(partyId, {
-            guardianName: memberRecord.guardianName ?? null,
-            initiative: memberRecord.initiative ?? null,
-            privacyNoticeVersion: memberRecord.privacyNoticeVersion ?? null,
-          });
-        }
+      if (contacts !== undefined) await crm.replacePartyContacts(partyId, contacts);
+      if (addresses !== undefined) await crm.replacePartyAddresses(partyId, addresses);
+      if (consents !== undefined) {
+        await saveConsents(crm, partyId, consents, {
+          source: "staff",
+          // Not said: the version stored with the answer stays.
+          ...(memberRecord?.privacyNoticeVersion && { noticeVersion: memberRecord.privacyNoticeVersion }),
+          updatedAt: Date.now(),
+        });
       }
+      if (memberRecord !== undefined) await crm.upsertMemberRecord(partyId, memberRecord);
       return toView(party);
     },
 

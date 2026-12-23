@@ -37,7 +37,7 @@ const optionalHttpUrl = z
 const HOUR = 60 * 60_000;
 
 /**
- * Anyone can post the public join form, and every request stores up to 10 MB and emails the address
+ * Anyone can post the public join form, and every request stores up to 10 MB of files and emails the address
  * it names: a few per address, a room full of people per network.
  */
 // shortcut: counted per address and per network, add a Turnstile check when bots rotate both.
@@ -67,8 +67,8 @@ export const membershipsRouter = {
   // ── Card types & tracking ──
   listCardTypes: membershipAdmin
     .route({ method: "GET", path: "/orgs/{orgSlug}/memberships/card-types", tags })
-    .input(orgInput.extend({ activeOnly: z.boolean().default(false) }))
-    .handler(({ context, input }) => context.membership.listCardTypes(input.activeOnly)),
+    .input(orgInput)
+    .handler(({ context }) => context.membership.listCardTypes()),
 
   createCardType: membershipAdmin
     .route({ method: "POST", path: "/orgs/{orgSlug}/memberships/card-types", successStatus: 201, tags })
@@ -132,6 +132,19 @@ export const membershipsRouter = {
     .route({ method: "POST", path: "/orgs/{orgSlug}/memberships/medical-certificates/{certId}/review", tags })
     .input(orgInput.extend(medicalCertReviewInput.shape))
     .handler(({ context, input: { orgSlug: _, ...payload } }) => context.membership.reviewMedicalCertificate(payload)),
+
+  deleteMedicalCert: membershipAdmin
+    .route({ method: "DELETE", path: "/orgs/{orgSlug}/memberships/medical-certificates/{certId}", tags })
+    .input(orgInput.extend({ certId: id }))
+    .output(z.void())
+    .handler(({ context, input }) => context.membership.deleteMedicalCertificate(input.certId)),
+
+  /** Everything private the club keeps about a person, files included; the accounts keep their name. */
+  erasePerson: membershipAdmin
+    .route({ method: "DELETE", path: "/orgs/{orgSlug}/memberships/people/{partyId}/private-data", tags })
+    .input(orgInput.extend({ partyId: id }))
+    .output(z.void())
+    .handler(({ context, input }) => context.membership.erasePerson(input.partyId)),
 
   // ── Membership requests queue ──
   listRequests: membershipAdmin

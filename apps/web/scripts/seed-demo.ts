@@ -4,33 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createDb } from "@capp/api/runtime";
 import { DEMO_ORG, seedRealisticDemo } from "@capp/api/testing";
-import type { StoragePort } from "@capp/core";
 import { getPlatformProxy, unstable_readConfig } from "wrangler";
-
-function createR2Storage(bucket: R2Bucket): StoragePort {
-  return {
-    async put(key, body, options) {
-      const object = await bucket.put(key, body, {
-        ...(options?.contentType ? { httpMetadata: { contentType: options.contentType } } : {}),
-        ...(options?.customMetadata ? { customMetadata: options.customMetadata } : {}),
-      });
-      return { key: object.key, size: object.size, etag: object.etag };
-    },
-    async get(key) {
-      const object = await bucket.get(key);
-      if (!object) return null;
-      const contentType = object.httpMetadata?.contentType;
-      return { body: object.body, size: object.size, etag: object.etag, ...(contentType ? { contentType } : {}) };
-    },
-    async delete(key) {
-      await bucket.delete(key);
-    },
-    async list(prefix, options) {
-      const page = await bucket.list({ prefix, ...options });
-      return { keys: page.objects.map((object) => object.key), ...(page.truncated ? { cursor: page.cursor } : {}) };
-    },
-  };
-}
+import { createR2Storage } from "../src/server/storage.ts";
 
 const web = new URL("../", import.meta.url);
 let configPath = fileURLToPath(new URL("wrangler.jsonc", web));

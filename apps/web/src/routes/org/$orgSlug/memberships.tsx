@@ -33,9 +33,7 @@ function MembershipsWorkbench() {
   const [search, setSearch] = useState("");
   const [previewFile, setPreviewFile] = useState<File | null>(null);
 
-  const cardTypesQuery = useQuery(
-    orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug, activeOnly: false } }),
-  );
+  const cardTypesQuery = useQuery(orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug } }));
   const waitingRequests = useQuery(
     orpc.memberships.listRequests.queryOptions({ input: { orgSlug, status: "submitted" } }),
   );

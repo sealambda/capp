@@ -182,6 +182,31 @@ export function createMembershipRepo(db: Db, organizationId: string) {
       return row ?? null;
     },
 
+    async deleteMedicalCert(cert: Pick<MedicalCertRow, "id" | "fileStorageKey">) {
+      await db.batch([
+        db
+          .update(memRequests)
+          .set({
+            medicalCertStorageKey: null,
+            medicalCertFileName: null,
+            medicalCertMimeType: null,
+            medicalCertIssuedOn: null,
+            medicalCertKind: null,
+          })
+          .where(
+            and(
+              eq(memRequests.organizationId, organizationId),
+              eq(memRequests.medicalCertStorageKey, cert.fileStorageKey),
+            ),
+          ),
+        db
+          .delete(memMedicalCertificates)
+          .where(
+            and(eq(memMedicalCertificates.organizationId, organizationId), eq(memMedicalCertificates.id, cert.id)),
+          ),
+      ]);
+    },
+
     async listFederationCards(filter: { status?: "to_issue" | "issued" | "all" }) {
       const status = filter.status ?? "to_issue";
       const rows = await db

@@ -20,7 +20,8 @@ import type {
 
 export interface CrmRepo {
   listConsentPurposes(activeOnly?: boolean): Promise<ConsentPurposeRow[]>;
-  saveConsentPurpose(values: z.output<typeof consentPurposeInput>): Promise<ConsentPurposeRow>;
+  /** `null`: the one to change is not there, or the code of a new one is taken. */
+  saveConsentPurpose(values: z.output<typeof consentPurposeInput>): Promise<ConsentPurposeRow | null>;
 
   listPartyContacts(partyId?: string): Promise<PartyContactRow[]>;
   replacePartyContacts(partyId: string, contacts: z.output<typeof partyContactInput>[]): Promise<PartyContactRow[]>;

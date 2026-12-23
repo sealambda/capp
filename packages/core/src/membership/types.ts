@@ -235,6 +235,8 @@ export interface MembershipRepo {
       >
     >,
   ): Promise<MedicalCertRow | null>;
+  /** Also forgets it on the join request it came with, which names the same file. */
+  deleteMedicalCert(cert: Pick<MedicalCertRow, "id" | "fileStorageKey">): Promise<void>;
 
   listFederationCards(filter: {
     status?: "to_issue" | "issued" | "all";

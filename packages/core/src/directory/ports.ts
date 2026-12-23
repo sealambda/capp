@@ -70,6 +70,10 @@ export interface DirectoryAdminPort {
       [K in keyof EditablePartyFields | "active"]?: (EditablePartyFields & { active: boolean })[K] | undefined;
     },
   ): Promise<PartyRef | null>;
+  /** Storage keys of the files kept about a person: certificates, and what came with their join requests. */
+  listPersonFiles(partyId: string): Promise<string[]>;
+  /** Clears a person's private data, all of it or none, and archives them: their name and tax code stay. */
+  erasePerson(partyId: string): Promise<void>;
   setPartyUser(partyId: string, userId: string | null): Promise<void>;
   /** The people a login acts for in the personal area: the person it is, then those shared with it. */
   listPeople(userId: string): Promise<{ id: string; displayName: string; self: boolean }[]>;
@@ -79,7 +83,7 @@ export interface DirectoryAdminPort {
   /** Active and pending-payment membership cards, newest season first. */
   listMemberships(partyId?: string): Promise<MembershipCardView[]>;
   /** Raw medical certificate snapshots (no health file content or storage keys). */
-  listMedicalCertSnapshots?(
+  listMedicalCertSnapshots(
     partyId?: string,
   ): Promise<{ id: string; partyId: string; status: "pending_review" | "approved" | "rejected"; expiresOn: string }[]>;
   /** Invitations sent for parties to sign in as themselves, still pending and not expired. */

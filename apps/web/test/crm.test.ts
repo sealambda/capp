@@ -35,6 +35,16 @@ describe("person vs membership split and CRM", () => {
       active: true,
     });
     expect(custom.code).toBe("regatta_alerts");
+    // Adding the same code again does not rewrite the one people already answered.
+    const { id: _, ...again } = { ...custom, name: "Something else" };
+    await expect(alice.crm.saveConsentPurpose({ ...acme, ...again })).rejects.toMatchObject({
+      code: "CONFLICT",
+      status: 409,
+    });
+    await expect(alice.crm.saveConsentPurpose({ ...acme, ...again, id: "cpr_gone" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect((await alice.crm.listConsentPurposes(acme)).find(({ id }) => id === custom.id)).toEqual(custom);
 
     const offerings = await alice.publicJoin.getOfferings(acme);
     expect(offerings.consentPurposes.map((p) => p.code)).toContain("regatta_alerts");

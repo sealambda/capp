@@ -39,11 +39,11 @@ export function createPortalService(deps: {
   fleet: FleetPort;
   courses: Pick<CoursesRepo, "getCourse" | "listCourses" | "listEnrollments">;
   profile: OrgProfilePort;
-  crm?: CrmRepo;
+  crm: CrmRepo;
   newId: (prefix: string) => string;
   now?: () => number;
 }) {
-  const { actor, membership, directory, bookkeeping, newId } = deps;
+  const { actor, membership, directory, bookkeeping, crm, newId } = deps;
   const { now, ownedBy } = membershipScope(actor.organizationId, deps.now);
 
   /** Internal officer actor for automated member renewals & cancellations (still scoped to this tenant). */
@@ -117,12 +117,12 @@ export function createPortalService(deps: {
         bookkeeping.listOpenItems({ partyIds: [party.id], direction: "receivable", includeSettled: false }),
         membership.listReceiptsForParty(party.id),
         deps.courses.listEnrollments(party.id),
-        deps.crm ? deps.crm.listPartyContacts(party.id) : Promise.resolve([]),
-        deps.crm ? deps.crm.listPartyAddresses(party.id) : Promise.resolve([]),
-        deps.crm ? deps.crm.listPartyIdentifiers(party.id) : Promise.resolve([]),
-        deps.crm ? deps.crm.listPartyConsents(party.id) : Promise.resolve([]),
-        deps.crm ? deps.crm.listConsentPurposes(true) : Promise.resolve([]),
-        deps.crm ? deps.crm.getMemberRecord(party.id) : Promise.resolve(null),
+        crm.listPartyContacts(party.id),
+        crm.listPartyAddresses(party.id),
+        crm.listPartyIdentifiers(party.id),
+        crm.listPartyConsents(party.id),
+        crm.listConsentPurposes(true),
+        crm.getMemberRecord(party.id),
       ]);
 
       const codes = new Map(accounts.map((a) => [a.id, a.code]));
@@ -239,55 +239,53 @@ export function createPortalService(deps: {
         await directory.updateParty(party.id, partyPatch);
       }
 
-      if (deps.crm) {
-        if (input.contacts !== undefined) {
-          await deps.crm.replacePartyContacts(party.id, input.contacts);
-        }
-        if (input.addresses !== undefined) {
-          await deps.crm.replacePartyAddresses(party.id, input.addresses);
-        } else if (
-          input.address !== undefined ||
-          input.postalCode !== undefined ||
-          input.city !== undefined ||
-          input.province !== undefined ||
-          input.country !== undefined
-        ) {
-          const existing = await deps.crm.listPartyAddresses(party.id);
-          const primaryIdx = Math.max(
-            0,
-            existing.findIndex((a) => a.isPrimary),
-          );
-          const current = existing[primaryIdx];
-          const street = input.address !== undefined ? input.address : (current?.street ?? null);
-          const city = input.city !== undefined ? input.city : (current?.city ?? null);
-          if (street && city) {
-            const nextPrimary = {
-              id: current?.id ?? newId("adr"),
-              label: current?.label ?? "residence",
-              street,
-              postalCode: input.postalCode !== undefined ? input.postalCode : (current?.postalCode ?? null),
-              city,
-              province: input.province !== undefined ? input.province : (current?.province ?? null),
-              country: input.country !== undefined ? (input.country ?? "IT") : (current?.country ?? "IT"),
-              isPrimary: true,
-            };
-            const others = existing
-              .filter((_, idx) => idx !== primaryIdx)
-              .map((a) => ({
-                id: a.id,
-                label: a.label,
-                street: a.street,
-                postalCode: a.postalCode,
-                city: a.city,
-                province: a.province,
-                country: a.country,
-                isPrimary: false,
-              }));
-            await deps.crm.replacePartyAddresses(party.id, [nextPrimary, ...others]);
-          }
-        }
-        await saveConsents(deps.crm, party.id, input.consents ?? [], { source: "portal", updatedAt: now() });
+      if (input.contacts !== undefined) {
+        await crm.replacePartyContacts(party.id, input.contacts);
       }
+      if (input.addresses !== undefined) {
+        await crm.replacePartyAddresses(party.id, input.addresses);
+      } else if (
+        input.address !== undefined ||
+        input.postalCode !== undefined ||
+        input.city !== undefined ||
+        input.province !== undefined ||
+        input.country !== undefined
+      ) {
+        const existing = await crm.listPartyAddresses(party.id);
+        const primaryIdx = Math.max(
+          0,
+          existing.findIndex((a) => a.isPrimary),
+        );
+        const current = existing[primaryIdx];
+        const street = input.address !== undefined ? input.address : (current?.street ?? null);
+        const city = input.city !== undefined ? input.city : (current?.city ?? null);
+        if (street && city) {
+          const nextPrimary = {
+            id: current?.id ?? newId("adr"),
+            label: current?.label ?? "residence",
+            street,
+            postalCode: input.postalCode !== undefined ? input.postalCode : (current?.postalCode ?? null),
+            city,
+            province: input.province !== undefined ? input.province : (current?.province ?? null),
+            country: input.country !== undefined ? (input.country ?? "IT") : (current?.country ?? "IT"),
+            isPrimary: true,
+          };
+          const others = existing
+            .filter((_, idx) => idx !== primaryIdx)
+            .map((a) => ({
+              id: a.id,
+              label: a.label,
+              street: a.street,
+              postalCode: a.postalCode,
+              city: a.city,
+              province: a.province,
+              country: a.country,
+              isPrimary: false,
+            }));
+          await crm.replacePartyAddresses(party.id, [nextPrimary, ...others]);
+        }
+      }
+      await saveConsents(crm, party.id, input.consents ?? [], { source: "portal", updatedAt: now() });
       return {
         profile: {
           partyId: party.id,

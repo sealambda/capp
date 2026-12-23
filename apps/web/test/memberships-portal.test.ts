@@ -501,7 +501,7 @@ describe("automated self-service renewal and mid-year card add-on", () => {
     });
 
     await alice.memberships.deleteCardType({ ...acme, code: "CSEN" });
-    const types = await alice.memberships.listCardTypes({ ...acme, activeOnly: false });
+    const types = await alice.memberships.listCardTypes(acme);
     expect(types.some((c) => c.code === "CSEN")).toBe(false);
   });
 });

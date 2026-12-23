@@ -209,6 +209,7 @@ export function createCrmRepo(db: Db, organizationId: string) {
         )
         .orderBy(asc(crmConsentPurposes.sortOrder), asc(crmConsentPurposes.code)),
 
+    /** `null`: the one to change is not there, or the code of a new one is taken. */
     async saveConsentPurpose(values: ConsentPurposeValues) {
       const data = {
         code: values.code.trim().toLowerCase(),
@@ -230,13 +231,10 @@ export function createCrmRepo(db: Db, organizationId: string) {
         : await db
             .insert(crmConsentPurposes)
             .values({ ...data, id: `cpr_${organizationId}_${data.code}`, organizationId })
-            .onConflictDoUpdate({
-              target: [crmConsentPurposes.organizationId, crmConsentPurposes.code],
-              set: data,
-            })
+            .onConflictDoNothing()
             .returning()
             .get();
-      if (!row) throw new Error("Consent purpose not found");
+      if (!row) return null;
       const { organizationId: _o, createdAt: _c, ...rest } = row;
       return rest;
     },

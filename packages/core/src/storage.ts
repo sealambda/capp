@@ -17,6 +17,31 @@ export function createTenantStorage(storage: StoragePort, organizationId: string
   };
 }
 
+/**
+ * Stores files, then the row that names them. When the row does not make it the files go too: with
+ * nothing naming them, nobody would ever find or delete them.
+ */
+export async function storeWithFiles<T>(
+  storage: StoragePort,
+  files: { key: string; bytes: ArrayBuffer; contentType: string }[],
+  row: { insert: () => Promise<T>; find: () => Promise<T | null> },
+): Promise<T> {
+  try {
+    for (const { key, bytes, contentType } of files) await storage.put(key, bytes, { contentType });
+    return await row.insert();
+  } catch (error) {
+    // The row may have landed and only its answer got lost. If that cannot be told, the files stay.
+    const landed = await row.find().catch(() => undefined);
+    if (landed) return landed;
+    if (landed === null && files.length > 0) {
+      await storage
+        .delete(files.map(({ key }) => key))
+        .catch((failure) => console.error("Deleting files without a row failed", String(failure)));
+    }
+    throw error;
+  }
+}
+
 /** Deletes every object of a tenant's storage: the files of an organization that is no more. */
 export async function emptyTenantStorage(storage: StoragePort) {
   // Always the first page: what it listed is gone by the next round.

@@ -95,6 +95,33 @@ describe("approving a request", () => {
     });
   });
 
+  test("merging keeps what the person answered since the form was sent, and never turns their no into a yes", async () => {
+    const day = 24 * 60 * 60_000;
+    const taxCode = "MRTLNE80A41C933X";
+    const lena = await person("Lena Martedi", { taxCode });
+    const answer = (purposeCode: string, granted: boolean) =>
+      alice.directory.updateParty({ ...acme, id: lena.id, consents: [{ purposeCode, granted }] });
+    // Long ago: a yes she takes back, and a no.
+    await answer("photo_video", true);
+    await answer("newsletter", true);
+    await answer("newsletter", false);
+
+    vi.setSystemTime(start.getTime() + day);
+    const requestId = await join({ taxCode, consents: { photo_video: true, newsletter: true, whatsapp: true } });
+    vi.setSystemTime(start.getTime() + 2 * day);
+    await answer("photo_video", false);
+    vi.setSystemTime(start.getTime() + 3 * day);
+    await alice.memberships.approveRequest({ ...acme, requestId, mergeIntoPartyId: lena.id });
+
+    const { consents, memberRecord } = await alice.directory.getPartyProfile({ ...acme, id: lena.id });
+    expect(consents.map((consent) => [consent.purposeCode, consent.granted, consent.updatedAt])).toEqual([
+      ["newsletter", false, start.getTime()],
+      ["photo_video", false, start.getTime() + 2 * day],
+      ["whatsapp", true, start.getTime() + day],
+    ]);
+    expect(memberRecord?.statuteAcceptedAt).toBe(start.getTime() + day);
+  });
+
   test("a new member is still invited to the portal", async () => {
     const requestId = await join({ email: "nuovo@example.com" });
     const { partyId } = await alice.memberships.approveRequest({ ...acme, requestId });
@@ -219,6 +246,112 @@ describe("approving a request", () => {
       (request) => request.id === requestId,
     );
     expect(row).toMatchObject({ hasSignedPdf: false, hasMedicalCert: false, rejectionReason: "Dati incompleti" });
+  });
+});
+
+describe("files and private data", () => {
+  const stored = async (prefix: string) =>
+    (await env.BUCKET.list({ prefix: `org/org_acme/${prefix}` })).objects.map((object) => object.key);
+
+  test("the same form sent twice at once is one request, and leaves no file of the other", async () => {
+    const before = await stored("requests/");
+    const idempotencyKey = key();
+    const payload = applicant({ signedPdf: pdf, medicalCert: { ...pdf, issuedOn: "2026-12-01" } });
+    const answers = await Promise.all(
+      Array.from({ length: 3 }, () => anyone.publicJoin.submitRequest({ ...acme, idempotencyKey, payload })),
+    );
+    const [requestId, ...others] = new Set(answers.map((answer) => answer.requestId));
+    expect(others).toEqual([]);
+    const added = (await stored("requests/")).filter((name) => !before.includes(name));
+    expect(added).toHaveLength(2);
+    expect(added.every((name) => name.includes(`/${requestId}/`))).toBe(true);
+  });
+
+  test("a form that is refused, or fails to be saved, leaves no file behind", async () => {
+    const before = await stored("");
+    await expect(join({ signedPdf: pdf, medicalCert: { ...pdf, issuedOn: "2027-06-01" } })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    for (const table of ["mem_requests", "mem_medical_certificates"]) {
+      await env.DB.exec(`create trigger full before insert on ${table} begin select raise(abort, 'FULL'); end`);
+      await expect(
+        table === "mem_requests"
+          ? join({ signedPdf: pdf })
+          : marco.portal.uploadMyMedicalCert({ ...acme, issuedOn: "2026-12-01", file: pdf }),
+      ).rejects.toThrow();
+      await env.DB.exec("drop trigger full");
+    }
+    expect(await stored("")).toEqual(before);
+  });
+
+  test("officers delete a certificate for good, wherever its file is named", async () => {
+    const requestId = await join({ medicalCert: { ...pdf, issuedOn: "2026-12-01" } });
+    const { partyId } = await alice.memberships.approveRequest({ ...acme, requestId });
+    const certId = String(await scalar("select id from mem_medical_certificates where party_id = ?", partyId));
+    expect(await stored(`requests/${requestId}/`)).toHaveLength(1);
+
+    await expect(marco.memberships.deleteMedicalCert({ ...acme, certId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await alice.memberships.deleteMedicalCert({ ...acme, certId });
+    expect(await stored(`requests/${requestId}/`)).toEqual([]);
+    expect((await alice.memberships.listRequests(acme)).find(({ id }) => id === requestId)?.hasMedicalCert).toBe(false);
+    await expect(alice.memberships.deleteMedicalCert({ ...acme, certId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("erasing a person keeps their name, tax code and accounts, and nothing else about them", async () => {
+    const [email, taxCode] = ["dimenticata@example.com", "DMNTCT80A41C933X"];
+    const requestId = await join({
+      firstName: "Diana",
+      lastName: "Dimenticata",
+      taxCode,
+      email,
+      consents: { photo_video: true },
+      signedPdf: pdf,
+      medicalCert: { ...pdf, issuedOn: "2026-12-01" },
+    });
+    const { partyId } = await alice.memberships.approveRequest({ ...acme, requestId });
+    // One turned down that only looked like her, and one still waiting for an officer.
+    const refused = await join({ taxCode, email });
+    await alice.memberships.rejectRequest({ ...acme, requestId: refused, reason: "Doppia" });
+    const waiting = await join({ taxCode, email });
+    await alice.directory.updateParty({ ...acme, id: partyId, notes: "Allergica", crmTags: ["regata"] });
+    await alice.memberships.uploadMedicalCertForParty({ ...acme, partyId, issuedOn: "2026-12-02", file: pdf });
+
+    const erase = (client: AppRouterClient) => client.memberships.erasePerson({ ...acme, partyId });
+    await expect(erase(marco)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Marco still signs in, and she was invited when she was approved: that comes first.
+    await expect(alice.memberships.erasePerson({ ...acme, partyId: marcoId })).rejects.toMatchObject(conflict);
+    await expect(erase(alice)).rejects.toMatchObject(conflict);
+    await alice.directory.revokeStaffAccess({ ...acme, id: partyId });
+    const charged = await openItems(partyId);
+    await erase(alice);
+
+    const profile = await alice.directory.getPartyProfile({ ...acme, id: partyId });
+    expect(profile).toMatchObject({
+      displayName: "Diana Dimenticata",
+      taxCode,
+      active: false,
+      email: null,
+      phone: null,
+      birthDate: null,
+      birthPlace: null,
+      notes: null,
+      crmTags: [],
+      contacts: [],
+      addresses: [],
+      consents: [],
+      memberRecord: null,
+      medicalCert: { status: "missing" },
+    });
+    expect(profile.memberships).toHaveLength(1);
+    expect(await openItems(partyId)).toEqual(charged);
+    expect([await statusOf(requestId), await statusOf(refused), await statusOf(waiting)]).toEqual([
+      undefined,
+      undefined,
+      "submitted",
+    ]);
+    expect(await stored(`requests/${requestId}/`)).toEqual([]);
+    expect(await stored(`medical-certs/${partyId}/`)).toEqual([]);
+    expect(await scalar("select count(*) from invitation where email = ?", email)).toBe(0);
   });
 });
 

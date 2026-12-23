@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { OrgProfilePort, PartyDirectoryPort } from "../bookkeeping/ports.ts";
 import { todayInTimeZone } from "../bookkeeping/types.ts";
-import type { DirectoryAdminPort } from "../directory/ports.ts";
+import type { DirectoryAdminPort, PartyDetails } from "../directory/ports.ts";
 import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
 import type { EmailPort, StoragePort, WaitUntilFn } from "../ports.ts";
 import { type Actor, authorize } from "../rbac.ts";
+import { storeWithFiles } from "../storage.ts";
 import { computeCertificateExpiry, membershipScope } from "./cards.ts";
 import {
   decodeBase64File,
@@ -100,8 +101,11 @@ export function createMembershipService(deps: {
   directory: PartyDirectoryPort & {
     getPartyDetails(
       partyId: string,
-    ): Promise<{ id: string; userId: string | null; email: string | null; displayName: string } | null>;
-  } & Pick<DirectoryAdminPort, "listPeople">;
+    ): Promise<Pick<PartyDetails, "id" | "kind" | "userId" | "memberRole" | "email" | "displayName"> | null>;
+  } & Pick<
+      DirectoryAdminPort,
+      "listPeople" | "listPendingInvitations" | "listPartyGrants" | "listPersonFiles" | "erasePerson"
+    >;
   storage: StoragePort;
   profile: OrgProfilePort;
   email: EmailPort;
@@ -124,8 +128,8 @@ export function createMembershipService(deps: {
   const today = async () => todayInTimeZone((await deps.profile.getProfile()).timeZone, now());
 
   return {
-    async listCardTypes(activeOnly = false) {
-      return repo.listCardTypes(activeOnly);
+    async listCardTypes() {
+      return repo.listCardTypes();
     },
 
     async createCardType(input: z.output<typeof cardTypeCreateInput>) {
@@ -221,18 +225,20 @@ export function createMembershipService(deps: {
       const certId = newId("med");
       const ext = extensionForMime(input.file.mimeType);
       const storageKey = `medical-certs/${party.id}/${certId}.${ext}`;
-      await storage.put(storageKey, bytes, { contentType: input.file.mimeType });
-      const expiresOn = computeCertificateExpiry(input.issuedOn);
-      const created = await repo.insertMedicalCert({
-        id: certId,
-        partyId: party.id,
-        kind: input.kind,
-        issuedOn: input.issuedOn,
-        expiresOn,
-        fileStorageKey: storageKey,
-        fileName: input.file.fileName,
-        fileMimeType: input.file.mimeType,
-        status: "pending_review",
+      const created = await storeWithFiles(storage, [{ key: storageKey, bytes, contentType: input.file.mimeType }], {
+        insert: () =>
+          repo.insertMedicalCert({
+            id: certId,
+            partyId: party.id,
+            kind: input.kind,
+            issuedOn: input.issuedOn,
+            expiresOn: computeCertificateExpiry(input.issuedOn),
+            fileStorageKey: storageKey,
+            fileName: input.file.fileName,
+            fileMimeType: input.file.mimeType,
+            status: "pending_review",
+          }),
+        find: () => repo.getMedicalCertById(certId),
       });
       const { fileStorageKey: _, ...view } = created;
       return view;
@@ -291,6 +297,38 @@ export function createMembershipService(deps: {
       }
       const { fileStorageKey: _, ...view } = updated;
       return view;
+    },
+
+    async deleteMedicalCertificate(certId: string) {
+      authorize(actor, "medical_cert:review", organization);
+      const cert = await repo.getMedicalCertById(certId);
+      if (!cert) throw new NotFoundError("Medical certificate not found");
+      // The file first: while the row is there, a delete that failed halfway can be tried again.
+      await storage.delete(cert.fileStorageKey);
+      await repo.deleteMedicalCert(cert);
+    },
+
+    /**
+     * Erases what the club keeps about a person and has no duty to keep: how to reach them, birth
+     * data, notes, consents, certificates, join requests. Their name and tax code stay, with the
+     * accounts, cards and receipts that name them.
+     */
+    async erasePerson(partyId: string) {
+      authorize(actor, "directory:party:manage", organization);
+      const party = await directory.getPartyDetails(partyId);
+      if (!party) throw new NotFoundError("Party not found");
+      if (party.kind !== "person") throw new ValidationError("Only a person's data can be erased");
+      const [invitations, grants] = await Promise.all([
+        directory.listPendingInvitations(party.id),
+        directory.listPartyGrants(party.id),
+      ]);
+      // Whoever still signs in for them would only fill it all in again.
+      if (party.memberRole || invitations.length > 0 || grants.length > 0) {
+        throw new ConflictError("Take away every access to this person's area first");
+      }
+      const files = await directory.listPersonFiles(party.id);
+      if (files.length > 0) await storage.delete(files);
+      await directory.erasePerson(party.id);
     },
   };
 }

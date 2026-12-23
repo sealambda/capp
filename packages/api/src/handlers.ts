@@ -5,8 +5,8 @@ import { SimpleCsrfProtectionHandlerPlugin } from "@orpc/server/plugins";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import { appRouter } from "./router.ts";
 
-// Allow up to 10 MB JSON bodies for base64-encoded medical certificates and signed PDF uploads (5 MB binary cap per file in core).
-const maxBodySize = 10 * 1024 * 1024;
+// A join request brings two files of up to 5 MB each (the cap is in core), and base64 makes them a third larger.
+const maxBodySize = 14 * 1024 * 1024;
 
 /** Type-safe RPC transport (`/api/rpc`), used by the web app. Requires the oRPC CSRF header. */
 export const rpcHandler = new RPCHandler(appRouter, {
