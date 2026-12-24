@@ -428,6 +428,17 @@ export function createBookkeepingService(deps: {
     }
   }
 
+  /** A fiscal year's bounds, with the accounts and the active postings its reports are computed from. */
+  async function fiscalYearLedger(year: number) {
+    const profile = await deps.profile.getProfile();
+    const { startsOn: from, endsOn: to } = fiscalYearBounds(year, profile.fiscalYearStartMonth);
+    const [accounts, postings] = await Promise.all([
+      repo.listAccounts(),
+      repo.listPostings({ from, to, activeOnly: true }),
+    ]);
+    return { from, to, accounts, postings };
+  }
+
   const liquidCents = (balances: { accountId: string; sumCents: number }[], liquid: Set<string>) =>
     sum(balances.filter((row) => liquid.has(row.accountId)).map((row) => row.sumCents));
 
@@ -867,12 +878,7 @@ export function createBookkeepingService(deps: {
     /** The fiscal year's rendiconto, by cash, with its tie-out to the liquid accounts. */
     async rendiconto(year: number) {
       authorize(actor, "bk:books:read", organization);
-      const profile = await deps.profile.getProfile();
-      const { startsOn: from, endsOn: to } = fiscalYearBounds(year, profile.fiscalYearStartMonth);
-      const [accounts, postings] = await Promise.all([
-        repo.listAccounts(),
-        repo.listPostings({ from, to, activeOnly: true }),
-      ]);
+      const { from, to, accounts, postings } = await fiscalYearLedger(year);
       const liquid = new Set(accounts.filter((account) => account.isLiquid).map((account) => account.id));
       const [allocations, opening, closing] = await Promise.all([
         repo.listAllocations({ from, to }),
@@ -914,12 +920,7 @@ export function createBookkeepingService(deps: {
     /** Result per boat and per course for a fiscal year. */
     async activityExtract(year: number) {
       authorize(actor, "bk:books:read", organization);
-      const profile = await deps.profile.getProfile();
-      const { startsOn: from, endsOn: to } = fiscalYearBounds(year, profile.fiscalYearStartMonth);
-      const [accounts, postings] = await Promise.all([
-        repo.listAccounts(),
-        repo.listPostings({ from, to, activeOnly: true }),
-      ]);
+      const { accounts, postings } = await fiscalYearLedger(year);
       const extract = computeActivityExtract({ accounts, postings });
       const named = async <T extends { id: string }>(
         rows: T[],
