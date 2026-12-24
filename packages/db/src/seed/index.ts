@@ -116,13 +116,12 @@ export async function seedSailingStarterPack(
         .values({ ...row, organizationId })
         .onConflictDoNothing(),
     ),
-    ...(has("courses") ? sampleCourseTemplates : []).map(({ variants, pricingTiers, ...row }) =>
+    ...(has("courses") ? sampleCourseTemplates : []).map(({ variants, ...row }) =>
       db
         .insert(crsCourseTemplates)
         .values({
           ...row,
           variantsJson: JSON.stringify(variants),
-          pricingTiersJson: JSON.stringify(pricingTiers),
           id: `ctp_${organizationId}_${row.code}`,
           organizationId,
         })

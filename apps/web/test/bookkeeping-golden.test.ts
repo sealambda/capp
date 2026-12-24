@@ -170,7 +170,6 @@ describe("golden scenarios", () => {
       member: people.giulia,
       course,
       variant: "entro_motore",
-      price: "PAT-2026-ENTRO-M",
       date: "2026-02-01",
     };
     const operation = await actors.post("course_enrollment", enrolment);
@@ -699,7 +698,6 @@ describe("golden scenarios", () => {
       member: people.anna,
       course,
       variant: "entro_motore",
-      price: "PAT-2026-ENTRO-M",
       date: "2026-10-01",
       overrideAmount: 60_000,
       overrideReason: "Convenzione",
@@ -738,16 +736,18 @@ describe("golden scenarios", () => {
         { openItemId: await itemId(people.carlo, "Uscita in barca Barca 1 del 2026-12-20"), amountCents: 15_000 },
       ],
     });
-    const report = (mode: "cash" | "accrual", year: number) => alice.bookkeeping.rendiconto({ ...acme, mode, year });
+    const accrual = (year: number) => alice.bookkeeping.books.incomeStatement({ ...acme, year });
+    const cash = (year: number) => alice.bookkeeping.rendiconto({ ...acme, year });
     const lines = (list: { kind: string; accountCode: string; totalCents: number }[]) =>
       list.map((row) => [row.kind, row.accountCode, row.totalCents]);
 
-    const accrual2026 = await report("accrual", 2026);
     // Every outing of the year, less the two credit notes: 15 000 + 7500 + 15 000 + 15 000 − 7000.
-    expect(accrual2026.inflows.find((row) => row.accountCode === "4030")).toMatchObject({ institutionalCents: 45_500 });
-    expect((await report("accrual", 2027)).inflows).toEqual([]);
+    expect((await accrual(2026)).income.lines.find((line) => line.code === "4030")).toMatchObject({
+      institutionalCents: 45_500,
+    });
+    expect((await accrual(2027)).income.lines).toEqual([]);
 
-    const cash2027 = await report("cash", 2027);
+    const cash2027 = await cash(2027);
     expect(lines(cash2027.inflows)).toEqual([["account", "4030", 15_000]]);
     expect(cash2027.outflows).toEqual([]);
     expect(cash2027.tieOut).toEqual({
@@ -756,7 +756,7 @@ describe("golden scenarios", () => {
       ok: true,
     });
 
-    const cash2026 = await report("cash", 2026);
+    const cash2026 = await cash(2026);
     expect(lines(cash2026.inflows)).toEqual([
       ["account", "2030", 3300],
       ["account", "2040", 3500],
@@ -846,7 +846,6 @@ describe("golden scenarios", () => {
       member: marta,
       course,
       variant: "entro_motore",
-      price: "PAT-2026-ENTRO-M",
       date: "2027-04-01",
     });
     await teach(marta, ["2027-04-05", "2027-04-06"]);
@@ -1025,7 +1024,6 @@ describe("golden scenarios", () => {
       member: elenaCredit,
       course,
       variant: "oltre_motore_vela",
-      price: "PAT-2026-OLTRE-MV",
       date: "2027-05-01",
       includedCreditCents: 20_000,
     });
@@ -1121,9 +1119,16 @@ describe("golden scenarios", () => {
       validFrom: `${year}-01-01`,
       shares: { [partner]: 25_000 },
     });
+    const name = "Patente nautica 2028";
+    const { id: course } = await alice.courses.saveCourse({
+      ...acme,
+      code: "PAT-2028",
+      name,
+      defaultPriceCode: "PAT-2028-PARTNER",
+    });
     const enrol = async (name: string, extra: object = {}) => {
       const member = await actors.member(name, year);
-      const enrolment = { member, course, price: "PAT-2028-PARTNER", date: `${year}-02-01`, ...extra };
+      const enrolment = { member, course, date: `${year}-02-01`, ...extra };
       return { member, operation: await actors.post("course_enrollment", enrolment) };
     };
     const sofia = await enrol("Sofia Partner");
@@ -1137,7 +1142,6 @@ describe("golden scenarios", () => {
       ["5070", 25_000],
       ["2020", -25_000],
     ]);
-    const name = "Patente nautica ottobre 2026";
     const owed = (student: string, open = 25_000) => [`${name} – ${student}`, 25_000, open];
     expect(await openItems(partner)).toEqual([owed("Sofia Partner"), owed("Tito Ritirato"), owed("Uma Sconto")]);
 
@@ -1170,7 +1174,7 @@ describe("golden scenarios", () => {
 
     const extract = await alice.bookkeeping.activityExtract({ ...acme, year });
     expect(extract.courses).toMatchObject([{ id: course, incomeCents: 140_000, expenseCents: 25_000 }]);
-    const cash = await alice.bookkeeping.rendiconto({ ...acme, year, mode: "cash" });
+    const cash = await alice.bookkeeping.rendiconto({ ...acme, year });
     expect(cash.outflows).toMatchObject([{ accountCode: "5070", totalCents: 25_000 }]);
     expect(cash.tieOut?.ok).toBe(true);
   });

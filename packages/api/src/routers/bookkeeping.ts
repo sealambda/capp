@@ -1,12 +1,4 @@
-import {
-  checkPriceInput,
-  coursePricingTierSchema,
-  courseVariantSchema,
-  type Field,
-  priceInput,
-  pricePatch,
-  ValidationError,
-} from "@capp/core";
+import { checkPriceInput, courseVariantSchema, type Field, priceInput, pricePatch, ValidationError } from "@capp/core";
 import { summarizeOperation } from "@capp/i18n/bookkeeping";
 import { z } from "zod";
 import { orgInput, orgProcedure } from "../procedures.ts";
@@ -26,7 +18,7 @@ const cents = z.number().int();
 const allocation = z.object({ openItemId: id, amountCents: cents.positive() });
 const operationRef = orgInput.extend({ id });
 
-export const operationOutput = z.object({
+const operationOutput = z.object({
   id: z.string(),
   recipeId: z.string(),
   recipeVersion: z.number(),
@@ -52,7 +44,7 @@ export const operationOutput = z.object({
 const submittedOutput = z.object({ operation: operationOutput, warnings: z.array(z.string()) });
 
 type Operation = Omit<z.infer<typeof operationOutput>, "summaryIt">;
-export const withSummary = <T extends Operation>(operation: T) => ({
+const withSummary = <T extends Operation>(operation: T) => ({
   ...operation,
   summaryIt: summarizeOperation(operation.summary, { locale: "it" }),
 });
@@ -158,12 +150,10 @@ export const bookkeepingRouter = {
           named.extend({
             id: z.string(),
             startDate: z.string().nullable(),
-            priceTag: z.string().nullable(),
             defaultPriceCode: z.string().nullable(),
             defaultPriceCents: cents.nullable(),
             defaultAccountCode: z.string().nullable(),
             variants: z.array(courseVariantSchema),
-            pricingTiers: z.array(coursePricingTierSchema),
           }),
         ),
         cardTypes: z.array(named.extend({ active: z.boolean() })),
@@ -354,12 +344,12 @@ export const bookkeepingRouter = {
     )
     .handler(({ context, input }) => context.bookkeeping.getReceipt(input.receiptId)),
 
+  /** What came in and went out, by cash. By accrual the same year is `books.incomeStatement`. */
   rendiconto: bookkeeping
     .route({ method: "GET", path: `${base}/reports/rendiconto`, tags })
-    .input(orgInput.extend({ mode: z.enum(["cash", "accrual"]), year }))
+    .input(orgInput.extend({ year }))
     .output(
       z.object({
-        mode: z.enum(["cash", "accrual"]),
         year: z.number(),
         from: z.string(),
         to: z.string(),
@@ -368,11 +358,11 @@ export const bookkeepingRouter = {
         totalInflowsCents: cents,
         totalOutflowsCents: cents,
         netCents: cents,
-        /** Cash basis only: the report must equal the change in cash, bank and card balances. */
-        tieOut: z.object({ openingLiquidCents: cents, closingLiquidCents: cents, ok: z.boolean() }).nullable(),
+        /** The report must equal the change in cash, bank and card balances. */
+        tieOut: z.object({ openingLiquidCents: cents, closingLiquidCents: cents, ok: z.boolean() }),
       }),
     )
-    .handler(({ context, input }) => context.bookkeeping.rendiconto(input)),
+    .handler(({ context, input }) => context.bookkeeping.rendiconto(input.year)),
   registroIvaMinori: bookkeeping
     .route({ method: "GET", path: `${base}/reports/iva-minori`, tags })
     .input(orgInput.extend({ year }))

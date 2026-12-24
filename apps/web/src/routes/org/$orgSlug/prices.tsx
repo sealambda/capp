@@ -18,7 +18,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Chips, Nothing, PageHeader, RouteError, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
-import { EditPriceForm, NewPriceForm } from "~/components/price-form.tsx";
+import { PriceForm } from "~/components/price-form.tsx";
 import { isRetired, type Price, PriceTable } from "~/components/price-table.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
 
@@ -149,23 +149,13 @@ function PricesPage() {
                   : m.bk_prices_edit({ name: editing?.price.name ?? "" })}
             </DialogTitle>
           </DialogHeader>
-          {editing?.mode === "create" && (
-            <NewPriceForm orgSlug={orgSlug} pickers={pickers} knownTags={tags} onDone={() => setEditing(null)} />
-          )}
-          {editing?.mode === "copy" && (
-            <NewPriceForm
+          {editing && (
+            <PriceForm
               orgSlug={orgSlug}
-              source={editing.price}
+              price={editing.mode === "create" ? undefined : editing.price}
+              editing={editing.mode === "edit"}
               pickers={pickers}
               knownTags={tags}
-              onDone={() => setEditing(null)}
-            />
-          )}
-          {editing?.mode === "edit" && (
-            <EditPriceForm
-              orgSlug={orgSlug}
-              price={editing.price}
-              federations={pickers.federations}
               onDone={() => setEditing(null)}
             />
           )}

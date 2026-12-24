@@ -55,7 +55,6 @@ check the result without re-keying anything _(owner)_.
 - **Month end:** the treasurer confirms drafts, ticks off the bank statement, and sends the
   accountant an Excel workbook or a Beancount file.
 - **Languages:** the interface ships in English and Italian. The domain terms are Italian.
-- **Agent tools:** an AI agent can prepare operations, but only as drafts that a person confirms.
 
 ## Capabilities and Constraints
 

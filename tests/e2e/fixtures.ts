@@ -1,9 +1,13 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, type Cookie, expect, type Page } from "@playwright/test";
 
 type Account = { name: string; email: string; password: string };
 
 /** Seeded by `pnpm db:seed` (packages/db/src/seed.ts). */
 export const alice: Account = { name: "Alice", email: "alice@example.com", password: "password123" };
+/** The secretary (admin), an instructor (member) and a member with a personal area only, all of Acme. */
+export const sara: Account = { name: "Sara", email: "sara@example.com", password: "password123" };
+export const ivo: Account = { name: "Ivo", email: "ivo@example.com", password: "password123" };
+export const marco: Account = { name: "Marco", email: "marco@example.com", password: "password123" };
 
 /** Resolves once React has hydrated the server-rendered page. Call it after `goto`/`reload`, before clicking. */
 export const hydrated = (page: Page) => page.locator("body[data-hydrated]").waitFor();
@@ -33,15 +37,53 @@ export async function signUp(page: Page, account: Account) {
   await page.getByRole("button", { name: "Create account" }).click();
 }
 
+/**
+ * Sign-in is rate-limited, as it should be: three attempts per client, counted until ten seconds
+ * pass without one. A refusal is waited out as the server asks.
+ */
 export async function signIn(page: Page, account: Account) {
-  await page.goto("/auth/sign-in");
+  for (const lastTry of [false, true]) {
+    await page.goto("/auth/sign-in");
+    await hydrated(page);
+    const passwordTab = page.getByRole("tab", { name: "Password" });
+    if (await passwordTab.isVisible()) await passwordTab.click();
+    const panel = (await passwordTab.isVisible()) ? page.getByRole("tabpanel", { name: "Password" }) : page;
+    await panel.getByLabel("Email").fill(account.email);
+    await panel.getByLabel("Password").fill(account.password);
+    const answered = page.waitForResponse((response) => response.url().includes("/api/auth/sign-in/email"));
+    await panel.getByRole("button", { name: "Sign in" }).click();
+    const response = await answered;
+    if (response.status() !== 429 || lastTry) return;
+    await page.waitForTimeout(Number(response.headers()["x-retry-after"] ?? 10) * 1000 + 500);
+  }
+}
+
+const sessions = new Map<string, Cookie[]>();
+
+/** Switches to a seeded person of Acme. Each signs in once: after that their session cookies are put back. */
+export async function signInAs(page: Page, account: Account, landing = "/org/acme/bookkeeping") {
+  const context = page.context();
+  await context.clearCookies();
+  const cookies = sessions.get(account.email);
+  if (cookies) {
+    await context.addCookies(cookies);
+  } else {
+    await signIn(page, account);
+    await expect(page).toHaveURL(/\/org\/acme\//);
+    sessions.set(account.email, await context.cookies());
+  }
+  await page.goto(landing);
   await hydrated(page);
-  const passwordTab = page.getByRole("tab", { name: "Password" });
-  if (await passwordTab.isVisible()) await passwordTab.click();
-  const panel = (await passwordTab.isVisible()) ? page.getByRole("tabpanel", { name: "Password" }) : page;
-  await panel.getByLabel("Email").fill(account.email);
-  await panel.getByLabel("Password").fill(account.password);
-  await panel.getByRole("button", { name: "Sign in" }).click();
+}
+
+/** Finds a person in the directory and opens their balance. */
+export async function openStatement(page: Page, name: string) {
+  await page.goto("/org/acme/directory");
+  await hydrated(page);
+  await page.getByLabel("Search by name").fill(name);
+  await page.getByRole("main").getByRole("link", { name, exact: true }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await hydrated(page);
 }
 
 export const test = base.extend<{ account: Account; suffix: string; cspViolations: string[] }>({

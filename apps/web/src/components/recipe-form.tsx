@@ -62,10 +62,8 @@ function useRecordForm({
           if ((field.type === "allocations" || field.type === "open_items") && field.party === fieldApi.name)
             put(other, undefined);
         }
-        // A variant and a price are picked for one course. Left empty, the server charges what the course costs.
-        if (fieldApi.name === "course") {
-          for (const own of ["variant", "price"]) if (own in recipe.fields) put(own, undefined);
-        }
+        // A variant is picked for one course.
+        if (fieldApi.name === "course" && "variant" in recipe.fields) put("variant", undefined);
         // The amount follows what is ticked, until someone types an amount of their own.
         const ticked = tickedCents(next[items]);
         const follows = next.amountCents === undefined || next.amountCents === tickedBefore.current;

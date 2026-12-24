@@ -4,9 +4,9 @@ import {
   authorize,
   cardTypeCreateInput,
   cardTypePatchInput,
+  clubSettingsInput,
   createTenantStorage,
   getOrgJoinOfferings,
-  identitySettingsInput,
   joinRequestPayloadSchema,
   MEDICAL_CERT_STATUSES,
   medicalCertReviewInput,
@@ -27,13 +27,6 @@ import { buildRequestEmails, createMembershipServicesForOrg, createServices } fr
 
 const tags = ["Memberships"];
 const id = z.string().min(1).max(64);
-const optionalHttpUrl = z
-  .string()
-  .trim()
-  .max(500)
-  .refine((v) => v === "" || /^https?:\/\/.+/i.test(v), "Must be an http(s) URL")
-  .default("");
-
 const HOUR = 60 * 60_000;
 
 /**
@@ -106,13 +99,13 @@ export const membershipsRouter = {
       }),
     ),
 
-  // ── Medical certificates (officer review + GDPR Art. 9 download) ──
+  // ── Medical certificates (GDPR Art. 9): people send and open their own, officers everyone's ──
   listMedicalCerts: membershipAdmin
     .route({ method: "GET", path: "/orgs/{orgSlug}/memberships/medical-certificates", tags })
     .input(orgInput.extend({ status: z.enum(MEDICAL_CERT_STATUSES).optional() }))
     .handler(({ context, input }) => context.membership.listMedicalCerts({ status: input.status })),
 
-  uploadMedicalCertForParty: membershipAdmin
+  uploadMedicalCert: membershipAdmin
     .route({ method: "POST", path: "/orgs/{orgSlug}/memberships/medical-certificates", successStatus: 201, tags })
     .input(orgInput.extend(medicalCertUploadInput.shape))
     .handler(({ context, input: { orgSlug: _, ...payload } }) => context.membership.uploadMedicalCertificate(payload)),
@@ -186,99 +179,41 @@ export const membershipsRouter = {
     .input(orgInput.extend(rejectRequestInput.shape))
     .handler(({ context, input: { orgSlug: _, ...payload } }) => context.requests.rejectRequest(payload)),
 
-  // ── Who the club legally is, as receipts print it (stored in organization.metadata.bookkeeping) ──
-  getIdentitySettings: orgProcedure
-    .route({ method: "GET", path: "/orgs/{orgSlug}/settings/identity", tags })
+  // ── What the club says of itself (stored in organization.metadata.bookkeeping) ──
+  getClubSettings: orgProcedure
+    .route({ method: "GET", path: "/orgs/{orgSlug}/settings/club", tags })
     .input(orgInput)
     .handler(async ({ context }) => {
       authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
       const profile = parseOrgProfile(await context.tenantDb.organization());
+      const { legalName, legalAddress = "", taxCode = "", vatNumber = "", bankTransfer, legalDocs } = profile;
       return {
-        legalName: profile.legalName,
-        legalAddress: profile.legalAddress ?? "",
-        taxCode: profile.taxCode ?? "",
-        vatNumber: profile.vatNumber ?? "",
+        legalName,
+        legalAddress,
+        taxCode,
+        vatNumber,
+        bankTransfer: { iban: "", accountHolder: "", bankName: "", ...bankTransfer },
+        legalDocs: { statuteUrl: "", privacyPolicyUrl: "", privacyNoticeVersion: "", ...legalDocs },
       };
     }),
 
-  updateIdentitySettings: orgProcedure
-    .route({ method: "PUT", path: "/orgs/{orgSlug}/settings/identity", tags })
-    .input(orgInput.extend(identitySettingsInput.shape))
-    .handler(async ({ context, input: { orgSlug: _, ...identity } }) => {
+  /** Changes what is given and leaves the rest, so two officers can save different settings at once. */
+  updateClubSettings: orgProcedure
+    .route({ method: "PATCH", path: "/orgs/{orgSlug}/settings/club", tags })
+    .input(orgInput.extend(clubSettingsInput.partial().shape))
+    .output(z.void())
+    .handler(async ({ context, input: { orgSlug: _, legalName, legalAddress, taxCode, vatNumber, ...groups } }) => {
       authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
       const name = (await context.tenantDb.organization())?.name;
+      const emptied = (value: string | undefined) => (value === "" ? null : value);
       await setBookkeepingSettings(context.db, context.actor.organizationId, {
+        ...groups,
         // The organization's own name needs no copy, which a later rename would leave behind.
-        legalName: identity.legalName === name ? null : identity.legalName || null,
-        legalAddress: identity.legalAddress || null,
-        taxCode: identity.taxCode || null,
-        vatNumber: identity.vatNumber || null,
+        legalName: legalName === name ? null : emptied(legalName),
+        legalAddress: emptied(legalAddress),
+        taxCode: emptied(taxCode),
+        vatNumber: emptied(vatNumber),
       });
-      return identity;
-    }),
-
-  // ── Bank transfer settings (stored in organization.metadata.bookkeeping.bankTransfer) ──
-  getBankTransferSettings: orgProcedure
-    .route({ method: "GET", path: "/orgs/{orgSlug}/settings/bank-transfer", tags })
-    .input(orgInput)
-    .handler(async ({ context }) => {
-      authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
-      const profile = parseOrgProfile(await context.tenantDb.organization());
-      return profile.bankTransfer ?? { iban: "", accountHolder: "", bankName: "" };
-    }),
-
-  updateBankTransferSettings: orgProcedure
-    .route({ method: "PUT", path: "/orgs/{orgSlug}/settings/bank-transfer", tags })
-    .input(
-      orgInput.extend({
-        iban: z.string().trim().max(40).default(""),
-        accountHolder: z.string().trim().max(120).default(""),
-        bankName: z.string().trim().max(120).default(""),
-      }),
-    )
-    .handler(async ({ context, input }) => {
-      authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
-      const bankTransfer = {
-        iban: input.iban,
-        accountHolder: input.accountHolder,
-        bankName: input.bankName,
-      };
-      await setBookkeepingSettings(context.db, context.actor.organizationId, { bankTransfer });
-      return bankTransfer;
-    }),
-
-  // ── Club legal document links (stored in organization.metadata.bookkeeping.legalDocs) ──
-  getLegalDocsSettings: orgProcedure
-    .route({ method: "GET", path: "/orgs/{orgSlug}/settings/legal-docs", tags })
-    .input(orgInput)
-    .handler(async ({ context }) => {
-      authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
-      const profile = parseOrgProfile(await context.tenantDb.organization());
-      return {
-        statuteUrl: profile.legalDocs?.statuteUrl ?? "",
-        privacyPolicyUrl: profile.legalDocs?.privacyPolicyUrl ?? "",
-        privacyNoticeVersion: profile.legalDocs?.privacyNoticeVersion ?? "",
-      };
-    }),
-
-  updateLegalDocsSettings: orgProcedure
-    .route({ method: "PUT", path: "/orgs/{orgSlug}/settings/legal-docs", tags })
-    .input(
-      orgInput.extend({
-        statuteUrl: optionalHttpUrl,
-        privacyPolicyUrl: optionalHttpUrl,
-        privacyNoticeVersion: z.string().trim().max(32).default(""),
-      }),
-    )
-    .handler(async ({ context, input }) => {
-      authorize(context.actor, "organization:update", { organizationId: context.actor.organizationId });
-      const legalDocs = {
-        statuteUrl: input.statuteUrl,
-        privacyPolicyUrl: input.privacyPolicyUrl,
-        privacyNoticeVersion: input.privacyNoticeVersion,
-      };
-      await setBookkeepingSettings(context.db, context.actor.organizationId, { legalDocs });
-      return legalDocs;
     }),
 
   // ── Private scoped API keys ──

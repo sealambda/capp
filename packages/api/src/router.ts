@@ -4,7 +4,6 @@ import { locales } from "@capp/i18n";
 import type { RouterClient } from "@orpc/server";
 import { z } from "zod";
 import { authedProcedure } from "./procedures.ts";
-import { agentRouter } from "./routers/agent.ts";
 import { bookkeepingRouter } from "./routers/bookkeeping.ts";
 import { coursesRouter } from "./routers/courses.ts";
 import { crmRouter } from "./routers/crm.ts";
@@ -64,7 +63,6 @@ export const appRouter = {
   fleet: fleetRouter,
   courses: coursesRouter,
   bookkeeping: bookkeepingRouter,
-  agent: agentRouter,
   portal: portalRouter,
   memberships: membershipsRouter,
   publicJoin: publicJoinRouter,

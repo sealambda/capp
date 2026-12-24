@@ -1,7 +1,7 @@
 import type { SeedPrice } from "./types.ts";
 
-// Italian sailing starter pack: sample course templates (with variants and progressive pricing
-// tiers as tenant data), sample instances, and 2026 prices.
+// Italian sailing starter pack: sample course templates (with variants as tenant data), sample
+// instances, and 2026 prices.
 
 const licence = { tags: ["corso", "patente"], defaultAccountCode: "4020" };
 const sailing = { tags: ["corso", "vela"], defaultAccountCode: "4030" };
@@ -120,47 +120,40 @@ export const sampleCourseTemplates = [
   {
     code: "PATENTE",
     name: "Patente nautica",
-    priceTag: "patente",
     defaultPriceCode: null,
     defaultAccountCode: "4020",
     variants: patenteSampleVariants,
-    pricingTiers: [],
   },
   {
     code: "VELA-BASE",
     name: "Corso vela base",
-    priceTag: "vela",
     defaultPriceCode: "VELA-BASE-2026",
     defaultAccountCode: "4030",
     variants: [],
-    pricingTiers: [],
   },
   {
     code: "VELA-PERF",
     name: "Corso vela perfezionamento",
-    priceTag: "vela",
     defaultPriceCode: "VELA-PERF-2026",
     defaultAccountCode: "4030",
     variants: [],
-    pricingTiers: [],
   },
   {
     code: "VELA-AVANZATO",
     name: "Corso vela avanzato",
-    priceTag: "vela",
     defaultPriceCode: "VELA-AVANZATO-2026-G1",
     defaultAccountCode: "4030",
-    variants: [],
-    pricingTiers: [{ afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" }],
+    variants: [
+      { code: "giornate_1_3", name: "Giornate 1–3", priceCode: "VELA-AVANZATO-2026-G1" },
+      { code: "dalla_4", name: "Dalla 4ª giornata", priceCode: "VELA-AVANZATO-2026-G4" },
+    ],
   },
   {
     code: "VELA-SPINNAKER",
     name: "Corso spinnaker",
-    priceTag: "vela",
     defaultPriceCode: "VELA-SPINNAKER-2026",
     defaultAccountCode: "4030",
-    variants: [],
-    pricingTiers: [],
+    variants: [{ code: "istruttori", name: "Istruttori", priceCode: "VELA-SPINNAKER-2026-IST" }],
   },
 ];
 

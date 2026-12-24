@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@capp/ui/components/dialog";
 import { Empty, EmptyDescription, EmptyHeader } from "@capp/ui/components/empty";
-import { Field, FieldDescription, FieldLabel } from "@capp/ui/components/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@capp/ui/components/field";
 import { Input } from "@capp/ui/components/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@capp/ui/components/item";
 import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
@@ -281,6 +281,21 @@ export function MoneyField({
       />
       {children}
     </Field>
+  );
+}
+
+/** Fields a form can do without, tucked away so the common case is a short form. */
+export function MoreDetails({ defaultOpen = false, children }: { defaultOpen?: boolean; children: ReactNode }) {
+  return (
+    <Collapsible defaultOpen={defaultOpen}>
+      <CollapsibleTrigger render={<Button type="button" variant="outline" className="w-full justify-between" />}>
+        {m.bk_more_details()}
+        <ChevronDown className="transition-transform group-data-panel-open/button:rotate-180" aria-hidden />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <FieldGroup className="pt-4">{children}</FieldGroup>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

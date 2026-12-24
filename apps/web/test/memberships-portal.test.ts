@@ -47,8 +47,9 @@ describe("role isolation and GDPR Art. 9 gating", () => {
     const ivoPortal = await ivo.portal.getDashboard(acme);
     expect(ivoPortal.linked).toBe(true);
 
-    const cert = await marco.portal.uploadMyMedicalCert({
+    const cert = await marco.memberships.uploadMedicalCert({
       ...acme,
+      partyId: "pty_acme_marco",
       kind: "non_agonistico",
       issuedOn: "2026-05-01",
       file: pdfFile("marco-med.pdf"),
@@ -85,8 +86,9 @@ describe("role isolation and GDPR Art. 9 gating", () => {
   });
 
   test("medical cert rejection stores reason and updates status", async () => {
-    const cert = await marco.portal.uploadMyMedicalCert({
+    const cert = await marco.memberships.uploadMedicalCert({
       ...acme,
+      partyId: "pty_acme_marco",
       kind: "agonistico",
       issuedOn: "2026-06-01",
       file: pdfFile("blurry.pdf"),
@@ -393,36 +395,24 @@ describe("automated self-service renewal and mid-year card add-on", () => {
   });
 
   test("club legal document URLs are editable by officers, exposed on public offerings, and isolated per org", async () => {
-    await expect(
-      marco.memberships.updateLegalDocsSettings({
-        ...acme,
-        statuteUrl: "https://example.org/statuto",
-        privacyPolicyUrl: "https://example.org/privacy",
-      }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
-
-    await expect(
-      alice.memberships.updateLegalDocsSettings({
-        ...acme,
-        statuteUrl: "javascript:alert(1)",
-        privacyPolicyUrl: "",
-      }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST", status: 400 });
-
-    const saved = await alice.memberships.updateLegalDocsSettings({
-      ...acme,
+    const legalDocs = {
       statuteUrl: "https://acme.example.org/statuto",
       privacyPolicyUrl: "https://acme.example.org/privacy",
       privacyNoticeVersion: "2026-09",
+    };
+    await expect(marco.memberships.updateClubSettings({ ...acme, legalDocs })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      status: 403,
     });
-    expect(saved).toEqual({
-      statuteUrl: "https://acme.example.org/statuto",
-      privacyPolicyUrl: "https://acme.example.org/privacy",
-      privacyNoticeVersion: "2026-09",
-    });
+    for (const wrong of [{ statuteUrl: "javascript:alert(1)" }, { privacyNoticeVersion: "x".repeat(33) }]) {
+      await expect(
+        alice.memberships.updateClubSettings({ ...acme, legalDocs: { ...legalDocs, ...wrong } }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST", status: 400 });
+    }
+    await alice.memberships.updateClubSettings({ ...acme, legalDocs });
 
     const offerings = await alice.publicJoin.getOfferings(acme);
-    expect(offerings.legalDocs).toEqual(saved);
+    expect(offerings.legalDocs).toEqual(legalDocs);
 
     const globexOfferings = await bob.publicJoin.getOfferings({ orgSlug: "globex" });
     expect(globexOfferings.legalDocs).toBeNull();
@@ -435,14 +425,14 @@ describe("automated self-service renewal and mid-year card add-on", () => {
       taxCode: "90012340567",
       vatNumber: "03456780131",
     };
-    await expect(marco.memberships.updateIdentitySettings({ ...acme, ...identity })).rejects.toMatchObject({
+    await expect(marco.memberships.updateClubSettings({ ...acme, ...identity })).rejects.toMatchObject({
       code: "FORBIDDEN",
       status: 403,
     });
-    const before = await alice.memberships.getIdentitySettings(acme);
-    expect(before.taxCode).toBe("");
     const bank = { iban: "IT60X0542811101000000123456", accountHolder: "Acme", bankName: "Banca" };
-    await alice.memberships.updateBankTransferSettings({ ...acme, ...bank });
+    await alice.memberships.updateClubSettings({ ...acme, bankTransfer: bank });
+    const before = await alice.memberships.getClubSettings(acme);
+    expect(before).toMatchObject({ taxCode: "", bankTransfer: bank });
 
     const pay = async () => {
       const { operation } = await alice.bookkeeping.submitOperation({
@@ -455,27 +445,23 @@ describe("automated self-service renewal and mid-year card add-on", () => {
       return async () => (await alice.bookkeeping.getReceipt({ ...acme, receiptId })).issuer;
     };
     const early = await pay();
-    await alice.memberships.updateIdentitySettings({ ...acme, ...identity, taxCode: " 90012340567 " });
-    expect(await alice.memberships.getIdentitySettings(acme)).toEqual(identity);
+    await alice.memberships.updateClubSettings({ ...acme, ...identity, taxCode: " 90012340567 " });
+    expect(await alice.memberships.getClubSettings(acme)).toMatchObject(identity);
     const issued = await pay();
     // Emptying a field clears it; the other settings stay.
-    await alice.memberships.updateIdentitySettings({
-      ...acme,
+    const { legalName, vatNumber } = before;
+    const cleared = { legalName, vatNumber, legalAddress: "Molo 9, Bari", taxCode: "91111111111" };
+    await alice.memberships.updateClubSettings({ ...acme, ...cleared });
+    expect(await alice.memberships.getClubSettings(acme)).toEqual({
       ...before,
       legalAddress: "Molo 9, Bari",
       taxCode: "91111111111",
     });
-    expect(await alice.memberships.getIdentitySettings(acme)).toEqual({
-      ...before,
-      legalAddress: "Molo 9, Bari",
-      taxCode: "91111111111",
-    });
-    expect(await alice.memberships.getBankTransferSettings(acme)).toEqual(bank);
 
     expect(await issued()).toEqual(identity);
     // Issued before the club had a tax code: it prints the one there is now.
     expect(await early()).toMatchObject({ legalAddress: "Molo 9, Bari", taxCode: "91111111111" });
-    expect((await bob.memberships.getIdentitySettings({ orgSlug: "globex" })).taxCode).toBe("");
+    expect((await bob.memberships.getClubSettings({ orgSlug: "globex" })).taxCode).toBe("");
   });
 
   test("officers can create and delete custom card types, and deletion is blocked once memberships exist", async () => {

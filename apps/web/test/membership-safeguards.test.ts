@@ -277,7 +277,7 @@ describe("files and private data", () => {
       await expect(
         table === "mem_requests"
           ? join({ signedPdf: pdf })
-          : marco.portal.uploadMyMedicalCert({ ...acme, issuedOn: "2026-12-01", file: pdf }),
+          : marco.memberships.uploadMedicalCert({ ...acme, partyId: marcoId, issuedOn: "2026-12-01", file: pdf }),
       ).rejects.toThrow();
       await env.DB.exec("drop trigger full");
     }
@@ -314,7 +314,7 @@ describe("files and private data", () => {
     await alice.memberships.rejectRequest({ ...acme, requestId: refused, reason: "Doppia" });
     const waiting = await join({ taxCode, email });
     await alice.directory.updateParty({ ...acme, id: partyId, notes: "Allergica", crmTags: ["regata"] });
-    await alice.memberships.uploadMedicalCertForParty({ ...acme, partyId, issuedOn: "2026-12-02", file: pdf });
+    await alice.memberships.uploadMedicalCert({ ...acme, partyId, issuedOn: "2026-12-02", file: pdf });
 
     const erase = (client: AppRouterClient) => client.memberships.erasePerson({ ...acme, partyId });
     await expect(erase(marco)).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -438,32 +438,26 @@ describe("seasons and cards", () => {
   });
 });
 
-test("a member who changes one detail keeps the others", async () => {
+test("a member who changes one part of their profile keeps the others", async () => {
   const mine = async () => {
     const dashboard = await marco.portal.getDashboard(acme);
     if (!dashboard.linked) throw new Error("Marco has no party");
-    const { phone, email } = dashboard.party;
-    const { address, postalCode, city, province } = dashboard.profile;
-    return { phone, email, address, postalCode, city, province };
+    const { contacts, addresses } = dashboard;
+    return { contacts: contacts.map(({ value }) => value), streets: addresses.map(({ street }) => street) };
   };
-  await marco.portal.updateProfile({
-    ...acme,
-    phone: "+39 555 1",
-    address: "Via Vecchia 1",
-    postalCode: "22100",
-    city: "Como",
-    province: "CO",
-  });
+  const email = { channel: "email" as const, value: "marco@example.com", label: "personal", isPreferred: true };
+  const phone = { channel: "phone" as const, value: "+39 555 1", label: "mobile", isPreferred: true };
+  const home = (street: string) => [{ label: "residence", street, city: "Como", country: "IT", isPrimary: true }];
+  await marco.portal.updateProfile({ ...acme, contacts: [email, phone], addresses: home("Via Vecchia 1") });
   const before = await mine();
+  expect(before).toEqual({ contacts: expect.arrayContaining([email.value, phone.value]), streets: ["Via Vecchia 1"] });
   await marco.portal.updateProfile({ ...acme, consents: [{ purposeCode: "photo_video", granted: true }] });
   expect(await mine()).toEqual(before);
-  await marco.portal.updateProfile({ ...acme, city: "Lecco" });
-  expect(await mine()).toEqual({ ...before, city: "Lecco" });
-  await marco.portal.updateProfile({ ...acme, phone: "+39 555 2" });
-  expect(await mine()).toEqual({ ...before, city: "Lecco", phone: "+39 555 2" });
+  await marco.portal.updateProfile({ ...acme, addresses: home("Via Nuova 2") });
+  expect(await mine()).toEqual({ ...before, streets: ["Via Nuova 2"] });
   // Emptied on purpose is not the same as left out.
-  await marco.portal.updateProfile({ ...acme, province: "" });
-  expect(await mine()).toEqual({ ...before, city: "Lecco", phone: "+39 555 2", province: null });
+  await marco.portal.updateProfile({ ...acme, addresses: [] });
+  expect(await mine()).toEqual({ ...before, streets: [] });
 });
 
 test("emails about a request or a certificate are in their reader's language, not the officer's", async () => {
@@ -485,7 +479,12 @@ test("emails about a request or a certificate are in their reader's language, no
   expect(subjectTo(rejected)).toMatch(/^Aggiornamento richiesta tesseramento/);
 
   await env.DB.prepare("update user set locale = 'it' where email = 'marco@example.com'").run();
-  const cert = await marco.portal.uploadMyMedicalCert({ ...acme, issuedOn: "2026-12-01", file: pdf });
+  const cert = await marco.memberships.uploadMedicalCert({
+    ...acme,
+    partyId: marcoId,
+    issuedOn: "2026-12-01",
+    file: pdf,
+  });
   const review = { ...acme, certId: cert.id, decision: "approved" as const };
   await officer.memberships.reviewMedicalCert(review);
   const italian = subjectTo("marco@example.com");
@@ -528,8 +527,8 @@ test("two officers saving different settings at once both keep theirs", async ()
     .bind(JSON.stringify({ other: [1], bookkeeping: { taxCode: "95000000000" } }))
     .run();
   await Promise.all([
-    alice.memberships.updateBankTransferSettings({ ...acme, ...bank }),
-    alice.memberships.updateLegalDocsSettings({ ...acme, ...docs }),
+    alice.memberships.updateClubSettings({ ...acme, bankTransfer: bank }),
+    alice.memberships.updateClubSettings({ ...acme, legalDocs: docs }),
   ]);
   expect(JSON.parse(String(await metadata()))).toEqual({
     other: [1],
@@ -538,7 +537,7 @@ test("two officers saving different settings at once both keep theirs", async ()
   // What an organization starts with, or what a bad import leaves, is no reason to refuse.
   for (const broken of [null, "not json", "[]", '{"bookkeeping":"x"}']) {
     await env.DB.prepare("update organization set metadata = ? where id = 'org_acme'").bind(broken).run();
-    await alice.memberships.updateBankTransferSettings({ ...acme, ...bank });
+    await alice.memberships.updateClubSettings({ ...acme, bankTransfer: bank });
     expect(JSON.parse(String(await metadata()))).toEqual({ bookkeeping: { bankTransfer: bank } });
   }
 });

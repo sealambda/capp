@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ValidationError } from "../errors.ts";
-import { asOffer, buildSplits, choosePrice, inForce, priceView, sharesOf } from "./prices.ts";
+import { asOffer, buildSplits, choosePrice, coursePrice, inForce, priceView, sharesOf } from "./prices.ts";
 import type { PriceRow } from "./types.ts";
 
 const price = (code: string, overrides: Partial<PriceRow> = {}): PriceRow => ({
@@ -74,6 +74,23 @@ describe("choosePrice", () => {
     expect(codes(prices, { tag: "uscita", code: "B", facts: { headcount: "3" } })).toBeUndefined();
     expect(codes(prices, { tag: "uscita", code: "CARD" })).toBeUndefined();
   });
+});
+
+test("a screen that does not know who enrols still shows what a course costs", () => {
+  const offers = [
+    price("MEMBERS", { conditionsJson: '{"role":"member"}' }),
+    price("SUNDAY", { grossAmountCents: 1200 }),
+  ];
+  const course = {
+    defaultPriceCode: "MEMBERS",
+    defaultPriceCents: null,
+    variants: [{ code: "sun", priceCode: "SUNDAY" }, { code: "sat" }],
+  };
+  const cost = (options?: Parameters<typeof coursePrice>[2], own: number | null = null) =>
+    coursePrice(offers.map(asOffer), { ...course, defaultPriceCents: own }, options).amountCents;
+  expect([cost(), cost({ variant: "sat" }), cost({ variant: "sun" })]).toEqual([3000, 3000, 1200]);
+  expect([cost({}, 2500), cost({ variant: "sat" }, 2500), cost({ variant: "sun" }, 2500)]).toEqual([2500, 2500, 1200]);
+  expect(cost({ facts: { role: "instructor" } })).toBeUndefined();
 });
 
 describe("buildSplits", () => {

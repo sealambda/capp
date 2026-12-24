@@ -15,7 +15,15 @@ import { Nothing, PageHeader, RouteError, row } from "~/components/bookkeeping.t
 import { CourseRosterDialog } from "~/components/course-roster.tsx";
 import { InstantiateCourseForm } from "~/components/course-start-form.tsx";
 import { TemplateForm } from "~/components/course-template-form.tsx";
-import { type Course, coursesQuery, pickersQuery, pricesQuery, type Template, templatesQuery } from "~/lib/courses.ts";
+import {
+  type Course,
+  courseCents,
+  coursesQuery,
+  pickersQuery,
+  pricesQuery,
+  type Template,
+  templatesQuery,
+} from "~/lib/courses.ts";
 
 // Course templates (what the school offers) and course instances/editions (specific runs with a
 // start date, optional price override, and enrolled participants).
@@ -49,8 +57,6 @@ function CoursesPage() {
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [activeTab, setActiveTab] = useState<"instances" | "templates">(tab);
 
-  const priceAmountOf = (code: string | null) =>
-    code ? prices.find((price) => price.code === code)?.grossAmountCents : undefined;
   const accountNameOf = (code: string | null) =>
     code ? (pickers.incomeAccounts.find((account) => account.code === code)?.name ?? null) : null;
 
@@ -85,7 +91,7 @@ function CoursesPage() {
           ) : (
             <ul className="grid gap-2">
               {courses.map((course) => {
-                const effectivePrice = course.defaultPriceCents ?? priceAmountOf(course.defaultPriceCode);
+                const effectivePrice = courseCents(prices, course);
                 return (
                   <li key={course.id}>
                     <Item variant="outline">
@@ -132,7 +138,7 @@ function CoursesPage() {
           ) : (
             <ul className="grid gap-2">
               {templates.map((template) => {
-                const priceCents = priceAmountOf(template.defaultPriceCode);
+                const priceCents = courseCents(prices, template);
                 return (
                   <li key={template.id}>
                     <Item variant="outline">

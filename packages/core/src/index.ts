@@ -4,20 +4,18 @@ export {
   createApiKeyService,
   hashApiKey,
 } from "./api-keys.ts";
-export { createAgentTools } from "./bookkeeping/agent-tools.ts";
 export { AGING_BUCKETS } from "./bookkeeping/books.ts";
 export { booksFilter, createBooksService } from "./bookkeeping/books-service.ts";
 export { WORKBOOK_SHEETS } from "./bookkeeping/exports/workbook.ts";
 export { XLSX_MIME } from "./bookkeeping/exports/xlsx.ts";
-export { checkPriceInput, choosePrice, inForce, priceInput, pricePatch } from "./bookkeeping/prices.ts";
+export { checkPriceInput, choosePrice, coursePrice, inForce, priceInput, pricePatch } from "./bookkeeping/prices.ts";
 export { RECIPES } from "./bookkeeping/recipes/registry.ts";
 export { type Cond, type Field, holds } from "./bookkeeping/recipes/schema.ts";
-export { createBookkeepingService, identitySettingsInput, parseOrgProfile } from "./bookkeeping/service.ts";
+export { clubSettingsInput, createBookkeepingService, parseOrgProfile } from "./bookkeeping/service.ts";
 export { type OperationSummary, PAYMENT_METHODS, todayInTimeZone } from "./bookkeeping/types.ts";
 export {
   courseInput,
   courseParticipantInput,
-  coursePricingTierSchema,
   courseTemplateInput,
   courseVariantSchema,
   createCoursesService,

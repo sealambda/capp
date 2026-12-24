@@ -2,11 +2,12 @@ import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@capp/ui/components/field";
 import { Input } from "@capp/ui/components/input";
+import { NativeSelect } from "@capp/ui/components/native-select";
 import { Spinner } from "@capp/ui/components/spinner";
 import { Textarea } from "@capp/ui/components/textarea";
 import { createFormHook, createFormHookContexts, useStore } from "@tanstack/react-form";
 import { useHydrated } from "@tanstack/react-router";
-import { type ChangeEvent, type ComponentProps, type FormEvent, useEffect, useId } from "react";
+import { type ChangeEvent, type ComponentProps, type FormEvent, type ReactNode, useEffect, useId } from "react";
 
 // Every form in the app is a TanStack Form made with `useAppForm`: its state, its validation and
 // its submit button come from here, whatever its fields are.
@@ -43,15 +44,19 @@ function issueMessage(issue: Issue | string) {
   return issue.message;
 }
 
-/** Label + control + inline error. Errors appear once the field is left or a submit was attempted. */
+/** What is wrong with the field: shown once it is left, or a submit was attempted. */
+function useFieldIssue(field: ReturnType<typeof useFieldContext<string>>) {
+  const issue = field.state.meta.errors[0] as Issue | string | undefined;
+  const attempted = useStore(field.form.store, (state) => state.submissionAttempts > 0);
+  return (field.state.meta.isBlurred || attempted) && issue ? issueMessage(issue) : null;
+}
+
+/** Label + control + inline error. */
 function TextField({ label, description, rows, transform, ...props }: TextFieldProps) {
   const field = useFieldContext<string>();
   const id = useId();
   const { value } = field.state;
-  const issue = field.state.meta.errors[0] as Issue | string | undefined;
-  const attempted = useStore(field.form.store, (state) => state.submissionAttempts > 0);
-  const visible = field.state.meta.isBlurred || attempted;
-  const error = visible && issue ? issueMessage(issue) : null;
+  const error = useFieldIssue(field);
   const errorId = `${id}-error`;
   const descId = `${id}-desc`;
   const describedBy = [description ? descId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
@@ -85,6 +90,30 @@ function TextField({ label, description, rows, transform, ...props }: TextFieldP
   );
 }
 
+/** Label + native select + inline error; its options are the children. */
+function SelectField({ label, children }: { label: string; children: ReactNode }) {
+  const field = useFieldContext<string>();
+  const id = useId();
+  const error = useFieldIssue(field);
+  return (
+    <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <NativeSelect
+        id={id}
+        className="w-full"
+        value={field.state.value}
+        onBlur={field.handleBlur}
+        onChange={(event) => field.handleChange(event.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+      >
+        {children}
+      </NativeSelect>
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+    </Field>
+  );
+}
+
 function SubmitButton({ children, ...props }: ComponentProps<typeof Button>) {
   const form = useFormContext();
   // Disabled until React has hydrated: a native submit of the server-rendered form would put the
@@ -105,7 +134,7 @@ function SubmitButton({ children, ...props }: ComponentProps<typeof Button>) {
 export const { useAppForm } = createFormHook({
   fieldContext,
   formContext,
-  fieldComponents: { TextField },
+  fieldComponents: { TextField, SelectField },
   formComponents: { SubmitButton },
 });
 

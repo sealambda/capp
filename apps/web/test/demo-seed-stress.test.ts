@@ -221,16 +221,16 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
       expect(numbers.length).toBeGreaterThan(20);
       expect(numbers.map((n) => n.entry_number)).toEqual(numbers.map((_, i) => i + 1));
 
-      const cash = await alice.bookkeeping.rendiconto({ ...org, mode: "cash", year });
-      expect(cash.tieOut?.ok, `cash tieOut ${year}`).toBe(true);
+      const cash = await alice.bookkeeping.rendiconto({ ...org, year });
+      expect(cash.tieOut.ok, `cash tieOut ${year}`).toBe(true);
 
-      const accrual = await alice.bookkeeping.rendiconto({ ...org, mode: "accrual", year });
-      const inflowCodes = new Set(accrual.inflows.map((r) => r.accountCode));
-      const outflowCodes = new Set(accrual.outflows.map((r) => r.accountCode));
+      const { income, expense } = await alice.bookkeeping.books.incomeStatement({ ...org, year });
+      const incomeCodes = new Set(income.lines.map((line) => line.code));
+      const expenseCodes = new Set(expense.lines.map((line) => line.code));
       for (const code of ["4010", "4020", "4030", "4040", "4110"])
-        expect(inflowCodes.has(code), `${year} ${code}`).toBe(true);
+        expect(incomeCodes.has(code), `${year} ${code}`).toBe(true);
       for (const code of ["5010", "5030", "5040", "5050", "5060"])
-        expect(outflowCodes.has(code), `${year} ${code}`).toBe(true);
+        expect(expenseCodes.has(code), `${year} ${code}`).toBe(true);
 
       const tb = await alice.bookkeeping.books.trialBalance({ ...org, year });
       expect(tb.balanced, `trialBalance ${year}`).toBe(true);

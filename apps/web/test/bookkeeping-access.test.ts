@@ -5,8 +5,8 @@ import { seed } from "@capp/api/testing";
 import { beforeAll, describe, expect, test } from "vitest";
 import { acme, createActors, key, postings, scalar, signIn } from "./ledger.ts";
 
-// Who may do what: the treasurer (owner), the secretary (admin), instructors (member), the
-// auditor — and AI agents, which only ever leave drafts for a person to approve.
+// Who may do what: the treasurer (owner), the secretary (admin), instructors (member) and the
+// auditor.
 
 let alice: AppRouterClient;
 let sara: AppRouterClient;
@@ -138,9 +138,7 @@ describe("roles", () => {
     await expect(ivoClient.bookkeeping.partyStatement({ ...acme, partyId: nina })).rejects.toMatchObject(forbidden);
     await expect(ivoClient.bookkeeping.partyStatement({ ...acme, partyId: anna })).rejects.toMatchObject(forbidden);
     await expect(ivoClient.bookkeeping.openItems({ ...acme, partyId: anna })).rejects.toMatchObject(forbidden);
-    await expect(ivoClient.bookkeeping.rendiconto({ ...acme, mode: "cash", year: 2026 })).rejects.toMatchObject(
-      forbidden,
-    );
+    await expect(ivoClient.bookkeeping.rendiconto({ ...acme, year: 2026 })).rejects.toMatchObject(forbidden);
     await expect(ivoClient.bookkeeping.registroIvaMinori({ ...acme, year: 2026 })).rejects.toMatchObject(forbidden);
   });
 
@@ -172,9 +170,7 @@ describe("roles", () => {
     expect((await sara.bookkeeping.partyStatement({ ...acme, partyId: anna })).party.displayName).toBe("Anna Accesso");
     // The secretary sees what instructors are owed too: the directory shows every party's balances.
     expect((await sara.bookkeeping.partyStatement({ ...acme, partyId: ivo })).instructor).not.toBeNull();
-    await expect(sara.bookkeeping.rendiconto({ ...acme, mode: "accrual", year: 2026 })).rejects.toMatchObject(
-      forbidden,
-    );
+    await expect(sara.bookkeeping.rendiconto({ ...acme, year: 2026 })).rejects.toMatchObject(forbidden);
     await expect(sara.bookkeeping.closePeriod({ ...acme, year: 2026 })).rejects.toMatchObject(forbidden);
   });
 
@@ -209,7 +205,7 @@ describe("roles", () => {
   });
 
   test("the auditor reads everything and changes nothing", async () => {
-    expect((await auditor.bookkeeping.rendiconto({ ...acme, mode: "cash", year: 2026 })).tieOut?.ok).toBe(true);
+    expect((await auditor.bookkeeping.rendiconto({ ...acme, year: 2026 })).tieOut.ok).toBe(true);
     expect((await auditor.bookkeeping.partyStatement({ ...acme, partyId: anna })).party.id).toBe(anna);
     expect((await auditor.bookkeeping.partyStatement({ ...acme, partyId: ivo })).party.id).toBe(ivo);
     const all = await auditor.bookkeeping.listOperations(acme);
@@ -318,193 +314,70 @@ describe("drafts", () => {
   });
 });
 
-describe("AI agent tools", () => {
-  const call = (client: AppRouterClient, name: string, args: Record<string, unknown>, idempotencyKey = key()) =>
-    client.agent.callTool({ ...acme, name, arguments: args, idempotencyKey });
-
-  test("every recipe is a tool, the common ones under task-shaped names", async () => {
-    const tools = await alice.agent.listTools(acme);
-    const names = tools.map((tool) => tool.name);
-    expect(names).toEqual(
-      expect.arrayContaining([
-        "resolve_party",
-        "get_pickers",
-        "log_sailing_outing",
-        "record_member_payment",
-        "record_membership",
-        "record_expense",
-        "instructor_payment",
-      ]),
-    );
-    expect(tools.filter((tool) => tool.recipeId)).toHaveLength(17);
-    expect(tools.find((tool) => tool.name === "log_sailing_outing")?.fields).toHaveProperty("participants");
+test("a card of the club's own is sold at its own price and dates, until it is retired", async () => {
+  await env.DB.prepare(
+    `insert into mem_card_types (id, organization_id, code, name, period_end_month, period_end_day, created_at)
+     values ('crd_acme_open', 'org_acme', 'OPEN', 'Palestra Open', 6, 30, 0)`,
+  ).run();
+  await alice.bookkeeping.createPrice({
+    ...acme,
+    from: "TESSERA-CLUB-2026",
+    code: "TESSERA-OPEN-2026",
+    name: "Palestra Open 2026",
+    grossAmountCents: 45_000,
+    validFrom: "2026-01-01",
+    conditions: { cardType: "OPEN" },
+  });
+  expect((await alice.bookkeeping.getPickers(acme)).cardTypes).toContainEqual({
+    code: "OPEN",
+    name: "Palestra Open",
+    active: true,
+  });
+  const args = async (cards: string[]) => ({
+    member: await actors.person(`Tessera ${key().slice(0, 8)}`),
+    date: "2026-03-01",
+    seasonYear: 2026,
+    cards,
+    paidNow: false,
   });
 
-  test("whatever an agent records is a draft, even for the treasurer, until a person approves it", async () => {
-    const entries = await scalar("select count(*) from bk_journal_entries");
-    const idempotencyKey = key();
-    const spoken = {
-      date: "2026-06-20",
-      boat: "b1",
-      instructor: "Ivo Istruttore",
-      reimbursement: "Rimborso istruttore 2026, uscita scuola",
-      participants: [{ party: "Anna Accesso", paidCash: true }],
-    };
-    const result = await call(alice, "log_sailing_outing", spoken, idempotencyKey);
-    if (result.status !== "recorded") throw new Error(`Expected a draft, got ${result.status}`);
+  const { operation } = await submit(alice, "membership", await args(["OPEN", "CLUB"]));
+  expect(operation.summary.values.cards).toBe("Palestra Open + Club");
+  expect(await postings(operation.id)).toEqual([
+    ["1200", 45_000],
+    ["4010", -45_000],
+    ["1200", 2000],
+    ["4010", -2000],
+  ]);
+  expect(
+    await scalar(
+      "select valid_to from dir_memberships where card_type = 'OPEN' and source_operation_id = ?",
+      operation.id,
+    ),
+  ).toBe("2026-06-30");
 
-    expect(result.operation).toMatchObject({
-      status: "draft",
-      channel: "mcp_agent",
-      createdByUserId: "usr_alice",
-      recipeId: "outing",
-    });
-    // Names were resolved to ids before anything was stored.
-    expect(result.operation.input).toMatchObject({
-      boat: b1,
-      instructor: ivo,
-      reimbursement: "RIMBORSO-USCITA-2026-SCUOLA",
-      participants: [{ party: anna, paidCash: true }],
-    });
-    expect(result.operation.summaryIt).toContain("Uscita del 20 giugno 2026 con Barca 1, istruttore Ivo Istruttore");
-    expect(await scalar("select count(*) from bk_journal_entries")).toBe(entries);
-    expect(
-      await scalar(
-        "select count(*) from bk_postings p join bk_journal_entries j on j.id = p.journal_entry_id where j.source_operation_id = ?",
-        result.operation.id,
-      ),
-    ).toBe(0);
-    // The agent retrying gets the same draft back.
-    const again = await call(alice, "log_sailing_outing", spoken, idempotencyKey);
-    expect(again.status === "recorded" && again.operation.id).toBe(result.operation.id);
+  await expect(submit(alice, "membership", await args(["PLATINUM"]))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await alice.memberships.updateCardType({ ...acme, code: "OPEN", active: false });
+  await expect(submit(alice, "membership", await args(["OPEN"]))).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
 
-    const treasury = await call(alice, "cash_deposit", { date: "2026-06-20", amountCents: 100 });
-    expect(treasury.status === "recorded" && treasury.operation.status).toBe("draft");
+test("two people called Marco: the lookup names both, active members first", async () => {
+  const rossi = await actors.member("Marco Rossi");
+  const bianchi = await actors.person("Marco Bianchi");
+  const lookup = await alice.directory.resolveParty({ ...acme, query: "marco" });
+  expect(lookup.status).toBe("ambiguous");
+  // Seeded demo member Marco Socio may also match; verify Rossi (active) precedes Bianchi (inactive).
+  const rossiIdx = lookup.candidates.findIndex((c) => c.id === rossi);
+  const bianchiIdx = lookup.candidates.findIndex((c) => c.id === bianchi);
+  expect(rossiIdx).toBeGreaterThanOrEqual(0);
+  expect(lookup.candidates[rossiIdx]?.isActiveMember).toBe(true);
+  expect(lookup.candidates[bianchiIdx]?.isActiveMember).toBe(false);
+  expect(rossiIdx).toBeLessThan(bianchiIdx);
 
-    const inbox = await alice.bookkeeping.listOperations({ ...acme, status: "draft" });
-    expect(inbox.map((operation) => operation.id)).toContain(result.operation.id);
-    const approved = await alice.bookkeeping.approveDraft(mutation(result.operation.id));
-    expect(approved.operation).toMatchObject({ status: "posted", channel: "mcp_agent" });
-    expect((await postings(result.operation.id)).slice(0, 4)).toEqual([
-      ["1200", 15_000],
-      ["4030", -15_000],
-      ["1000", 15_000],
-      ["1200", -15_000],
-    ]);
-  });
-
-  test("an agent acts with its user's rights, never more", async () => {
-    const draft = await call(ivoClient, "record_membership", {
-      ...card(""),
-      member: await actors.person("Tessera Agente"),
-    });
-    expect(draft.status === "recorded" && draft.operation.status).toBe("draft");
-    await expect(call(ivoClient, "record_expense", expense)).rejects.toMatchObject(forbidden);
-    await expect(call(auditor, "log_sailing_outing", outing(ivo))).rejects.toMatchObject(forbidden);
-    await expect(call(alice, "delete_everything", {})).rejects.toMatchObject({ code: "NOT_FOUND" });
-  });
-
-  test("a card of the club's own is sold at its own price and dates, by its name, until it is retired", async () => {
-    await env.DB.prepare(
-      `insert into mem_card_types (id, organization_id, code, name, period_end_month, period_end_day, created_at)
-       values ('crd_acme_open', 'org_acme', 'OPEN', 'Palestra Open', 6, 30, 0)`,
-    ).run();
-    await alice.bookkeeping.createPrice({
-      ...acme,
-      from: "TESSERA-CLUB-2026",
-      code: "TESSERA-OPEN-2026",
-      name: "Palestra Open 2026",
-      grossAmountCents: 45_000,
-      validFrom: "2026-01-01",
-      conditions: { cardType: "OPEN" },
-    });
-    expect((await alice.bookkeeping.getPickers(acme)).cardTypes).toContainEqual({
-      code: "OPEN",
-      name: "Palestra Open",
-      active: true,
-    });
-    const args = async (cards: string[]) => ({
-      member: await actors.person(`Tessera ${key().slice(0, 8)}`),
-      date: "2026-03-01",
-      seasonYear: 2026,
-      cards,
-      paidNow: false,
-    });
-
-    const draft = await call(alice, "record_membership", await args(["palestra open", "CLUB"]));
-    if (draft.status !== "recorded") throw new Error(draft.status);
-    expect(draft.operation.summary.values.cards).toBe("Palestra Open + Club");
-    const { operation } = await alice.bookkeeping.approveDraft(mutation(draft.operation.id));
-    expect(await postings(operation.id)).toEqual([
-      ["1200", 45_000],
-      ["4010", -45_000],
-      ["1200", 2000],
-      ["4010", -2000],
-    ]);
-    expect(
-      await scalar(
-        "select valid_to from dir_memberships where card_type = 'OPEN' and source_operation_id = ?",
-        operation.id,
-      ),
-    ).toBe("2026-06-30");
-
-    expect(await call(alice, "record_membership", await args(["Platinum"]))).toMatchObject({
-      status: "needs_disambiguation",
-      unresolved: [{ field: "cards.0", query: "Platinum" }],
-    });
-    await alice.memberships.updateCardType({ ...acme, code: "OPEN", active: false });
-    await expect(submit(alice, "membership", await args(["OPEN"]))).rejects.toMatchObject({ code: "NOT_FOUND" });
-  });
-
-  test("two people called Marco: the agent is asked which one, and nothing is recorded", async () => {
-    const rossi = await actors.member("Marco Rossi");
-    const bianchi = await actors.person("Marco Bianchi");
-    const before = await operations();
-
-    const lookup = await alice.directory.resolveParty({ ...acme, query: "marco" });
-    expect(lookup.status).toBe("ambiguous");
-    // Seeded demo member Marco Socio may also match; verify Rossi (active) precedes Bianchi (inactive).
-    const rossiIdx = lookup.candidates.findIndex((c) => c.id === rossi);
-    const bianchiIdx = lookup.candidates.findIndex((c) => c.id === bianchi);
-    expect(rossiIdx).toBeGreaterThanOrEqual(0);
-    expect(lookup.candidates[rossiIdx]?.isActiveMember).toBe(true);
-    expect(lookup.candidates[bianchiIdx]?.isActiveMember).toBe(false);
-    expect(rossiIdx).toBeLessThan(bianchiIdx);
-
-    const result = await call(alice, "log_sailing_outing", {
-      ...outing(ivo),
-      participants: [{ party: "Marco", paidCash: false }],
-    });
-    expect(result).toMatchObject({
-      status: "needs_disambiguation",
-      unresolved: [{ field: "participants.0.party", query: "Marco" }],
-    });
-    expect(await operations()).toBe(before);
-
-    // The full name, or the id the user picked, settles it.
-    expect(await alice.directory.resolveParty({ ...acme, query: "Marco Rossi" })).toMatchObject({
-      status: "exact",
-      candidates: [{ id: rossi }],
-    });
-    expect(await call(alice, "resolve_party", { query: "Marco" })).toMatchObject({
-      status: "ok",
-      result: { status: "ambiguous" },
-    });
-    const settled = await call(alice, "log_sailing_outing", {
-      ...outing(ivo),
-      participants: [{ party: bianchi, paidCash: false }],
-    });
-    expect(settled.status).toBe("recorded");
-
-    const unknown = await call(alice, "log_sailing_outing", { ...outing("Zeno"), boat: "Titanic" });
-    expect(unknown).toMatchObject({
-      status: "needs_disambiguation",
-      unresolved: [
-        { field: "boat", query: "Titanic" },
-        { field: "instructor", query: "Zeno", candidates: [] },
-      ],
-    });
-    expect(await operations()).toBe(before + 1);
+  // The full name settles it.
+  expect(await alice.directory.resolveParty({ ...acme, query: "Marco Rossi" })).toMatchObject({
+    status: "exact",
+    candidates: [{ id: rossi }],
   });
 });
 

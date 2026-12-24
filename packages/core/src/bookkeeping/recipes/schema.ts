@@ -3,15 +3,14 @@ import type { RecipeModule } from "../../modules/types.ts";
 import type { Book } from "./book.ts";
 
 // A recipe is the fields a person fills in, and the function that posts them. The fields are data:
-// they build the Zod schema, render the form, resolve an agent's free-text references, and give
-// `post` its input type. What `post` may write is the `Book`; it computes no totals of its own.
+// they build the Zod schema, render the form, and give `post` its input type. What `post` may write is the `Book`; it computes no totals of its own.
 
 /** True when the value at `path` is present (non-empty, non-zero, not false), or equals `is`. */
 export type Cond = { path: string; is?: string | number | boolean };
 
 type FieldKind =
   | { type: "date" }
-  /** `tag` narrows the picker (and an agent's name lookup) to parties carrying it. */
+  /** `tag` narrows the picker to parties carrying it. */
   | { type: "party"; tag?: string }
   | { type: "boat" }
   | { type: "course" }

@@ -1,7 +1,6 @@
 import {
   courseInput,
   courseParticipantInput,
-  coursePricingTierSchema,
   courseTemplateInput,
   courseVariantSchema,
   instantiateCourseInput,
@@ -17,11 +16,9 @@ const templateOutput = z.object({
   id: z.string(),
   code: z.string(),
   name: z.string(),
-  priceTag: z.string(),
   defaultPriceCode: z.string().nullable(),
   defaultAccountCode: z.string(),
   variants: z.array(courseVariantSchema),
-  pricingTiers: z.array(coursePricingTierSchema),
   active: z.boolean(),
 });
 
@@ -34,13 +31,11 @@ const courseOutput = z.object({
   templateId: z.string().nullable(),
   templateCode: z.string().nullable(),
   templateName: z.string().nullable(),
-  priceTag: z.string().nullable(),
   defaultPriceCode: z.string().nullable(),
   instancePriceCode: z.string().nullable(),
   defaultPriceCents: z.number().int().nullable(),
   defaultAccountCode: z.string().nullable(),
   variants: z.array(courseVariantSchema),
-  pricingTiers: z.array(coursePricingTierSchema),
   participantCount: z.number().int(),
 });
 

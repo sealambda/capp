@@ -341,7 +341,6 @@ export function computeCashBasisRendiconto(
   const totalInflowsCents = totalOf(inflows.list());
   const totalOutflowsCents = totalOf(outflows.list());
   return {
-    mode: "cash" as const,
     inflows: inflows.list(),
     outflows: outflows.list(),
     totalInflowsCents,
@@ -352,29 +351,6 @@ export function computeCashBasisRendiconto(
       closingLiquidCents: input.closingLiquidCents,
       ok: totalInflowsCents - totalOutflowsCents === input.closingLiquidCents - input.openingLiquidCents,
     },
-  };
-}
-
-/** Rendiconto per competenza: income earned and expenses incurred in the period, paid or not. */
-export function computeAccrualRendiconto(input: Ledger) {
-  const accounts = byId(input.accounts);
-  const inflows = rendicontoRows();
-  const outflows = rendicontoRows();
-  for (const posting of input.postings) {
-    const account = accounts.get(posting.accountId);
-    if (account?.type === "income") inflows.add("account", account, posting.fiscalNature, -posting.amountCents);
-    else if (account?.type === "expense") outflows.add("account", account, posting.fiscalNature, posting.amountCents);
-  }
-  const totalInflowsCents = totalOf(inflows.list());
-  const totalOutflowsCents = totalOf(outflows.list());
-  return {
-    mode: "accrual" as const,
-    inflows: inflows.list(),
-    outflows: outflows.list(),
-    totalInflowsCents,
-    totalOutflowsCents,
-    netCents: totalInflowsCents - totalOutflowsCents,
-    tieOut: null,
   };
 }
 

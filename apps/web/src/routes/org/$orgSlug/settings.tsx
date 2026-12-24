@@ -5,13 +5,12 @@ import { Avatar, AvatarFallback } from "@capp/ui/components/avatar";
 import { Badge } from "@capp/ui/components/badge";
 import { Button } from "@capp/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@capp/ui/components/card";
-import { Field, FieldGroup, FieldLabel } from "@capp/ui/components/field";
+import { FieldGroup } from "@capp/ui/components/field";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@capp/ui/components/item";
-import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
 import { Separator } from "@capp/ui/components/separator";
 import { Skeleton } from "@capp/ui/components/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { z } from "zod";
 import { PageHeader } from "~/components/bookkeeping.tsx";
@@ -19,7 +18,7 @@ import { roleLabel } from "~/components/directory.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { ApiKeysCard } from "~/components/settings-api-keys.tsx";
 import { CardTypesCard } from "~/components/settings-card-types.tsx";
-import { BankTransferCard, IdentityCard, LegalDocsCard, PublicJoinLinkCard } from "~/components/settings-club.tsx";
+import { ClubCard, PublicJoinLinkCard } from "~/components/settings-club.tsx";
 import { ConsentPurposesCard } from "~/components/settings-consents.tsx";
 import { DeleteOrganizationCard } from "~/components/settings-delete.tsx";
 import { orpc } from "~/lib/orpc.ts";
@@ -27,10 +26,6 @@ import { orpc } from "~/lib/orpc.ts";
 export const Route = createFileRoute("/org/$orgSlug/settings")({ component: SettingsPage });
 
 const nameSchema = z.object({ name: z.string().trim().min(2).max(60) });
-
-const roleSchema = z.enum(["member", "instructor", "admin", "auditor"]);
-
-const inviteSchema = z.object({ email: z.email(), role: roleSchema });
 
 function SettingsPage() {
   const { organization } = Route.useRouteContext();
@@ -62,21 +57,6 @@ function SettingsPage() {
       await queryClient.invalidateQueries({ queryKey: orpc.me.key() });
       await router.invalidate();
       toast.success(m.org_updated());
-    },
-  });
-
-  const invite = useAppForm({
-    defaultValues: { email: "", role: "member" as z.infer<typeof roleSchema> },
-    validators: { onChange: inviteSchema },
-    onSubmit: async ({ value, formApi }) => {
-      const { error } = await authClient.organization.inviteMember({ ...value, organizationId });
-      if (error) {
-        toast.error(translateDomainError(error, { fallback: m.invite_failed() }));
-        return;
-      }
-      formApi.reset();
-      toast.success(m.invite_sent({ email: value.email }));
-      await queryClient.invalidateQueries({ queryKey });
     },
   });
 
@@ -113,9 +93,7 @@ function SettingsPage() {
         </CardContent>
       </Card>
 
-      {canManage && <IdentityCard orgSlug={orgSlug} />}
-      {canManage && <BankTransferCard orgSlug={orgSlug} />}
-      {canManage && <LegalDocsCard orgSlug={orgSlug} />}
+      {canManage && <ClubCard orgSlug={orgSlug} />}
       {canManage && <CardTypesCard orgSlug={orgSlug} />}
       {canManage && <ConsentPurposesCard orgSlug={orgSlug} />}
       {canManage && <PublicJoinLinkCard orgSlug={orgSlug} />}
@@ -160,41 +138,12 @@ function SettingsPage() {
           {canManage && (
             <>
               <Separator />
-              <form
-                onSubmit={submit(invite)}
-                noValidate
-                className="grid gap-4 sm:grid-cols-[1fr_9rem_auto] sm:items-start"
-              >
-                <invite.AppField name="email">
-                  {(field) => (
-                    <field.TextField label={m.invite_email_label()} type="email" placeholder="teammate@example.com" />
-                  )}
-                </invite.AppField>
-                <invite.AppField name="role">
-                  {(field) => (
-                    <Field>
-                      <FieldLabel htmlFor="role">{m.role_label()}</FieldLabel>
-                      <NativeSelect
-                        id="role"
-                        className="w-full"
-                        value={field.state.value}
-                        onChange={(event) => field.handleChange(roleSchema.parse(event.target.value))}
-                      >
-                        {roleSchema.options
-                          .filter((role) => role !== "admin" || organization.role === "owner")
-                          .map((role) => (
-                            <NativeSelectOption key={role} value={role}>
-                              {roleLabel(role)}
-                            </NativeSelectOption>
-                          ))}
-                      </NativeSelect>
-                    </Field>
-                  )}
-                </invite.AppField>
-                <invite.AppForm>
-                  <invite.SubmitButton className="sm:mt-[1.375rem]">{m.invite_submit()}</invite.SubmitButton>
-                </invite.AppForm>
-              </form>
+              <p className="text-muted-foreground text-sm">
+                {m.invite_from_directory()}{" "}
+                <Link to="/org/$orgSlug/directory" params={{ orgSlug }} className="underline">
+                  {m.dir_title()}
+                </Link>
+              </p>
 
               {pending.length > 0 && (
                 <ul className="grid gap-2" aria-label={m.invites_pending_label()}>

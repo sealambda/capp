@@ -1,6 +1,6 @@
 import { NotFoundError, ValidationError } from "../../errors.ts";
 import { MixedReceivablesError, PaymentMethodRequiredError, PriceNotFoundError } from "../errors.ts";
-import { asOffer, choosePrice, inForce, sharesOf } from "../prices.ts";
+import { asOffer, choosePrice, coursePrice, inForce, sharesOf } from "../prices.ts";
 import { ACCOUNT, createPrimitives, type Settlement } from "../primitives.ts";
 import { allocateProportional } from "../statements.ts";
 import {
@@ -86,10 +86,6 @@ export function createBook(recipeId: string, date: string, context: CompileConte
     return found;
   }
 
-  /** How many times that person was already charged for that course. */
-  const timesCharged = (partyId: string, courseId: string) =>
-    context.enrollments.filter((row) => row.partyId === partyId && row.courseId === courseId).length;
-
   function sharePartyId(share: PriceShare) {
     const id = "partyId" in share ? share.partyId : context.partyIdsByCode[share.partyCode];
     if (!id) throw new ValidationError("A price is shared with a party that no longer exists");
@@ -100,38 +96,36 @@ export function createBook(recipeId: string, date: string, context: CompileConte
 
   type Facts = Record<string, string | number | undefined>;
 
-  /** The price of `tag` that fits the facts best, if any (see `choosePrice`). */
-  function findPrice(
-    tag: string,
-    facts: Facts,
-    code?: string,
-    options?: { requireCondition?: string },
-  ): PriceRow | undefined {
-    const known = Object.fromEntries(
+  const known = (facts: Facts): Record<string, string> =>
+    Object.fromEntries(
       Object.entries(facts).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]])),
     );
-    const price = choosePrice(offers, { tag, facts: known, code });
-    if (price && options?.requireCondition) {
-      const conditions = parseJson<Record<string, string>>(price.conditionsJson);
-      if (conditions[options.requireCondition] === undefined) return undefined;
-    }
-    if (price && !priceSnapshot.some((entry) => entry.code === price.code)) {
-      priceSnapshot.push({
-        code: price.code,
-        name: price.name,
-        facts: known,
-        grossAmountCents: price.grossAmountCents,
-      });
-    }
-    return price;
+
+  /** Keeps what a price said on the day, for the operation's record. */
+  function note({ code, name, grossAmountCents }: PriceRow, facts: Record<string, string>) {
+    if (!priceSnapshot.some((entry) => entry.code === code))
+      priceSnapshot.push({ code, name, facts, grossAmountCents });
   }
 
-  /** As `findPrice`, or the one `code` names; there must be one. */
+  /** The price of `tag` that fits the facts best, or the one `code` names; there must be one (see `choosePrice`). */
   function price(tag: string, facts: Facts, code?: string): PriceRow {
-    const found = findPrice(tag, facts, code);
+    const found = choosePrice(offers, { tag, facts: known(facts), code });
     if (!found)
       throw new PriceNotFoundError(`No single price ${code ?? JSON.stringify(facts)} for "${tag}" on ${date}`);
+    note(found, known(facts));
     return found;
+  }
+
+  /** What a course costs that person, before anything agreed with them (see `coursePrice`). */
+  function courseCost(courseId: string, partyId: string, variant: string | undefined) {
+    const facts = known({ role: party(partyId).pricingRole, variant });
+    const cost = coursePrice(offers, course(courseId), { variant, facts });
+    // Any price can be linked, a reimbursement's too: what a course earns never lands on a cost.
+    if (cost.price && accountsByCode.get(cost.price.defaultAccountCode)?.type !== "income") {
+      throw new ValidationError(`Price ${cost.price.code} is not something the club charges`);
+    }
+    if (cost.price) note(cost.price, facts);
+    return cost;
   }
 
   // ── Open items ──
@@ -516,9 +510,8 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       party,
       boat,
       course,
-      timesCharged,
       price,
-      findPrice,
+      courseCost,
       claims,
       whole,
       oldestFirst,

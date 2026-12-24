@@ -64,7 +64,7 @@ function CertificatesPage() {
       if (fileError) return;
       try {
         const payload = await fileToUploadPayload(file);
-        await client.portal.uploadMyMedicalCert({
+        await client.memberships.uploadMedicalCert({
           orgSlug,
           partyId,
           kind: value.kind,
@@ -85,7 +85,7 @@ function CertificatesPage() {
 
   const download = async (certId: string) => {
     try {
-      const res = await client.portal.downloadMyMedicalCert({ orgSlug, certId });
+      const res = await client.memberships.downloadMedicalCert({ orgSlug, certId });
       triggerFileDownload(res.body);
     } catch (error) {
       showError(error);

@@ -3,7 +3,7 @@ import type { AppRouterClient } from "@capp/api";
 import { createDb } from "@capp/api/runtime";
 import { seed } from "@capp/api/testing";
 import { beforeAll, expect, test } from "vitest";
-import { acme, key, signIn } from "./ledger.ts";
+import { acme, signIn } from "./ledger.ts";
 
 // The fleet and the courses: two short lists the officers keep, which the forms and the books read.
 
@@ -46,20 +46,6 @@ test("officers keep the fleet: a boat is ours or chartered, its tags are free, i
   // Everyone reads the fleet, retired boats included; the forms offer only those in use.
   expect((await ivo.fleet.listBoats(acme)).find((row) => row.id === boat.id)).toMatchObject({ active: false });
   expect((await ivo.bookkeeping.getPickers(acme)).boats.map((row) => row.id)).not.toContain(boat.id);
-});
-
-test("two boats under one name: an agent that is given the name must ask which", async () => {
-  for (const code of ["G1", "G2"]) await sara.fleet.saveBoat({ ...acme, code, name: "Gemella" });
-  const asked = await alice.agent.callTool({
-    ...acme,
-    name: "log_sailing_outing",
-    arguments: { boat: "Gemella" },
-    idempotencyKey: key(),
-  });
-  expect(asked).toMatchObject({
-    status: "needs_disambiguation",
-    unresolved: [{ field: "boat", query: "Gemella", candidates: [{ code: "G1" }, { code: "G2" }] }],
-  });
 });
 
 test("officers keep the courses: a past course leaves the forms and stays listed", async () => {

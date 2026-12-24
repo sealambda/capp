@@ -1,47 +1,5 @@
-import type { BrowserContext, Page } from "@playwright/test";
-import { alice, expect, hydrated, signIn, test } from "./fixtures.ts";
-
-/** Seeded by `pnpm db:seed`: secretary (admin), instructor, and portal-only member of Acme. */
-const sara = { name: "Sara", email: "sara@example.com", password: "password123" };
-const ivo = { name: "Ivo", email: "ivo@example.com", password: "password123" };
-const marco = { name: "Marco", email: "marco@example.com", password: "password123" };
-
-const QUIET_MS = 10_000;
-const sessions = new Map<string, Awaited<ReturnType<BrowserContext["cookies"]>>>();
-let lastSignIn = 0;
-
-test.afterAll(() => new Promise((resolve) => setTimeout(resolve, Math.max(0, lastSignIn + QUIET_MS - Date.now()))));
-
-async function signInAs(page: Page, account: typeof sara, landing = "/org/acme/bookkeeping") {
-  const context = page.context();
-  await context.clearCookies();
-  const cookies = sessions.get(account.email);
-  if (cookies) {
-    await context.addCookies(cookies);
-  } else {
-    for (const lastTry of [false, true]) {
-      const answered = page.waitForResponse((response) => response.url().includes("/api/auth/sign-in/email"));
-      await signIn(page, account);
-      const response = await answered;
-      if (response.status() !== 429 || lastTry) break;
-      await page.waitForTimeout(Number(response.headers()["x-retry-after"] ?? 10) * 1000 + 500);
-    }
-    await expect(page).toHaveURL(/\/org\/acme\//);
-    sessions.set(account.email, await context.cookies());
-    lastSignIn = Date.now();
-  }
-  await page.goto(landing);
-  await hydrated(page);
-}
-
-async function openStatement(page: Page, name: string) {
-  await page.goto("/org/acme/directory");
-  await hydrated(page);
-  await page.getByLabel("Search by name").fill(name);
-  await page.getByRole("main").getByRole("link", { name, exact: true }).click();
-  await expect(page.getByRole("heading", { name })).toBeVisible();
-  await hydrated(page);
-}
+import type { Page } from "@playwright/test";
+import { alice, expect, hydrated, ivo, marco, openStatement, sara, signInAs, test } from "./fixtures.ts";
 
 const partyOption = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`);
 

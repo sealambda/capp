@@ -1,51 +1,18 @@
 import { readFile } from "node:fs/promises";
-import type { BrowserContext, Page } from "@playwright/test";
-import { alice, expect, hydrated, hydrationProblems, italian, signIn, test } from "./fixtures.ts";
+import type { Page } from "@playwright/test";
+import {
+  alice,
+  expect,
+  hydrated,
+  hydrationProblems,
+  italian,
+  ivo,
+  openStatement,
+  sara,
+  signInAs,
+  test,
+} from "./fixtures.ts";
 
-/** Seeded by `pnpm db:seed`: the secretary (admin) and an instructor (member) of Acme. */
-const sara = { name: "Sara", email: "sara@example.com", password: "password123" };
-const ivo = { name: "Ivo", email: "ivo@example.com", password: "password123" };
-
-// Sign-in is rate-limited, as it should be: three attempts per client, counted until ten seconds
-// pass without one. So each account signs in once for the whole file (switching person afterwards
-// swaps the session cookies), a refusal is waited out as the server asks, and the file ends with
-// the quiet period that hands the other specs a fresh allowance.
-const QUIET_MS = 10_000;
-const sessions = new Map<string, Awaited<ReturnType<BrowserContext["cookies"]>>>();
-let lastSignIn = 0;
-
-test.afterAll(() => new Promise((resolve) => setTimeout(resolve, Math.max(0, lastSignIn + QUIET_MS - Date.now()))));
-
-async function openBooksAs(page: Page, account: typeof sara) {
-  const context = page.context();
-  await context.clearCookies();
-  const cookies = sessions.get(account.email);
-  if (cookies) {
-    await context.addCookies(cookies);
-  } else {
-    for (const lastTry of [false, true]) {
-      const answered = page.waitForResponse((response) => response.url().includes("/api/auth/sign-in/email"));
-      await signIn(page, account);
-      const response = await answered;
-      if (response.status() !== 429 || lastTry) break;
-      await page.waitForTimeout(Number(response.headers()["x-retry-after"] ?? 10) * 1000 + 500);
-    }
-    await expect(page).toHaveURL(/\/org\/acme\//);
-    sessions.set(account.email, await context.cookies());
-    lastSignIn = Date.now();
-  }
-  await page.goto("/org/acme/bookkeeping");
-  await hydrated(page);
-}
-
-/** Finds a person in the directory and opens their balance. */
-async function openStatement(page: Page, name: string) {
-  await page.goto("/org/acme/directory");
-  await hydrated(page);
-  await page.getByLabel("Search by name").fill(name);
-  await page.getByRole("main").getByRole("link", { name, exact: true }).click();
-  await expect(page.getByRole("heading", { name })).toBeVisible();
-}
 const stillOwed = (page: Page) => page.getByRole("heading", { name: "Still owed to us" });
 
 test("an instructor logs an outing at the dock; the secretary collects what is still owed", async ({
@@ -56,7 +23,7 @@ test("an instructor logs an outing at the dock; the secretary collects what is s
   const main = page.getByRole("main");
 
   await test.step("Ivo logs an outing with three people, one of them paying cash", async () => {
-    await openBooksAs(page, ivo);
+    await signInAs(page, ivo);
     // An instructor has no office: the old address opens their own home.
     await expect(page).toHaveURL("/org/acme/me");
     await expect(page.getByRole("link", { name: "Directory" })).toHaveCount(0);
@@ -91,7 +58,7 @@ test("an instructor logs an outing at the dock; the secretary collects what is s
   });
 
   await test.step("the one who paid owes nothing, the others €50 each", async () => {
-    await openBooksAs(page, sara);
+    await signInAs(page, sara);
     // The secretary keeps the day-to-day books, not the ledger.
     await expect(page.getByRole("link", { name: "Books" })).toHaveCount(0);
     await openStatement(page, anna);
@@ -133,7 +100,7 @@ test("what an instructor may not record waits in the inbox for the secretary, an
   const main = page.getByRole("main");
 
   await test.step("Ivo prepares a membership card: it is saved, not recorded", async () => {
-    await openBooksAs(page, ivo);
+    await signInAs(page, ivo);
     // Beyond the two forms of the dock, the rest waits in the drawer.
     await page.getByRole("button", { name: "More operations" }).click();
     await page.getByRole("link", { name: /Membership card/ }).click();
@@ -153,7 +120,7 @@ test("what an instructor may not record waits in the inbox for the secretary, an
   });
 
   await test.step("Sara confirms it", async () => {
-    await openBooksAs(page, sara);
+    await signInAs(page, sara);
     // The hub's own link: the sidebar has one too.
     await main.getByRole("link", { name: /^To confirm/ }).click();
     const draft = page.getByRole("listitem").filter({ hasText: dora });
@@ -201,7 +168,7 @@ test("what an instructor may not record waits in the inbox for the secretary, an
 test("the secretary confirms several drafts in one go", async ({ page, suffix }) => {
   const prepared = [`Emma ${suffix}`, `Fabio ${suffix}`];
 
-  await openBooksAs(page, ivo);
+  await signInAs(page, ivo);
   for (const member of prepared) {
     await page.goto("/org/acme/bookkeeping/new/membership");
     await hydrated(page);
@@ -213,7 +180,7 @@ test("the secretary confirms several drafts in one go", async ({ page, suffix })
     await expect(page).toHaveURL(/\/bookkeeping\/inbox/);
   }
 
-  await openBooksAs(page, sara);
+  await signInAs(page, sara);
   await page.goto("/org/acme/bookkeeping/inbox");
   await hydrated(page);
   // One question for all of them: it is as many operations in the books.
@@ -236,7 +203,7 @@ test("the treasurer reads the year in Italian, and downloads it for the accounta
 }) => {
   const problems = hydrationProblems(page);
   const main = page.getByRole("main");
-  await openBooksAs(page, alice);
+  await signInAs(page, alice);
   // Leave the English page first: one still hydrating reads the new cookie and reports a mismatch.
   await page.goto("about:blank");
   await context.addCookies([italian]);
@@ -331,20 +298,13 @@ test("the treasurer reads the year in Italian, and downloads it for the accounta
     expect(text).toMatch(/^\d{4}-\d{2}-\d{2} balance Assets:Liquidita:Cassa {2}-?\d+\.\d{2} EUR$/m);
   });
 
-  await test.step("the accrual view is one tap away", async () => {
-    await page.getByRole("button", { name: "Per competenza" }).click();
-    await expect(page).toHaveURL(/mode=accrual/);
-    await expect(page.getByRole("button", { name: "Per competenza" })).toHaveAttribute("aria-pressed", "true");
-    await expect(main.getByText(/Quadra con cassa/)).toHaveCount(0);
-  });
-
   expect(problems).toEqual([]);
 });
 
 test("a partner school is owed its part of a course, and less when a student drops out", async ({ page, suffix }) => {
   const main = page.getByRole("main");
   const [school, student] = [`Scuola ${suffix}`, `Dora ${suffix}`];
-  await openBooksAs(page, alice);
+  await signInAs(page, alice);
 
   // The price form and the enrolment form have tests of their own: here they are only the setting.
   const post = async (path: string, data: object) => {
@@ -357,8 +317,6 @@ test("a partner school is owed its part of a course, and less when a student dro
     (await post("/directory/parties", { ...party, idempotencyKey: crypto.randomUUID() })).id;
   const schoolId = await add({ kind: "organization", displayName: school, tags: ["supplier"] });
   const member = await add({ kind: "person", displayName: student, tags: [] });
-  const pickers = await page.request.get("/api/rest/orgs/acme/bookkeeping/pickers");
-  const course = (await pickers.json()).courses.find((row: { code: string }) => row.code === "PAT-2026-10");
   const price = `PAT-${suffix}`.toUpperCase();
   await post("/bookkeeping/prices", {
     defaultAccountCode: "4020",
@@ -366,15 +324,19 @@ test("a partner school is owed its part of a course, and less when a student dro
     name: `Patente ${suffix}`,
     grossAmountCents: 70_000,
     validFrom: "2026-01-01",
-    // Not offered to the other tests' enrolments, which take the price of their variant.
     tags: ["corso"],
     shares: { [schoolId]: 25_000 },
+  });
+  const { course } = await post("/courses/instantiate", {
+    code: price,
+    name: `Patente ${suffix}`,
+    defaultPriceCode: price,
   });
   const date = new Date().toISOString().slice(0, 10);
   await post("/bookkeeping/operations", {
     recipeId: "course_enrollment",
     idempotencyKey: crypto.randomUUID(),
-    input: { member, course: course.id, price, date },
+    input: { member, course: course.id, date },
   });
 
   await openStatement(page, school);
@@ -401,7 +363,7 @@ test("a partner school is owed its part of a course, and less when a student dro
 
 test("a course with a price of its own is charged at that price, not at its template's", async ({ page, suffix }) => {
   const main = page.getByRole("main");
-  await openBooksAs(page, alice);
+  await signInAs(page, alice);
   const templates = await (await page.request.get("/api/rest/orgs/acme/courses/templates")).json();
   const template = templates.find((row: { code: string }) => row.code === "VELA-BASE");
   const name = `Vela base ${suffix}`;
@@ -431,7 +393,7 @@ test("a course with a price of its own is charged at that price, not at its temp
 test("the secretary invites a new instructor to the dashboard from the directory", async ({ page, suffix }) => {
   const elena = `Elena ${suffix}`;
   const main = page.getByRole("main");
-  await openBooksAs(page, sara);
+  await signInAs(page, sara);
 
   await test.step("Sara adds Elena as an instructor", async () => {
     await page.goto("/org/acme/directory");
@@ -479,7 +441,7 @@ test("the secretary invites a new instructor to the dashboard from the directory
 });
 
 test("a netting takes what fits in what is paid, whichever side is ticked first", async ({ page }) => {
-  await openBooksAs(page, alice);
+  await signInAs(page, alice);
   // The lists are made up and nothing is recorded: this is about the form's own arithmetic.
   const item = (id: string, direction: string, cents: number) => ({
     id,
@@ -528,7 +490,7 @@ test("boats and courses have pages of their own; a chartered boat is offered for
 }) => {
   const boat = `Charter ${suffix}`;
   const main = page.getByRole("main");
-  await openBooksAs(page, sara);
+  await signInAs(page, sara);
 
   await page.getByRole("link", { name: "Boats", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Boats" })).toBeVisible();

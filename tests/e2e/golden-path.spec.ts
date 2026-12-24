@@ -17,10 +17,18 @@ test("sign up, create an organization, invite, switch organization, sign out", a
     await expect(page.getByRole("heading", { name: "Bookkeeping" })).toBeVisible();
   });
 
-  await test.step("invite a member", async () => {
-    await page.getByRole("link", { name: "Settings" }).click();
-    await page.getByLabel("Invite by email").fill(`invitee-${suffix}@example.com`);
+  await test.step("invite a member from their page in the directory; Settings lists who has not answered", async () => {
+    await page.getByRole("link", { name: "Directory" }).click();
+    await page.getByRole("button", { name: "Add someone" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("First name").fill("Invitee");
+    await dialog.getByLabel("Last name").fill(suffix);
+    await dialog.getByRole("button", { name: "Add someone" }).click();
+    await page.getByRole("tab", { name: "Dashboard access" }).click();
+    await page.getByLabel("Email", { exact: true }).fill(`invitee-${suffix}@example.com`);
     await page.getByRole("button", { name: "Send invitation" }).click();
+    await expect(page.getByText("Invited", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Settings" }).click();
     await expect(page.getByLabel("Pending invitations")).toContainText(`invitee-${suffix}@example.com`);
   });
 

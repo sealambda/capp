@@ -1,12 +1,5 @@
 import { z } from "zod";
-import type {
-  BookkeepingRepo,
-  CoursePricingTier,
-  CourseRef,
-  CoursesPort,
-  CourseVariant,
-  OrgProfilePort,
-} from "./bookkeeping/ports.ts";
+import type { BookkeepingRepo, CourseRef, CoursesPort, CourseVariant, OrgProfilePort } from "./bookkeeping/ports.ts";
 import type { createBookkeepingService } from "./bookkeeping/service.ts";
 import { todayInTimeZone } from "./bookkeeping/types.ts";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
@@ -24,20 +17,13 @@ export const courseVariantSchema = z.object({
     .transform((value) => (value ? value : null)),
 });
 
-export const coursePricingTierSchema = z.object({
-  afterEnrollments: z.number().int().min(1).max(1000),
-  priceCode: z.string().trim().min(1).max(64),
-});
-
 export interface CourseTemplate {
   id: string;
   code: string;
   name: string;
-  priceTag: string;
   defaultPriceCode: string | null;
   defaultAccountCode: string;
   variants: CourseVariant[];
-  pricingTiers: CoursePricingTier[];
   active: boolean;
 }
 
@@ -137,7 +123,6 @@ export const courseTemplateInput = z.object({
   id: z.string().optional(),
   code: z.string().trim().min(1).max(32),
   name: z.string().trim().min(1).max(120),
-  priceTag: z.string().trim().toLowerCase().min(1).max(40).default("corso"),
   defaultPriceCode: optionalCode,
   defaultAccountCode: z.string().regex(/^\d{4}$/),
   variants: z
@@ -146,13 +131,6 @@ export const courseTemplateInput = z.object({
     .default([])
     .refine((rows) => new Set(rows.map((row) => row.code)).size === rows.length, {
       message: "Each variant code may appear only once",
-    }),
-  pricingTiers: z
-    .array(coursePricingTierSchema)
-    .max(20)
-    .default([])
-    .refine((rows) => new Set(rows.map((row) => row.afterEnrollments)).size === rows.length, {
-      message: "Each pricing tier threshold may appear only once",
     }),
   active: z.boolean().default(true),
 });
@@ -227,10 +205,7 @@ export function createCoursesService({
       if (existing.some((template) => template.code === input.code && template.id !== input.id)) {
         throw new ConflictError("Another course template has that code");
       }
-      const saved = await courses.saveTemplate({
-        ...input,
-        pricingTiers: [...input.pricingTiers].sort((a, b) => a.afterEnrollments - b.afterEnrollments),
-      });
+      const saved = await courses.saveTemplate(input);
       if (!saved) throw new NotFoundError("Course template not found");
       return saved;
     },

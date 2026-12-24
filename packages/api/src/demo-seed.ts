@@ -653,7 +653,6 @@ async function seedChiaraLifecycle(
     member: chiara,
     course: pat2024,
     variant: "oltre_motore_vela",
-    price: "PAT-2026-OLTRE-MV",
     date: "2024-03-15",
     includedCreditCents: 20_000,
   });
@@ -773,7 +772,6 @@ async function seedChiaraLifecycle(
   await h.post("2024-09-21", "course_enrollment", {
     member: chiara,
     course: perf2024,
-    price: "VELA-PERF-2026",
     date: "2024-09-21",
     includedCreditCents: 20_000,
   });
@@ -845,7 +843,6 @@ async function seedChiaraLifecycle(
     await h.post(date, "course_enrollment", {
       member: chiara,
       course: avz2025,
-      price: "VELA-AVANZATO-2026-G1",
       date,
     });
     await h.post(date, "outing", {
@@ -1026,60 +1023,29 @@ async function seedSupportingClubActivity(
   const ivoActor = makeActor("usr_ivo", "instructor");
 
   // Course enrollments across 2024–2026.
-  const enrollments: readonly [string, string, string, string | undefined, string][] = [
-    ["2024-01-22", ids.members.giulia ?? "", ids.courses["PAT-2024-01"] ?? "", "entro_motore", "PAT-2026-ENTRO-M"],
-    ["2024-01-24", ids.members.davide ?? "", ids.courses["PAT-2024-01"] ?? "", "oltre_motore", "PAT-2026-OLTRE-M"],
-    ["2024-05-11", ids.members.sofia ?? "", ids.courses["VELA-BASE-2024-05"] ?? "", undefined, "VELA-BASE-2026"],
-    ["2024-05-11", ids.members.beatrice ?? "", ids.courses["VELA-BASE-2024-05"] ?? "", undefined, "VELA-BASE-2026"],
-    ["2024-05-12", ids.members.tommaso ?? "", ids.courses["VELA-BASE-2024-05"] ?? "", undefined, "VELA-BASE-2026"],
-    ["2024-09-21", ids.members.federica ?? "", ids.courses["VELA-PERF-2024-09"] ?? "", undefined, "VELA-PERF-2026"],
-    [
-      "2025-02-01",
-      ids.members.valentina ?? "",
-      ids.courses["PAT-2025-02"] ?? "",
-      "entro_motore_vela",
-      "PAT-2026-ENTRO-MV",
-    ],
-    ["2025-02-03", ids.members.filippo ?? "", ids.courses["PAT-2025-02"] ?? "", "entro_motore", "PAT-2026-ENTRO-M"],
-    [
-      "2025-02-04",
-      ids.members.camilla ?? "",
-      ids.courses["PAT-2025-02"] ?? "",
-      "oltre_motore_vela",
-      "PAT-2026-OLTRE-MV",
-    ],
-    ["2025-06-14", ids.members.lorenzo ?? "", ids.courses["VELA-SPIN-2025-06"] ?? "", undefined, "VELA-SPINNAKER-2026"],
-    [
-      "2025-06-14",
-      ids.instructors.matteo ?? "",
-      ids.courses["VELA-SPIN-2025-06"] ?? "",
-      undefined,
-      "VELA-SPINNAKER-2026-IST",
-    ],
-    ["2026-04-11", ids.members.anna ?? "", ids.courses["VELA-BASE-2026-04"] ?? "", undefined, "VELA-BASE-2026"],
-    ["2026-04-11", ids.members.simone ?? "", ids.courses["VELA-BASE-2026-04"] ?? "", undefined, "VELA-BASE-2026"],
-    ["2026-04-12", ids.members.martina ?? "", ids.courses["VELA-BASE-2026-04"] ?? "", undefined, "VELA-BASE-2026"],
-    [
-      "2026-09-12",
-      ids.members.riccardo ?? "",
-      ids.courses["VELA-AVANZATO-2026-09"] ?? "",
-      undefined,
-      "VELA-AVANZATO-2026-G1",
-    ],
-    [
-      "2026-10-02",
-      ids.members.michela ?? "",
-      ids.courses["PAT-2026-10"] ?? "",
-      "ext_entro_motore_to_oltre_motore",
-      "PAT-2026-EXT-EM-OM",
-    ],
+  const enrollments: readonly [string, string, string, string?][] = [
+    ["2024-01-22", ids.members.giulia ?? "", ids.courses["PAT-2024-01"] ?? "", "entro_motore"],
+    ["2024-01-24", ids.members.davide ?? "", ids.courses["PAT-2024-01"] ?? "", "oltre_motore"],
+    ["2024-05-11", ids.members.sofia ?? "", ids.courses["VELA-BASE-2024-05"] ?? ""],
+    ["2024-05-11", ids.members.beatrice ?? "", ids.courses["VELA-BASE-2024-05"] ?? ""],
+    ["2024-05-12", ids.members.tommaso ?? "", ids.courses["VELA-BASE-2024-05"] ?? ""],
+    ["2024-09-21", ids.members.federica ?? "", ids.courses["VELA-PERF-2024-09"] ?? ""],
+    ["2025-02-01", ids.members.valentina ?? "", ids.courses["PAT-2025-02"] ?? "", "entro_motore_vela"],
+    ["2025-02-03", ids.members.filippo ?? "", ids.courses["PAT-2025-02"] ?? "", "entro_motore"],
+    ["2025-02-04", ids.members.camilla ?? "", ids.courses["PAT-2025-02"] ?? "", "oltre_motore_vela"],
+    ["2025-06-14", ids.members.lorenzo ?? "", ids.courses["VELA-SPIN-2025-06"] ?? ""],
+    ["2025-06-14", ids.instructors.matteo ?? "", ids.courses["VELA-SPIN-2025-06"] ?? "", "istruttori"],
+    ["2026-04-11", ids.members.anna ?? "", ids.courses["VELA-BASE-2026-04"] ?? ""],
+    ["2026-04-11", ids.members.simone ?? "", ids.courses["VELA-BASE-2026-04"] ?? ""],
+    ["2026-04-12", ids.members.martina ?? "", ids.courses["VELA-BASE-2026-04"] ?? ""],
+    ["2026-09-12", ids.members.riccardo ?? "", ids.courses["VELA-AVANZATO-2026-09"] ?? ""],
+    ["2026-10-02", ids.members.michela ?? "", ids.courses["PAT-2026-10"] ?? "", "ext_entro_motore_to_oltre_motore"],
   ];
-  for (const [date, memberId, courseId, variant, price] of enrollments) {
+  for (const [date, memberId, courseId, variant] of enrollments) {
     await h.post(date, "course_enrollment", {
       member: memberId,
       course: courseId,
       ...(variant ? { variant } : {}),
-      price,
       date,
     });
     await h.settleAll(memberId, date, "bank_transfer");

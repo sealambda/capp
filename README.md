@@ -62,9 +62,8 @@ bucket, stop the server and delete `apps/web/.wrangler`.
    | Member (instructor) | Records their own outings and sees their own balance; anything about members waits for confirmation                                                   |
    | Auditor             | Reads everything, the books and exports included; changes nothing                                                                                     |
 
-   What a role may only prepare is saved as a draft in "To confirm". Everything an AI assistant
-   records through the agent endpoints (`/api/rest/orgs/<slug>/agent/tools`) is a draft too, for
-   every role: a person confirms it before it touches the ledger.
+   What a role may only prepare is saved as a draft in "To confirm": a person confirms it before it
+   touches the ledger.
 
 Emails are not delivered in local development. When the app sends one (verification, password
 reset, invitation), the dev server prints the sender, recipient and subject, plus the path of a

@@ -18,7 +18,7 @@ describe("messages", () => {
     expect(m.onboarding_description({ name: "Ada" })).toBe(
       "Welcome, Ada. Books, people and members live inside an organization.",
     );
-    expect(m.invite_sent({ email: "a@example.com" }, it)).toBe("Invito inviato a a@example.com");
+    expect(m.crs_instance_created({ name: "Vela" }, it)).toBe("Corso Vela creato");
   });
 });
 

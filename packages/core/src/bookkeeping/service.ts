@@ -32,7 +32,6 @@ import {
 import { findRecipe, RECIPES } from "./recipes/registry.ts";
 import { buildInputSchema, type Recipe, type RecipeCategory, type RecipeInput } from "./recipes/schema.ts";
 import {
-  computeAccrualRendiconto,
   computeActivityExtract,
   computeCashBasisRendiconto,
   computePartyStatement,
@@ -87,12 +86,31 @@ const profileOverrides = z
   })
   .partial();
 
-/** Who the club legally is, as its receipts print it. An empty field means none. */
-export const identitySettingsInput = z.object({
+const optionalHttpUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((value) => value === "" || /^https?:\/\/.+/i.test(value), "Must be an http(s) URL");
+
+/**
+ * What the club says of itself: who it legally is (as its receipts print it), where members pay, and
+ * its documents. An empty field means none.
+ */
+export const clubSettingsInput = z.object({
   legalName: z.string().trim().max(160),
   legalAddress: z.string().trim().max(200),
   taxCode: z.string().trim().toUpperCase().max(32),
   vatNumber: z.string().trim().toUpperCase().max(32),
+  bankTransfer: z.object({
+    iban: z.string().trim().max(40),
+    accountHolder: z.string().trim().max(120),
+    bankName: z.string().trim().max(120),
+  }),
+  legalDocs: z.object({
+    statuteUrl: optionalHttpUrl,
+    privacyPolicyUrl: optionalHttpUrl,
+    privacyNoticeVersion: z.string().trim().max(32),
+  }),
 });
 
 /** Resolves an organization's jurisdiction + activity modules and applies `metadata.bookkeeping` overrides. */
@@ -222,23 +240,13 @@ export function createBookkeepingService(deps: {
     const date = String(input.date);
     const references = collectReferences(recipe.fields, input);
     const partyIds = [...references.partyIds];
-    const [profile, accounts, prices, parties, boats, courses, enrollments, openItems, cardTypes] = await Promise.all([
+    const [profile, accounts, prices, parties, boats, courses, openItems, cardTypes] = await Promise.all([
       deps.profile.getProfile(),
       repo.listAccounts(),
       repo.listPrices(date),
       Promise.all(partyIds.map((id) => directory.getPartyFiscalContext(id, date))),
       Promise.all([...references.boatIds].map((id) => fleet.getBoat(id))),
       Promise.all([...references.courseIds].map((id) => catalog.getCourse(id))),
-      Promise.all(
-        references.courseIds.size > 0
-          ? partyIds.map(async (partyId) =>
-              // One on the roster and not charged yet is the one being charged now.
-              (await catalog.listEnrollments(partyId)).flatMap(({ courseId, sourceOperationId }) =>
-                sourceOperationId ? [{ partyId, courseId }] : [],
-              ),
-            )
-          : [],
-      ),
       partyIds.length > 0 ? repo.listOpenItems({ partyIds }) : [],
       deps.cardTypes.listCardTypes(),
     ]);
@@ -257,7 +265,6 @@ export function createBookkeepingService(deps: {
       partyIdsByCode: Object.fromEntries(byCode.flatMap(([code, party]) => (party ? [[code, party.id]] : []))),
       boats: boats.flatMap((boat) => boat ?? []),
       courses: courses.flatMap((course) => course ?? []),
-      enrollments: enrollments.flat(),
       openItems,
       cardTypes,
       newId,
@@ -444,31 +451,16 @@ export function createBookkeepingService(deps: {
         rows.filter((row) => row.active).map(({ id, code, name }) => ({ id, code, name }));
       const coursesInUse = courses
         .filter((row) => row.active)
-        .map(
-          ({
-            id,
-            code,
-            name,
-            startDate,
-            priceTag,
-            defaultPriceCode,
-            defaultPriceCents,
-            defaultAccountCode,
-            variants,
-            pricingTiers,
-          }) => ({
-            id,
-            code,
-            name,
-            startDate,
-            priceTag,
-            defaultPriceCode,
-            defaultPriceCents,
-            defaultAccountCode,
-            variants,
-            pricingTiers,
-          }),
-        );
+        .map(({ id, code, name, startDate, defaultPriceCode, defaultPriceCents, defaultAccountCode, variants }) => ({
+          id,
+          code,
+          name,
+          startDate,
+          defaultPriceCode,
+          defaultPriceCents,
+          defaultAccountCode,
+          variants,
+        }));
       const accountsOf = (type: "expense" | "income") =>
         accounts
           .filter((account) => account.active && account.type === type)
@@ -872,17 +864,15 @@ export function createBookkeepingService(deps: {
       return receiptDocument(profile, receipt, beneficiary);
     },
 
-    /** The fiscal year's rendiconto, by cash (with its tie-out to the liquid accounts) or by accrual. */
-    async rendiconto(request: { mode: "cash" | "accrual"; year: number }) {
+    /** The fiscal year's rendiconto, by cash, with its tie-out to the liquid accounts. */
+    async rendiconto(year: number) {
       authorize(actor, "bk:books:read", organization);
       const profile = await deps.profile.getProfile();
-      const { startsOn: from, endsOn: to } = fiscalYearBounds(request.year, profile.fiscalYearStartMonth);
+      const { startsOn: from, endsOn: to } = fiscalYearBounds(year, profile.fiscalYearStartMonth);
       const [accounts, postings] = await Promise.all([
         repo.listAccounts(),
         repo.listPostings({ from, to, activeOnly: true }),
       ]);
-      const period = { year: request.year, from, to };
-      if (request.mode === "accrual") return { ...period, ...computeAccrualRendiconto({ accounts, postings }) };
       const liquid = new Set(accounts.filter((account) => account.isLiquid).map((account) => account.id));
       const [allocations, opening, closing] = await Promise.all([
         repo.listAllocations({ from, to }),
@@ -890,7 +880,9 @@ export function createBookkeepingService(deps: {
         repo.sumPostings({ to }),
       ]);
       return {
-        ...period,
+        year,
+        from,
+        to,
         ...computeCashBasisRendiconto({
           accounts,
           postings,

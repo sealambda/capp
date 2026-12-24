@@ -79,7 +79,6 @@ export function createLedger() {
   const postings: PostingView[] = [];
   const openItems: OpenItemView[] = [];
   const allocations: AllocationView[] = [];
-  const enrollments: CompileContext["enrollments"] = [];
   let ids = 0;
   let operations = 0;
   const context = (): CompileContext => ({
@@ -99,12 +98,10 @@ export function createLedger() {
         name: "Patente entro 12 miglia",
         startDate: "2026-10-01",
         templateId: null,
-        priceTag: "patente",
         defaultPriceCode: null,
         defaultPriceCents: null,
         defaultAccountCode: "4020",
         variants: [...patenteVariants],
-        pricingTiers: [],
       },
       {
         id: "crs_base",
@@ -112,15 +109,12 @@ export function createLedger() {
         name: "Corso vela base",
         startDate: "2026-05-09",
         templateId: null,
-        priceTag: "vela",
         defaultPriceCode: "VELA-BASE-2026",
         defaultPriceCents: null,
         defaultAccountCode: "4030",
         variants: [],
-        pricingTiers: [],
       },
     ],
-    enrollments,
     cardTypes,
     openItems: openItems.filter((item) => item.allocatedCents < item.originalAmountCents),
     newId: (prefix) => `${prefix}_${++ids}`,
@@ -156,7 +150,6 @@ export function createLedger() {
           allocatedCents: 0,
         })),
       );
-      for (const effect of compiled.effects) if (effect.type === "enrollment") enrollments.push(effect);
       for (const allocation of compiled.allocations) {
         const item = openItems.find((candidate) => candidate.id === allocation.openItemId);
         if (!item) throw new Error(`Unknown open item ${allocation.openItemId}`);

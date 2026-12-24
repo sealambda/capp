@@ -76,29 +76,19 @@ export interface CourseVariant {
   priceCode: string | null;
 }
 
-/** A progressive pricing tier applied once a member has `afterEnrollments` prior enrolments in the course. */
-export interface CoursePricingTier {
-  afterEnrollments: number;
-  priceCode: string;
-}
-
 /** A course instance as the ledger knows it: name, optional template defaults, variants, and account. */
 export interface CourseRef extends ActivityRef {
   startDate: string | null;
   templateId: string | null;
-  priceTag: string | null;
   defaultPriceCode: string | null;
   defaultPriceCents: number | null;
   defaultAccountCode: string | null;
   variants: CourseVariant[];
-  pricingTiers: CoursePricingTier[];
 }
 
 export interface CoursesPort {
   getCourse(courseId: string): Promise<CourseRef | null>;
   listCourses(): Promise<(CourseRef & { active: boolean })[]>;
-  /** The courses a party is enrolled in; `sourceOperationId` is null until it is charged. */
-  listEnrollments(partyId: string): Promise<{ courseId: string; sourceOperationId: string | null }[]>;
 }
 
 /** The dimensions every books view can be narrowed by. */

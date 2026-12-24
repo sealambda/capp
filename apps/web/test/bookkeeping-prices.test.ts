@@ -171,39 +171,49 @@ test("duplicate codes are rejected and direct edits do not mutate past operation
   expect(updated).toMatchObject({ name: "Corso vela base 2026 (estate)", grossAmountCents: 26_000 });
 });
 
-test("a course is charged at the price picked, while it is in force", async () => {
+/** A course whose one variant is linked to that price. */
+const courseWith = async (code: string, priceCode: string) => {
+  const template = await alice.courses.saveTemplate({
+    ...acme,
+    code,
+    name: code,
+    defaultPriceCode: "VELA-BASE-2026",
+    defaultAccountCode: "4030",
+    variants: [{ code: "opt", name: "Opzione", priceCode }],
+  });
+  const { course } = await alice.courses.instantiateCourse({ ...acme, templateId: template.id, code, name: code });
+  return course.id;
+};
+
+test("a course is charged at the price its variant is linked to, while that is in force", async () => {
   const member = await actors.member("Corsista Avanzato", 2040);
-  const [course] = await rows<{ id: string }>("select id from crs_courses where code = 'VELA-BASE-2026-05'");
-  const day = { member, course: course?.id, price: "VELA-AVANZATO-2026-G4", date: "2040-03-01" };
+  const course = await courseWith("AVANZATO-2040", "VELA-AVANZATO-2026-G4");
+  const day = { member, course, variant: "opt", date: "2040-03-01" };
   expect(await postings((await actors.post("course_enrollment", day)).id)).toEqual([
     ["1200", 5000],
     ["4030", -5000],
   ]);
 
   await alice.bookkeeping.updatePrice({ ...acme, code: "VELA-AVANZATO-2026-G4", retiredOn: "2040-04-01" });
+  // Never quietly the course's own price instead.
   await expect(actors.post("course_enrollment", { ...day, date: "2040-04-01" })).rejects.toMatchObject({
-    code: "PRICE_NOT_FOUND",
-  });
-  await expect(actors.post("course_enrollment", { ...day, price: "USCITA-2026-1" })).rejects.toMatchObject({
     code: "PRICE_NOT_FOUND",
   });
 });
 
-test("a share is owed whatever amount is charged, and whether the price is picked or found by its variant", async () => {
+test("a share is owed whatever amount is charged, and whatever the tags of the linked price", async () => {
   const member = await actors.member("Allieva Patente", 2042);
-  const [course] = await rows<{ id: string }>("select id from crs_courses where code = 'PAT-2026-10'");
-  // Tagged `patente` only: nothing but the variant leads to it.
   await create({
     defaultAccountCode: "4020",
     code: "PAT-2042-SHARED",
     name: "Patente 2042",
     grossAmountCents: 70_000,
     validFrom: "2042-01-01",
-    tags: ["patente"],
-    conditions: { variant: "entro_motore" },
+    tags: ["esami"],
     shares: { [fivId]: 20_000 },
   });
-  const enrolment = { member, course: course?.id, variant: "entro_motore", date: "2042-03-01" };
+  const course = await courseWith("PATENTE-2042", "PAT-2042-SHARED");
+  const enrolment = { member, course, variant: "opt", date: "2042-03-01" };
   const discounted = await actors.post("course_enrollment", { ...enrolment, overrideAmount: 50_000 });
   expect(await postings(discounted.id)).toEqual([
     ["1200", 50_000],

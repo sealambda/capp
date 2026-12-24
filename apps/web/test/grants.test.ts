@@ -77,9 +77,9 @@ describe("a login that already belongs to the club", () => {
     await expect(marco.portal.getDashboard({ ...acme, partyId: stranger })).rejects.toMatchObject(notFound);
 
     // Everything a member does for themselves, done for a child and kept on the child.
-    const cert = await marco.portal.uploadMyMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01", file });
+    const cert = await marco.memberships.uploadMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01", file });
     expect(cert.partyId).toBe(ada);
-    expect((await marco.portal.downloadMyMedicalCert({ ...acme, certId: cert.id })).body.name).toBe("cert.pdf");
+    expect((await marco.memberships.downloadMedicalCert({ ...acme, certId: cert.id })).body.name).toBe("cert.pdf");
     const contacts = [{ channel: "phone" as const, value: "+39 333 1", label: "mobile", isPreferred: true }];
     await marco.portal.updateProfile({ ...acme, partyId: ada, contacts });
     expect(await alice.directory.getPartyProfile({ ...acme, id: ada })).toMatchObject({ phone: "+39 333 1" });
@@ -99,17 +99,17 @@ describe("a login that already belongs to the club", () => {
     await marco.portal.cancelUnpaidRenewal({ ...acme, partyId: ada, operationId: operation.id });
 
     // The certificate is about somebody's health: other staff still cannot open it.
-    await expect(ivo.portal.downloadMyMedicalCert({ ...acme, certId: cert.id })).rejects.toMatchObject(forbidden);
+    await expect(ivo.memberships.downloadMedicalCert({ ...acme, certId: cert.id })).rejects.toMatchObject(forbidden);
     // Acting for someone opens the personal area only, not the club's own screens.
     await expect(marco.directory.getPartyProfile({ ...acme, id: ada })).rejects.toMatchObject(forbidden);
 
     await sara.directory.revokeGrant({ ...acme, id: ada, email: "marco@example.com" });
     expect(await grantsOf(ada)).toEqual([]);
     await expect(marco.portal.getDashboard({ ...acme, partyId: ada })).rejects.toMatchObject(notFound);
-    await expect(marco.portal.downloadMyMedicalCert({ ...acme, certId: cert.id })).rejects.toMatchObject(forbidden);
+    await expect(marco.memberships.downloadMedicalCert({ ...acme, certId: cert.id })).rejects.toMatchObject(forbidden);
     await expect(
-      marco.portal.uploadMyMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01", file }),
-    ).rejects.toMatchObject(notFound);
+      marco.memberships.uploadMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01", file }),
+    ).rejects.toMatchObject(forbidden);
     expect((await peopleOf(marco))?.map((person) => person.id)).toEqual([self, bea]);
   });
 

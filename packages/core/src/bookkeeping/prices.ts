@@ -17,6 +17,12 @@ export const inForce = (price: { validFrom: string; retiredOn: string | null }, 
 
 type Offer = { code: string; validFrom: string; tags: readonly string[]; conditions: Record<string, string> };
 
+/** Whether every condition of a price holds for `facts`. */
+const fits = (offer: Offer, facts: Record<string, string> = {}) => {
+  const known = new Map(Object.entries(facts));
+  return Object.entries(offer.conditions).every(([name, value]) => known.get(name) === value);
+};
+
 /**
  * The price of `tag` an operation gets, among those in force whose conditions all hold for
  * `facts`: the one `code` picks, or else the most specific (most conditions, then the latest
@@ -26,18 +32,40 @@ export function choosePrice<T extends Offer>(
   offers: readonly T[],
   wanted: { tag: string; facts?: Record<string, string>; code?: string | undefined },
 ): T | undefined {
-  const facts = new Map(Object.entries(wanted.facts ?? {}));
-  const fitting = offers.filter(
-    (offer) =>
-      offer.tags.includes(wanted.tag) &&
-      Object.entries(offer.conditions).every(([name, value]) => facts.get(name) === value),
-  );
+  const fitting = offers.filter((offer) => offer.tags.includes(wanted.tag) && fits(offer, wanted.facts));
   if (wanted.code !== undefined) return fitting.find((offer) => offer.code === wanted.code);
   const [best, next] = fitting
     .map((offer) => ({ offer, specificity: Object.keys(offer.conditions).length }))
     .sort((a, b) => b.specificity - a.specificity || b.offer.validFrom.localeCompare(a.offer.validFrom));
   if (next && next.specificity === best?.specificity && next.offer.validFrom === best.offer.validFrom) return undefined;
   return best?.offer;
+}
+
+/** What a course says about its price. */
+type PricedCourse = {
+  defaultPriceCode: string | null;
+  /** An edition's own amount; a template has none. */
+  defaultPriceCents?: number | null | undefined;
+  variants: readonly { code: string; priceCode?: string | null | undefined }[];
+};
+
+/**
+ * What a course costs, before anything agreed with one person: the price linked to the variant, or
+ * else the course's own (an amount typed on it, or its linked price). A link is a price's code, so
+ * tags play no part. `offers` are the prices in force that day. A link that leads to none of them,
+ * or to one whose conditions do not hold, costs nothing known: never quietly another price. Without
+ * `facts` conditions are not looked at: a screen does not know yet who enrols.
+ */
+export function coursePrice<T extends Offer & { grossAmountCents: MoneyCents }>(
+  offers: readonly T[],
+  course: PricedCourse,
+  { variant, facts }: { variant?: string | null | undefined; facts?: Record<string, string> } = {},
+) {
+  const linked = course.variants.find((row) => row.code === variant)?.priceCode;
+  const code = linked ?? course.defaultPriceCode;
+  const price = offers.find((offer) => offer.code === code && (!facts || fits(offer, facts)));
+  const own = linked ? null : course.defaultPriceCents;
+  return { price, amountCents: own ?? price?.grossAmountCents };
 }
 
 /** A stored price as the compiler and the form match it. */

@@ -54,13 +54,11 @@ function memoryCoursesRepo(): CoursesRepo {
         templateId: values.templateId,
         templateCode: tpl?.code ?? null,
         templateName: tpl?.name ?? null,
-        priceTag: tpl?.priceTag ?? null,
         defaultPriceCode: values.defaultPriceCode ?? tpl?.defaultPriceCode ?? null,
         instancePriceCode: values.defaultPriceCode,
         defaultPriceCents: values.defaultPriceCents,
         defaultAccountCode: tpl?.defaultAccountCode ?? null,
         variants: tpl?.variants ?? [],
-        pricingTiers: tpl?.pricingTiers ?? [],
         participantCount: 0,
       };
       if (id) {
@@ -81,13 +79,11 @@ function memoryCoursesRepo(): CoursesRepo {
         templateId: values.templateId,
         templateCode: tpl?.code ?? null,
         templateName: tpl?.name ?? null,
-        priceTag: tpl?.priceTag ?? null,
         defaultPriceCode: values.defaultPriceCode ?? tpl?.defaultPriceCode ?? null,
         instancePriceCode: values.defaultPriceCode,
         defaultPriceCents: values.defaultPriceCents,
         defaultAccountCode: tpl?.defaultAccountCode ?? null,
         variants: tpl?.variants ?? [],
-        pricingTiers: tpl?.pricingTiers ?? [],
         participantCount: participants.length,
       };
       courses.push(created);
@@ -154,7 +150,7 @@ function memoryCoursesRepo(): CoursesRepo {
 }
 
 describe("courses service", () => {
-  test("creates templates with custom variants and pricing tiers, instantiates courses, and manages roster", async () => {
+  test("creates templates with custom variants, instantiates courses, and manages roster", async () => {
     let seq = 0;
     const repo = memoryCoursesRepo();
     const service = createCoursesService({
@@ -170,28 +166,23 @@ describe("courses service", () => {
     const template = await service.saveTemplate({
       code: "CLIMBING",
       name: "Climbing school",
-      priceTag: "climbing",
       defaultPriceCode: null,
       defaultAccountCode: "4020",
       variants: [
         { code: "beginner", name: "Beginner", priceCode: "CLIMB-BEG" },
         { code: "lead", name: "Lead climbing", priceCode: "CLIMB-LEAD" },
       ],
-      pricingTiers: [{ afterEnrollments: 3, priceCode: "CLIMB-TIER2" }],
       active: true,
     });
     expect(template.variants).toHaveLength(2);
-    expect(template.pricingTiers).toEqual([{ afterEnrollments: 3, priceCode: "CLIMB-TIER2" }]);
 
     await expect(
       service.saveTemplate({
         code: "CLIMBING",
         name: "Duplicate",
-        priceTag: "corso",
         defaultPriceCode: null,
         defaultAccountCode: "4030",
         variants: [],
-        pricingTiers: [],
         active: true,
       }),
     ).rejects.toThrow(ConflictError);

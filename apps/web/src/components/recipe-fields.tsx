@@ -1,10 +1,9 @@
-import { choosePrice, type Field } from "@capp/api/schemas";
+import { choosePrice, coursePrice, type Field } from "@capp/api/schemas";
 import { fieldLabel, formatCents, optionLabel } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
 import { Card, CardContent } from "@capp/ui/components/card";
 import { Checkbox } from "@capp/ui/components/checkbox";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@capp/ui/components/collapsible";
 import {
   FieldDescription,
   FieldError,
@@ -17,12 +16,13 @@ import {
 } from "@capp/ui/components/field";
 import { ToggleGroup, ToggleGroupItem } from "@capp/ui/components/toggle-group";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
   Choice,
   chip,
   MoneyField,
+  MoreDetails,
   type OpenItem,
   OpenItemLine,
   PartyPicker,
@@ -87,17 +87,7 @@ export function FieldList({ form, fields, values, prefix, shared, collapseOption
   return (
     <>
       {shown.filter((entry) => !extra(entry)).map(render)}
-      {shown.some(extra) && (
-        <Collapsible defaultOpen={open}>
-          <CollapsibleTrigger render={<Button type="button" variant="outline" className="w-full justify-between" />}>
-            {m.bk_more_details()}
-            <ChevronDown className="transition-transform group-data-panel-open/button:rotate-180" aria-hidden />
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <FieldGroup className="pt-4">{shown.filter(extra).map(render)}</FieldGroup>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
+      {shown.some(extra) && <MoreDetails defaultOpen={open}>{shown.filter(extra).map(render)}</MoreDetails>}
     </>
   );
 }
@@ -178,16 +168,12 @@ function FieldInput({
             break;
           case "course": {
             const chosen = pickers.courses.find((course) => course.id === text);
-            // With tiers it depends on who enrols: the sentence above the button says what they pay.
-            const costs =
-              chosen?.defaultPriceCents ??
-              (chosen?.pricingTiers.length
-                ? undefined
-                : prices.find((price) => price.code === chosen?.defaultPriceCode)?.grossAmountCents);
+            const variant = typeof values.variant === "string" ? values.variant : undefined;
+            const costs = chosen && coursePrice(prices, chosen, { variant }).amountCents;
             control = (
               <>
                 {choice(pickers.courses.map((course) => ({ value: course.id, label: course.name })))}
-                {costs && (
+                {costs !== undefined && (
                   <FieldDescription>{m.bk_course_instance_price_hint({ amount: formatCents(costs) })}</FieldDescription>
                 )}
               </>
@@ -197,18 +183,10 @@ function FieldInput({
           case "course_variant": {
             const courseId = values[field.course];
             const course = typeof courseId === "string" ? pickers.courses.find((c) => c.id === courseId) : undefined;
-            const tag = course?.priceTag ?? "corso";
-            const priceOf = (variant: { code: string; priceCode?: string | null | undefined }) =>
-              choosePrice(prices, { tag, facts: { variant: variant.code } }) ??
-              (variant.priceCode ? prices.find((price) => price.code === variant.priceCode) : undefined);
             control = choice(
-              (course?.variants ?? []).map((variant) => {
-                const offer = priceOf(variant);
-                return {
-                  value: variant.code,
-                  label: variant.name,
-                  hint: offer && formatCents(offer.grossAmountCents),
-                };
+              (course?.variants ?? []).map(({ code, name: variant }) => {
+                const costs = course && coursePrice(prices, course, { variant: code }).amountCents;
+                return { value: code, label: variant, hint: costs === undefined ? undefined : formatCents(costs) };
               }),
             );
             break;
@@ -275,28 +253,17 @@ function FieldInput({
             );
             break;
           }
-          case "price": {
-            const selectedCourse =
-              typeof values.course === "string"
-                ? pickers.courses.find((course) => course.id === values.course)
-                : undefined;
-            const courseTag = name === "price" && selectedCourse?.priceTag ? selectedCourse.priceTag : undefined;
-            const matching = prices.filter(
-              (price) => price.tags.includes(field.tag) || (courseTag !== undefined && price.tags.includes(courseTag)),
-            );
-            const narrowed =
-              courseTag && matching.some((price) => price.tags.includes(courseTag))
-                ? matching.filter((price) => price.tags.includes(courseTag))
-                : matching;
+          case "price":
             control = choice(
-              narrowed.map((price) => ({
-                value: price.code,
-                label: price.name,
-                hint: formatCents(price.grossAmountCents),
-              })),
+              prices
+                .filter((price) => price.tags.includes(field.tag))
+                .map((price) => ({
+                  value: price.code,
+                  label: price.name,
+                  hint: formatCents(price.grossAmountCents),
+                })),
             );
             break;
-          }
           case "money": {
             const defaultReimbursement =
               name === "reimbursementOverride" && typeof values.reimbursement === "string"

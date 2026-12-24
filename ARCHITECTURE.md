@@ -193,12 +193,12 @@ this is where each part of it lives.
 | `packages/db/src/schema/`                | `dir_*` (people, cards), `flt_*` (boats, boat log), `crs_*` (courses, enrolments), `bk_*` (ledger)    |
 | `packages/db/migrations/000{1,2}_*.sql`  | Triggers: the invariants hold even for SQL that bypasses the application                              |
 | `packages/db/src/tenant/`                | Tenant-scoped repositories; `commit` and `voidOperation` are one `db.batch` each                      |
-| `packages/core/src/bookkeeping/`         | Primitives, recipes, compiler, statements, reports, receipts, the service, agent tools                |
+| `packages/core/src/bookkeeping/`         | Primitives, recipes, compiler, statements, reports, receipts, the service                             |
 | `packages/core/src/bookkeeping/books*`   | The books: trial balance, income statement, balance sheet, registers, aging (pure), and their service |
 | `packages/core/src/bookkeeping/exports/` | `.xlsx` writer (OOXML + fflate), the accountant's workbook sheets, `.beancount` serializer            |
 | `packages/core/src/directory/`           | The address book with balances, and staff dashboard access                                            |
 | `packages/core/src/{fleet,courses}.ts`   | The boats and the courses: the ledger reads them through `FleetPort` and `CoursesPort`                |
-| `packages/api/src/routers/`              | `directory`, `fleet`, `courses`, `bookkeeping` (with `books` and `exports`) and `agent` procedures    |
+| `packages/api/src/routers/`              | `directory`, `fleet`, `courses`, and `bookkeeping` (with `books` and `exports`) procedures            |
 | `packages/i18n/src/bookkeeping.ts`       | Every word a person reads: recipe, field and option labels, one-sentence summaries                    |
 | `apps/web/src/routes/…/bookkeeping/`     | Officers' dashboard, one generic form, inbox, printable receipt, the books (`books/*`)                |
 | `apps/web/src/routes/…/directory/`       | The address book, a party's balance, details, cards and dashboard access                              |
@@ -220,8 +220,7 @@ How a tap becomes journal entries:
    follow, and the flip to `posted` fires the balance trigger. Any failure rolls back all of it.
 
 To add an operation, add a recipe to the registry, name its fields in `@capp/i18n`, and write its
-golden scenario. The form, the validation schema, the API and the agent tool all derive from the
-recipe. To change one, edit it: what is posted never reads its recipe again, and a void mirrors the
+golden scenario. The form, the validation schema and the API all derive from the recipe. To change one, edit it: what is posted never reads its recipe again, and a void mirrors the
 stored postings. Raise its `version` when a saved draft would no longer mean the same: approving such
 a draft fails with `DRAFT_OUTDATED` until someone opens it and saves it again.
 
@@ -234,16 +233,19 @@ Rules that are easy to break by accident:
 - Whatever adds to the books takes an `idempotencyKey`. The same key with the same payload returns
   the first result; with another payload it is a `409`. Approving or discarding a draft, voiding and
   closing a year need none: doing one of them twice changes nothing.
-- Prices, membership card types (`mem_card_types`), and course variants / progressive pricing tiers
-  (`crs_course_templates.variants_json` / `pricing_tiers_json`) live strictly in tenant data, never
-  hardcoded in core or API schemas. Every new organization receives only its jurisdiction baseline
+- Prices, membership card types (`mem_card_types`) and course variants
+  (`crs_course_templates.variants_json`) live strictly in tenant data, never hardcoded in core or API schemas. Every new organization receives only its jurisdiction baseline
   (`seedOrganization`); club-specific starter data (`seedSailingStarterPack`) is opt-in. Each price
   has a `code` it keeps for good (unique, even once retired), a display name, free tags, the dates it
   is in force (`validFrom` up to the day before `retiredOn`) and optional conditions
-  (`{"headcount":"2"}`). A recipe draws from a tag: it takes the price a price field picks (a course,
-  what an outing reimburses its instructor) if its conditions hold for the operation's facts
+  (`{"headcount":"2"}`). A recipe draws from a tag: it takes the price a price field picks (what an
+  outing reimburses its instructor) if its conditions hold for the operation's facts
   (`{"role":"instructor"}`), or else the most specific one whose conditions they meet (headcount,
-  role, card type, course variant). When an amount changes, the treasurer (`bk:prices:manage`)
+  role, card type). A course is the exception: `coursePrice` (`prices.ts`), for the server and the
+  screens alike, takes the price linked to the chosen variant, else the course's own amount, else
+  its linked price, whatever their tags. A linked price that is not in force or whose conditions do
+  not hold is refused, never swapped for another; anything else is an amount typed for that person,
+  with its reason. When an amount changes, the treasurer (`bk:prices:manage`)
   creates a new price from scratch (against any active income/expense account) or cloned from an old
   one (optionally retiring it the day the new price starts); mistakes are corrected in place, or the
   price deleted. Everyone reads prices (`bk:prices:read`, the Prices tab); operations carry the
@@ -252,7 +254,7 @@ Rules that are easy to break by accident:
   the `bk:*` rows of the policy. An agent (`channel: "mcp_agent"`) always drafts.
 - `packages/core` holds no translated text. Summaries are language-neutral facts
   (`OperationSummary`) that `@capp/i18n` turns into a sentence; the API also sends that sentence
-  in Italian as `summaryIt`, which is what the draft inbox shows and an agent reads back. Receipts
+  in Italian as `summaryIt`, which is what the draft inbox shows. Receipts
   are the other exception, being legal documents issued in Italian.
 - Correlated subqueries in the repositories spell out table names (`bk_open_items.id`): Drizzle
   drops the qualifier from `${table.column}` in single-table statements.
@@ -309,10 +311,6 @@ the same bytes. Their headers and narration are Italian whatever the user's lang
 receipts, they are documents for an Italian accountant. `@capp/core/testing` reads both back, for
 the integration suite.
 
-The agent surface is two procedures, `agent.listTools` and `agent.callTool`: one tool per recipe,
-plus `resolve_party` and `get_pickers`. They resolve names to ids, refuse to guess between two
-candidates, and submit as drafts. An MCP server is a thin wrapper over them (see below).
-
 ## Growing beyond the web app
 
 - **API keys** — exist for the join form of a club's own website: `orgOrApiKeyProcedure` in
@@ -320,8 +318,8 @@ candidates, and submit as drafts. An MCP server is a thin wrapper over them (see
   with (`API_KEY_SCOPES`). To open another endpoint to them, add its scope there and build the
   procedure on `orgOrApiKeyProcedure`; `can()` checks the scope.
 - **MCP server** — add `@better-auth/mcp` for OAuth and a `apps/mcp` (or a `/mcp` route) whose
-  tools call the same router with `createRouterClient(appRouter, { context })`. For bookkeeping,
-  expose `agent.listTools` as the tool list and route every call to `agent.callTool`.
+  tools call the same router with `createRouterClient(appRouter, { context })`. Put its actor on the
+  `mcp_agent` channel: whatever that records is a draft a person approves.
 - **Mobile** — consume `/api/rest` with a client generated from `openapi.json`, or use
   `@orpc/client` with `import type { AppRouterClient } from "@capp/api"` for end-to-end types.
 - **Self-hosting** — add `apps/node` with a Node HTTP server, implement the four ports (see the

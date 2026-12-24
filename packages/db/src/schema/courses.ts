@@ -13,6 +13,8 @@ export const crsCourseTemplates = sqliteTable(
     organizationId: organizationId(),
     code: text("code").notNull(),
     name: text("name").notNull(),
+    // shortcut: nothing reads `price_tag` and `pricing_tiers_json` any more, drop both columns in a
+    // migration once no deployed version selects them.
     priceTag: text("price_tag").notNull().default("corso"),
     defaultPriceCode: text("default_price_code"),
     defaultAccountCode: text("default_account_code").notNull(),

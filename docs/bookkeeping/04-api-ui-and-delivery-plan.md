@@ -17,7 +17,7 @@ All procedures mount under `orgProcedure` (`/api/rest/orgs/{orgSlug}/...` and `/
 | `GET /orgs/{orgSlug}/bookkeeping/statements/member/{partyId}` | `bookkeeping.memberStatement` | Open charges, unallocated credits, net balance, held deposits. |
 | `GET /orgs/{orgSlug}/bookkeeping/statements/instructor/{partyId}` | `bookkeeping.instructorStatement` | Accrued outings, payouts/nettings, monthly €400 cap meter. |
 | `GET /orgs/{orgSlug}/bookkeeping/receipts/{receiptId}` | `bookkeeping.getReceipt` | Structured receipt payload (+ HTML/PDF print view in `apps/web`). |
-| `GET /orgs/{orgSlug}/bookkeeping/reports/rendiconto` | `bookkeeping.rendiconto` | `mode: "cash" | "accrual"`, `year`, institutional vs commercial columns + cash tie-out. |
+| `GET /orgs/{orgSlug}/bookkeeping/reports/rendiconto` | `bookkeeping.rendiconto` | `year`, by cash, institutional vs commercial columns + cash tie-out. |
 | `GET /orgs/{orgSlug}/bookkeeping/reports/iva-minori` | `bookkeeping.registroIvaMinori` | Monthly/quarterly L. 398/1991 extract + €400k ceiling tracker. |
 | `POST /orgs/{orgSlug}/bookkeeping/periods/{year}/close` | `bookkeeping.closePeriod` | Locks fiscal year against new postings and reversals. |
 
@@ -77,7 +77,7 @@ Build strictly in this order; each slice follows `capp`'s 7-step feature vertica
 
 ### Slice 4 — Italian Fiscal Reports & Period Close
 
-* **Deliverables:** `statements.ts` (`computeCashBasisRendiconto`, `computeAccrualRendiconto`, `computeRegistroIvaMinori`, per-boat/per-course extracts), `closePeriod`, `reports.tsx` with CSV/JSON export.
+* **Deliverables:** `statements.ts` (`computeCashBasisRendiconto`, `computeRegistroIvaMinori`, per-boat/per-course extracts), `closePeriod`, `reports.tsx` with CSV/JSON export.
 * **Verification:**
 * Cross-year test (`GS-20`): 2026 charge paid in 2027 appears in 2026 accrual, 2027 cash-basis, and satisfies `Inflows - Outflows === Δ(1000 + 1010 + 1030)`.
 * `GS-15` commercial sale produces exact 50% L. 398/1991 VAT payable and 3% IRES base when `regime-398` tag is present.
@@ -85,9 +85,9 @@ Build strictly in this order; each slice follows `capp`'s 7-step feature vertica
 
 
 
-### Slice 5 — Draft Inbox & AI / Voice Tool Surface
+### Slice 5 — Draft Inbox
 
-* **Deliverables:** `inbox.tsx` (`approveDraft`, `discardDraft`), `directory.resolveParty` disambiguation contract, `summaryIt` spoken-sentence generator for all 13 recipes, MCP tool adapter (`packages/mcp` or API endpoint using `channel: "mcp_agent"`).
+* **Deliverables:** `inbox.tsx` (`approveDraft`, `discardDraft`), `directory.resolveParty` disambiguation contract, `summaryIt` sentence generator for all 13 recipes.
 * **Verification:**
 * Integration test: `owner` submitting via `channel: "mcp_agent"` creates a `draft` with zero ledger postings until `approveDraft` is called via `channel: "ui"`.
 * Disambiguation test: two members named `"Marco"` return `status: "ambiguous"` with both candidates and create zero records.

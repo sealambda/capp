@@ -3,7 +3,7 @@ import { ACCOUNT, OUTGOING_METHODS } from "../primitives.ts";
 import { PAYMENT_METHODS } from "../types.ts";
 import { type Cond, defineRecipe, type Field, type Recipe } from "./schema.ts";
 
-// Every operation a person or an agent can record, each in its current form only: what is posted
+// Every operation a person can record, each in its current form only: what is posted
 // never reads its recipe again. Raise `version` when a change means a saved draft can no longer be
 // approved as it is: whoever approves it is then asked to open it and save it again.
 //
@@ -55,47 +55,30 @@ export const RECIPES: readonly Recipe[] = [
   }),
 
   // Any course, with optional tenant-configured variants and credit notes; who holds no card is only pointed out.
+  // Version 2: a price is no longer picked by hand, so a draft that holds one has to be looked at again.
   defineRecipe({
     recipeId: "course_enrollment",
-    version: 1,
+    version: 2,
     module: "activity:courses",
     category: "member_ops",
     fields: {
       member: party,
       course: { type: "course" },
       variant: { type: "course_variant", course: "course", optional: true, prominent: true },
-      price: { type: "price", tag: "corso", optional: true, prominent: true },
       date,
       overrideAmount: { ...override.overrideAmount, prominent: true },
       overrideReason: override.overrideReason,
       includedCreditCents: { type: "money", optional: true, prominent: true },
     },
-    post({ member, course, variant, price: code, overrideAmount, includedCreditCents }, book) {
-      const { name, priceTag, defaultAccountCode, defaultPriceCents, defaultPriceCode, variants, pricingTiers } =
-        book.course(course);
-      const tag = priceTag ?? "corso";
-      const facts = { role: book.party(member).pricingRole, variant };
-      const byCode = (priceCode: string | null | undefined) =>
-        priceCode ? (book.findPrice(tag, facts, priceCode) ?? book.findPrice("corso", facts, priceCode)) : undefined;
-      const variantPriceCode = variant ? variants.find((v) => v.code === variant)?.priceCode : undefined;
-      const times = book.timesCharged(member, course);
-      const tier = pricingTiers.findLast(({ afterEnrollments }) => times >= afterEnrollments);
-      // One price says it all (amount, account, shares) whatever is charged in the end: the one picked,
-      // else the variant's (explicit condition or linked priceCode), else the tier someone who came
-      // back has reached, else the course's own.
-      const picked = code ? (book.findPrice(tag, facts, code) ?? book.price("corso", facts, code)) : undefined;
-      const byVariant =
-        !picked && variant
-          ? (book.findPrice(tag, { variant }, undefined, { requireCondition: "variant" }) ?? byCode(variantPriceCode))
-          : undefined;
-      const chosen = picked ?? byVariant;
-      const price =
-        chosen ?? (defaultPriceCents === null ? byCode(tier?.priceCode) : undefined) ?? byCode(defaultPriceCode);
+    post({ member, course, variant, overrideAmount, includedCreditCents }, book) {
+      const { name, defaultAccountCode } = book.course(course);
+      // One price says it all (amount, account, shares), whatever is charged in the end.
+      const { price, amountCents } = book.courseCost(course, member, variant);
       const account = price?.defaultAccountCode ?? defaultAccountCode ?? undefined;
       book.charge({
         party: member,
         price,
-        amountCents: overrideAmount ?? (chosen ? chosen.grossAmountCents : (defaultPriceCents ?? undefined)),
+        amountCents: overrideAmount ?? amountCents,
         incomeAccount: account,
         routing: "institutional",
         description: name,

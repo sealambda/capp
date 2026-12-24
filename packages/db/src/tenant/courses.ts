@@ -3,7 +3,6 @@ import type { Db } from "../index.ts";
 import { crsCourses, crsCourseTemplates, crsEnrollments, dirParties } from "../schema.ts";
 
 type Variant = { code: string; name: string; priceCode: string | null };
-type PricingTier = { afterEnrollments: number; priceCode: string };
 
 type CourseValues = Pick<
   typeof crsCourses.$inferSelect,
@@ -13,11 +12,9 @@ type TemplateInput = {
   id?: string | undefined;
   code: string;
   name: string;
-  priceTag: string;
   defaultPriceCode: string | null;
   defaultAccountCode: string;
   variants: Variant[];
-  pricingTiers: PricingTier[];
   active: boolean;
 };
 
@@ -40,11 +37,9 @@ const templateColumns = {
   id: crsCourseTemplates.id,
   code: crsCourseTemplates.code,
   name: crsCourseTemplates.name,
-  priceTag: crsCourseTemplates.priceTag,
   defaultPriceCode: crsCourseTemplates.defaultPriceCode,
   defaultAccountCode: crsCourseTemplates.defaultAccountCode,
   variantsJson: crsCourseTemplates.variantsJson,
-  pricingTiersJson: crsCourseTemplates.pricingTiersJson,
   active: crsCourseTemplates.active,
 };
 
@@ -52,11 +47,9 @@ type TemplateRow = {
   id: string;
   code: string;
   name: string;
-  priceTag: string;
   defaultPriceCode: string | null;
   defaultAccountCode: string;
   variantsJson: string;
-  pricingTiersJson: string;
   active: boolean;
 };
 
@@ -64,11 +57,9 @@ const toTemplateView = (row: TemplateRow) => ({
   id: row.id,
   code: row.code,
   name: row.name,
-  priceTag: row.priceTag,
   defaultPriceCode: row.defaultPriceCode,
   defaultAccountCode: row.defaultAccountCode,
   variants: parseArray<Variant>(row.variantsJson),
-  pricingTiers: parseArray<PricingTier>(row.pricingTiersJson),
   active: row.active,
 });
 
@@ -83,13 +74,11 @@ const courseJoinColumns = {
   templateId: crsCourses.templateId,
   templateCode: crsCourseTemplates.code,
   templateName: crsCourseTemplates.name,
-  templatePriceTag: crsCourseTemplates.priceTag,
   instancePriceCode: crsCourses.defaultPriceCode,
   templatePriceCode: crsCourseTemplates.defaultPriceCode,
   defaultPriceCents: crsCourses.defaultPriceCents,
   templateAccountCode: crsCourseTemplates.defaultAccountCode,
   templateVariantsJson: crsCourseTemplates.variantsJson,
-  templatePricingTiersJson: crsCourseTemplates.pricingTiersJson,
   participantCount,
 };
 
@@ -102,13 +91,11 @@ type JoinedCourseRow = {
   templateId: string | null;
   templateCode: string | null;
   templateName: string | null;
-  templatePriceTag: string | null;
   instancePriceCode: string | null;
   templatePriceCode: string | null;
   defaultPriceCents: number | null;
   templateAccountCode: string | null;
   templateVariantsJson: string | null;
-  templatePricingTiersJson: string | null;
   participantCount: number;
 };
 
@@ -121,13 +108,11 @@ const toCourseView = (row: JoinedCourseRow) => ({
   templateId: row.templateId,
   templateCode: row.templateCode,
   templateName: row.templateName,
-  priceTag: row.templatePriceTag ?? "corso",
   defaultPriceCode: row.instancePriceCode ?? row.templatePriceCode ?? null,
   instancePriceCode: row.instancePriceCode,
   defaultPriceCents: row.defaultPriceCents,
   defaultAccountCode: row.templateAccountCode ?? null,
   variants: parseArray<Variant>(row.templateVariantsJson),
-  pricingTiers: parseArray<PricingTier>(row.templatePricingTiersJson),
   participantCount: Number(row.participantCount ?? 0),
 });
 
@@ -168,12 +153,8 @@ export function createCoursesRepo(db: Db, organizationId: string) {
       return row ? toTemplateView(row) : null;
     },
 
-    saveTemplate: async ({ id, variants, pricingTiers, ...rest }: TemplateInput) => {
-      const values = {
-        ...rest,
-        variantsJson: JSON.stringify(variants),
-        pricingTiersJson: JSON.stringify(pricingTiers),
-      };
+    saveTemplate: async ({ id, variants, ...rest }: TemplateInput) => {
+      const values = { ...rest, variantsJson: JSON.stringify(variants) };
       const row = id
         ? await db
             .update(crsCourseTemplates)

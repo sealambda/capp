@@ -709,5 +709,3 @@ export function createDirectoryService(deps: {
     },
   };
 }
-
-export type DirectoryService = ReturnType<typeof createDirectoryService>;

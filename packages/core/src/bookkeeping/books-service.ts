@@ -292,7 +292,7 @@ export function createBooksService(deps: {
         throw new ValidationError("This organization is not under the L. 398/1991 regime");
       }
       const builders: Record<WorkbookSheet, () => Promise<Sheet | null>> = {
-        Rendiconto_Cassa: async () => rendicontoSheet(await deps.reports.rendiconto({ mode: "cash", year })),
+        Rendiconto_Cassa: async () => rendicontoSheet(await deps.reports.rendiconto(year)),
         Conto_Economico: async () => incomeStatementSheet(await incomeStatement({ year })),
         Stato_Patrimoniale: async () => balanceSheetSheet(await balanceSheet({ year })),
         Bilancio_Verifica: async () => trialBalanceSheet(await trialBalance({ year })),

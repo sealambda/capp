@@ -13,33 +13,32 @@ import {
 } from "@capp/ui/components/dialog";
 import { TableCell, TableHead, TableRow } from "@capp/ui/components/table";
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
-import { Chips, Nothing, RouteError, showError, thisYear } from "~/components/bookkeeping.tsx";
+import { Nothing, RouteError, showError, thisYear } from "~/components/bookkeeping.tsx";
 import { BooksTable, cell, num, rowHead } from "~/components/books.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
 
 type Rendiconto = Awaited<ReturnType<AppRouterClient["bookkeeping"]["rendiconto"]>>;
 type Row = Rendiconto["inflows"][number];
 
-// The fiscal reports: the rendiconto by cash or accrual, the L. 398/1991 VAT register, boats and
-// courses, and closing the year. The year comes from the books' filter bar.
+// The fiscal reports: the rendiconto by cash (by accrual it is the income statement), the
+// L. 398/1991 VAT register, boats and courses, and closing the year. The year comes from the books'
+// filter bar.
 
-const searchSchema = z.object({ mode: z.enum(["cash", "accrual"]).optional() });
-type Search = { year?: number | undefined; mode?: "cash" | "accrual" | undefined };
-const queries = (orgSlug: string, { year = thisYear(), mode = "cash" }: Search) => ({
-  rendiconto: orpc.bookkeeping.rendiconto.queryOptions({ input: { orgSlug, year, mode } }),
+const queries = (orgSlug: string, year = thisYear()) => ({
+  rendiconto: orpc.bookkeeping.rendiconto.queryOptions({ input: { orgSlug, year } }),
   activities: orpc.bookkeeping.activityExtract.queryOptions({ input: { orgSlug, year } }),
 });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books/fiscal")({
-  validateSearch: searchSchema,
-  loaderDeps: ({ search: { year, mode } }) => ({ year, mode }),
+  loaderDeps: ({ search: { year } }) => ({ year }),
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>
-    Promise.all(Object.values(queries(orgSlug, deps)).map((options) => queryClient.ensureQueryData(options as never))),
+    Promise.all(
+      Object.values(queries(orgSlug, deps.year)).map((options) => queryClient.ensureQueryData(options as never)),
+    ),
   errorComponent: RouteError,
   component: FiscalPage,
 });
@@ -84,11 +83,9 @@ function ReportTable({ title, rows, totalCents }: { title: string; rows: Row[]; 
 
 function FiscalPage() {
   const { orgSlug } = Route.useParams();
-  const search = Route.useSearch();
+  const { year = thisYear() } = Route.useSearch();
   const { organization } = Route.useRouteContext();
-  const navigate = useNavigate({ from: Route.fullPath });
-  const year = search.year ?? thisYear();
-  const options = queries(orgSlug, search);
+  const options = queries(orgSlug, year);
   const { data: report } = useSuspenseQuery(options.rendiconto);
   const { data: activities } = useSuspenseQuery(options.activities);
   // Only organizations under the flat-rate regime keep this register: for the others it is absent.
@@ -109,18 +106,6 @@ function FiscalPage() {
 
   return (
     <>
-      <Chips
-        label={m.bk_report_basis()}
-        value={report.mode}
-        options={[
-          { value: "cash", label: m.bk_report_cash() },
-          { value: "accrual", label: m.bk_report_accrual() },
-        ]}
-        onChange={(next) =>
-          void navigate({ search: (current) => ({ ...current, mode: next === "accrual" ? "accrual" : "cash" }) })
-        }
-      />
-
       <section className="grid gap-3" aria-label={m.bk_report_rendiconto()}>
         {report.inflows.length + report.outflows.length === 0 && <Nothing>{m.bk_report_empty()}</Nothing>}
         <ReportTable title={m.bk_report_inflows()} rows={report.inflows} totalCents={report.totalInflowsCents} />
@@ -128,16 +113,14 @@ function FiscalPage() {
         <p className="flex items-center justify-between font-semibold text-lg">
           {m.bk_report_result()} <span className="tabular-nums">{formatCents(report.netCents)}</span>
         </p>
-        {report.tieOut && (
-          <p className={report.tieOut.ok ? "text-muted-foreground text-sm" : "text-destructive text-sm"} role="status">
-            {report.tieOut.ok
-              ? m.bk_report_tie_out_ok({
-                  opening: formatCents(report.tieOut.openingLiquidCents),
-                  closing: formatCents(report.tieOut.closingLiquidCents),
-                })
-              : m.bk_report_tie_out_bad()}
-          </p>
-        )}
+        <p className={report.tieOut.ok ? "text-muted-foreground text-sm" : "text-destructive text-sm"} role="status">
+          {report.tieOut.ok
+            ? m.bk_report_tie_out_ok({
+                opening: formatCents(report.tieOut.openingLiquidCents),
+                closing: formatCents(report.tieOut.closingLiquidCents),
+              })
+            : m.bk_report_tie_out_bad()}
+        </p>
         {/* A year is closed once it is over: the server refuses it earlier, and nothing reopens it. */}
         {organization.role === "owner" && year < thisYear() && (
           <Button variant="ghost" className="justify-self-start" onClick={() => setClosing(true)}>

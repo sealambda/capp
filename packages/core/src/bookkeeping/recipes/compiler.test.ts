@@ -267,7 +267,7 @@ test("instructor_payment: what the instructor owes is netted, only the rest is p
 
 test("references must exist, and a missing price is an error", () => {
   const ledger = createLedger();
-  const enrol = { member: "pty_anna", course: "crs_missing", price: "PAT-2026-ENTRO-M", date };
+  const enrol = { member: "pty_anna", course: "crs_missing", date };
   expect(() => ledger.post("course_enrollment", enrol)).toThrow(NotFoundError);
   expect(() => ledger.post("outing", { ...outing, boat: "bot_missing" })).toThrow(NotFoundError);
   expect(() => ledger.post("outing", { ...outing, instructor: "pty_missing" })).toThrow(NotFoundError);
@@ -306,7 +306,7 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
   ],
   [
     "course_enrollment",
-    { member: "pty_anna", course: "crs_entro", variant: "entro_motore", price: "PAT-2026-ENTRO-M", date },
+    { member: "pty_anna", course: "crs_entro", variant: "entro_motore", date },
     [
       ["1200", 70_000],
       ["4020", -70_000],
@@ -701,77 +701,88 @@ test("member_payment settles one side at a time: a commercial invoice is collect
   ]);
 });
 
-test("a course is charged at the price picked, of a course, in force on the day", () => {
-  const ledger = createLedger();
-  const enrol = { member: "pty_ivo", course: "crs_base", date };
-  // A day of the advanced course for an instructor: whoever records it picks the price.
-  const day = ledger.post("course_enrollment", { ...enrol, price: "VELA-AVANZATO-2026-G4" });
-  expect(legs(day.postings)).toEqual([
-    ["1200", 5000],
-    ["4030", -5000],
-  ]);
-  expect(day.openItems[0]).toMatchObject({ description: "Corso vela base" });
-  expect(day.priceSnapshot).toEqual([
-    {
-      code: "VELA-AVANZATO-2026-G4",
-      name: "Corso avanzato 2026, dalla 4ª giornata",
-      facts: { role: "instructor" },
-      grossAmountCents: 5000,
-    },
-  ]);
-  // The instructors' price is for instructors only.
-  const spinnaker = ledger.post("course_enrollment", { ...enrol, price: "VELA-SPINNAKER-2026-IST" });
-  expect(spinnaker.priceSnapshot).toMatchObject([{ grossAmountCents: 10_000 }]);
-  expect(() =>
-    ledger.post("course_enrollment", { ...enrol, member: "pty_anna", price: "VELA-SPINNAKER-2026-IST" }),
-  ).toThrow(PriceNotFoundError);
-  // Not a course's price, not a price at all, or none at all when instance has no defaultPriceCents.
-  for (const price of ["USCITA-2026-1", "NOPE"]) {
-    expect(() => ledger.post("course_enrollment", { ...enrol, price })).toThrow(PriceNotFoundError);
-  }
-  expect(() => ledger.post("course_enrollment", { member: "pty_anna", course: "crs_entro", date })).toThrow(
-    PriceNotFoundError,
-  );
-  // Nothing picked: the course's own price.
-  expect(legs(ledger.post("course_enrollment", enrol).postings)).toEqual([
-    ["1200", 25_000],
-    ["4030", -25_000],
-  ]);
-  // Variant lookup resolves the variant's linked price automatically.
-  const ext = ledger.post("course_enrollment", {
-    member: "pty_anna",
-    course: "crs_entro",
-    variant: "ext_entro_motore_to_oltre_vela",
-    date,
-  });
-  expect(legs(ext.postings)).toEqual([
-    ["1200", 105_000],
-    ["4020", -105_000],
-  ]);
-  expect(ext.effects).toMatchObject([
-    { type: "enrollment", variant: "ext_entro_motore_to_oltre_vela", priceCents: 105_000 },
-  ]);
-  // Unknown variant for the chosen course is rejected.
-  expect(() =>
-    ledger.post("course_enrollment", { member: "pty_anna", course: "crs_entro", variant: "not_a_variant", date }),
-  ).toThrow(ValidationError);
-  // The course's own amount comes before the list price of its default price.
-  const course = findRecipe("course_enrollment");
-  if (!course) throw new Error("missing recipe");
-  const ctxWithOverride = {
-    ...ledger.context(),
-    courses: ledger.context().courses.map((c) => (c.id === "crs_base" ? { ...c, defaultPriceCents: 22_000 } : c)),
+describe("what an enrolment costs", () => {
+  const recipe = findRecipe("course_enrollment");
+  if (!recipe) throw new Error("missing recipe");
+  const context = createLedger().context();
+  const price = (code: string, grossAmountCents: number, tags: string[], conditions = {}): PriceRow => {
+    const [some] = context.prices;
+    if (!some) throw new Error("missing price");
+    const row = { ...some, id: `prc_${code}`, code, name: code, grossAmountCents, defaultAccountCode: "4030" };
+    return { ...row, splitsJson: null, tagsJson: JSON.stringify(tags), conditionsJson: JSON.stringify(conditions) };
   };
-  const fallback = compileOperation(course, enrol, ctxWithOverride);
-  expect(legs(fallback.postings)).toEqual([
-    ["1200", 22_000],
-    ["4030", -22_000],
-  ]);
-  // Retired by the day of the course: explicitly asking for a retired price code fails.
-  const retired = ledger.context().prices.map((price) => ({ ...price, retiredOn: date }));
-  expect(() =>
-    compileOperation(course, { ...enrol, price: "VELA-BASE-2026" }, { ...ledger.context(), prices: retired }),
-  ).toThrow(PriceNotFoundError);
+  const enrol = (input: object, course: object = {}, prices: PriceRow[] = []) =>
+    compileOperation(
+      recipe,
+      { member: "pty_anna", course: "crs_base", date, ...input },
+      {
+        ...context,
+        prices: [...context.prices, ...prices],
+        courses: context.courses.map((row) => (row.id === "crs_base" ? { ...row, ...course } : row)),
+      },
+    );
+  const sunday = { variants: [{ code: "sun", name: "Sunday", priceCode: "SUNDAY" }] };
+
+  test("the course's own price, unless an amount was typed on the course", () => {
+    const plain = enrol({});
+    expect(legs(plain.postings)).toEqual([
+      ["1200", 25_000],
+      ["4030", -25_000],
+    ]);
+    expect(plain.openItems[0]).toMatchObject({ description: "Corso vela base" });
+    expect(plain.priceSnapshot).toEqual([
+      { code: "VELA-BASE-2026", name: "Corso vela base 2026", facts: { role: "member" }, grossAmountCents: 25_000 },
+    ]);
+    expect(legs(enrol({}, { defaultPriceCents: 22_000 }).postings)).toEqual([
+      ["1200", 22_000],
+      ["4030", -22_000],
+    ]);
+    expect(() => enrol({}, { defaultPriceCode: null })).toThrow(PriceNotFoundError);
+  });
+
+  test("the price linked to the variant, before anything the course says", () => {
+    const ext = enrol({ course: "crs_entro", variant: "ext_entro_motore_to_oltre_vela" });
+    expect(legs(ext.postings)).toEqual([
+      ["1200", 105_000],
+      ["4020", -105_000],
+    ]);
+    expect(ext.effects).toMatchObject([
+      { type: "enrollment", variant: "ext_entro_motore_to_oltre_vela", priceCents: 105_000 },
+    ]);
+    expect(
+      enrol({ variant: "sun" }, { ...sunday, defaultPriceCents: 22_000 }, [price("SUNDAY", 12_000, ["corso"])])
+        .openItems[0]?.originalAmountCents,
+    ).toBe(12_000);
+    expect(() => enrol({ course: "crs_entro", variant: "not_a_variant" })).toThrow(ValidationError);
+  });
+
+  test("a linked price is the one charged, whatever its tags and whatever other price names the variant", () => {
+    const prices = [
+      price("SUNDAY", 12_000, ["domenica"]),
+      price("OTHER", 15_000, ["corso", "vela"], { variant: "sun" }),
+    ];
+    expect(enrol({ variant: "sun" }, sunday, prices).openItems[0]?.originalAmountCents).toBe(12_000);
+    expect(enrol({}, { defaultPriceCode: "SUNDAY" }, prices).openItems[0]?.originalAmountCents).toBe(12_000);
+  });
+
+  test("a linked price that does not apply is an error, never quietly the course's own", () => {
+    const retired = { ...price("SUNDAY", 12_000, ["corso"]), retiredOn: date };
+    expect(() => enrol({ variant: "sun" }, sunday)).toThrow(PriceNotFoundError);
+    expect(() => enrol({ variant: "sun" }, sunday, [retired])).toThrow(PriceNotFoundError);
+    // The instructors' price is for instructors only.
+    const staff = [price("SUNDAY", 12_000, ["corso"], { role: "instructor" })];
+    expect(() => enrol({ variant: "sun" }, sunday, staff)).toThrow(PriceNotFoundError);
+    const instructor = enrol({ variant: "sun", member: "pty_ivo" }, sunday, staff);
+    expect(instructor.openItems[0]?.originalAmountCents).toBe(12_000);
+    // What the club pays instructors is not what it charges for a course.
+    const paid = { ...price("SUNDAY", 12_000, ["corso"]), defaultAccountCode: "5010" };
+    expect(() => enrol({ variant: "sun" }, sunday, [paid])).toThrow(ValidationError);
+    // An amount agreed with that person needs no price.
+    expect(legs(enrol({ variant: "sun", overrideAmount: 9000 }, sunday).postings)).toEqual([
+      ["1200", 9000],
+      ["4030", -9000],
+    ]);
+  });
 });
 
 describe("a supplier's share of a price is a cost", () => {
@@ -891,8 +902,7 @@ describe("an enrolment charges one price, shares included", () => {
     ["2040", -20_000],
   ];
 
-  test("whether the price is picked or follows from the variant", () => {
-    expect(legs(enrol({ price: "PAT-2026-ENTRO-M", variant: "entro_motore" }).postings)).toEqual(split(70_000));
+  test("at the full price", () => {
     expect(legs(enrol({ variant: "entro_motore" }).postings)).toEqual(split(70_000));
   });
 
@@ -905,15 +915,6 @@ describe("an enrolment charges one price, shares included", () => {
       ["2040", -20_000],
     ]);
     expect(() => discounted(19_999)).toThrow(AmountBelowSharesError);
-  });
-
-  test("the price picked wins over the variant's: never the amount of one and the shares of the other", () => {
-    const both = enrol({ price: "VELA-BASE-2026", variant: "entro_motore" });
-    expect(legs(both.postings)).toEqual([
-      ["1200", 25_000],
-      ["4030", -25_000],
-    ]);
-    expect(both.priceSnapshot.map((price) => price.code)).toEqual(["VELA-BASE-2026"]);
   });
 
   test("a course with an amount of its own keeps the shares of its default price", () => {
@@ -979,7 +980,6 @@ test("instructor_payment: partial netting, and a pure netting that pays nothing 
     member: "pty_ivo",
     course: "crs_entro",
     variant: "entro_motore",
-    price: "PAT-2026-ENTRO-M",
     date,
   });
   // The school boat out on a cruise: the rate follows the outing, not the boat.
@@ -1037,44 +1037,4 @@ test("a federation's share is booked for a member, and never turned into income 
 
   expect(legs(rent("pty_anna").postings)).toContainEqual(["2040", -1000]);
   expect(() => rent("pty_carla")).toThrow(CommercialSharesError);
-});
-
-test("someone who keeps coming back to a course pays the tier they reached", () => {
-  const { context } = createLedger();
-  const enrol = findRecipe("course_enrollment");
-  if (!enrol) throw new Error("course_enrollment is gone");
-  const charged = (times: number, input: object = {}, course: object = {}) => {
-    const base = context();
-    const compiled = compileOperation(
-      enrol,
-      { member: "pty_anna", course: "crs_base", date, ...input },
-      {
-        ...base,
-        courses: base.courses.map((row) => ({
-          ...row,
-          pricingTiers: [
-            { afterEnrollments: 1, priceCode: "GONE" },
-            { afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" },
-          ],
-          ...course,
-        })),
-        // Someone else's enrolments, or another course's, do not count.
-        enrollments: [
-          ...Array.from({ length: times }, () => ({ partyId: "pty_anna", courseId: "crs_base" })),
-          ...Array.from({ length: 3 }, () => ({ partyId: "pty_bruno", courseId: "crs_base" })),
-          ...Array.from({ length: 3 }, () => ({ partyId: "pty_anna", courseId: "crs_entro" })),
-        ],
-      },
-    );
-    return compiled.openItems[0]?.originalAmountCents;
-  };
-  const cost = (code: string) => context().prices.find((price) => price.code === code)?.grossAmountCents;
-
-  expect(charged(0)).toBe(cost("VELA-BASE-2026"));
-  // A tier whose price is no longer sold leaves the course's own.
-  expect(charged(2)).toBe(cost("VELA-BASE-2026"));
-  expect(charged(3)).toBe(cost("VELA-AVANZATO-2026-G4"));
-  // What was picked, and an amount set on the course itself, still win.
-  expect(charged(3, { price: "VELA-BASE-2026" })).toBe(cost("VELA-BASE-2026"));
-  expect(charged(3, {}, { defaultPriceCents: 7700 })).toBe(7700);
 });

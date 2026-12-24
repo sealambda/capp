@@ -24,45 +24,45 @@ beforeAll(async () => {
 });
 
 describe("course templates and instances", () => {
-  test("whoever records it, the fourth enrolment in a course is charged at the tier it reached", async () => {
+  test("the variant's linked price is the one charged, whoever records it", async () => {
     const dora = await actors.member("Dora Torna");
+    // No tag of a course on it: the link is enough.
+    await alice.bookkeeping.createPrice({
+      ...acme,
+      defaultAccountCode: "4030",
+      tags: ["domenica"],
+      code: "DOMENICA-2026",
+      name: "Corso della domenica",
+      grossAmountCents: 12_000,
+      validFrom: "2026-01-01",
+    });
     const template = await sara.courses.saveTemplate({
       ...acme,
-      code: "TIERED",
-      name: "Lezioni avanzate",
-      priceTag: "vela",
-      defaultPriceCode: "VELA-AVANZATO-2026-G1",
+      code: "DOMENICA",
+      name: "Lezioni della domenica",
+      defaultPriceCode: "VELA-BASE-2026",
       defaultAccountCode: "4030",
-      variants: [],
-      pricingTiers: [{ afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" }],
-      active: true,
+      variants: [{ code: "sun", name: "Domenica", priceCode: "DOMENICA-2026" }],
     });
-    const { course } = await sara.courses.instantiateCourse({
+    const { course, participants } = await sara.courses.instantiateCourse({
       ...acme,
       templateId: template.id,
-      code: "TIERED-1",
-      name: "Lezioni avanzate 2026",
+      code: "DOMENICA-1",
+      name: "Lezioni della domenica 2026",
       startDate: "2026-07-04",
-      participants: [],
+      participants: [{ partyId: dora, variant: "sun" }],
     });
-    const input = { member: dora, course: course.id, date: "2026-07-04" };
-    for (let i = 0; i < 3; i++) await actors.post("course_enrollment", input);
-    const [first] = await openItems(dora);
-    const prices = await alice.bookkeeping.listPrices(acme);
-    const cents = (code: string) => prices.find((price) => price.code === code)?.grossAmountCents;
-    expect(first?.[1]).toBe(cents("VELA-AVANZATO-2026-G1"));
+    await sara.courses.chargeParticipant({ ...acme, id: course.id, enrollmentId: participants[0]?.id ?? "" });
+    expect(await openItems(dora)).toEqual([["Lezioni della domenica 2026", 12_000, 12_000]]);
 
-    // An instructor may not open her profile, and only drafts: the draft still says the right price.
+    // An instructor only drafts: the draft says the same price.
     const { operation: draft } = await ivoClient.bookkeeping.submitOperation({
       ...acme,
       recipeId: "course_enrollment",
-      input,
+      input: { member: dora, course: course.id, variant: "sun", date: "2026-07-04" },
       idempotencyKey: key(),
     });
-    expect(draft).toMatchObject({
-      status: "draft",
-      summary: { values: { chargedCents: cents("VELA-AVANZATO-2026-G4") } },
-    });
+    expect(draft).toMatchObject({ status: "draft", summary: { values: { chargedCents: 12_000 } } });
   });
 
   test("creates a template, instantiates with price override and initial participants, charges and removes", async () => {
@@ -73,18 +73,15 @@ describe("course templates and instances", () => {
       ...acme,
       code: "WEEKEND-BASE",
       name: "Corso base weekend",
-      priceTag: "vela",
       defaultPriceCode: "VELA-BASE-2026",
       defaultAccountCode: "4030",
       variants: [
         { code: "sat", name: "Saturday session" },
         { code: "sun", name: "Sunday session", priceCode: "VELA-BASE-2026" },
       ],
-      pricingTiers: [{ afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" }],
       active: true,
     });
     expect(template.variants).toHaveLength(2);
-    expect(template.pricingTiers).toEqual([{ afterEnrollments: 3, priceCode: "VELA-AVANZATO-2026-G4" }]);
 
     // Instructors cannot manage templates.
     await expect(
@@ -92,7 +89,6 @@ describe("course templates and instances", () => {
         ...acme,
         code: "NOPE",
         name: "Nope",
-        priceTag: "vela",
         defaultPriceCode: null,
         defaultAccountCode: "4030",
         active: true,

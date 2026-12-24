@@ -47,7 +47,7 @@ This specification extends Documents 1–4 (`01-architecture-and-boundaries.md` 
       journal.tsx              # General Journal (Libro Giornale)
       accounts.$code.tsx       # Account Register + sparkline + inline reconciliation
       open-items.tsx           # Open AR / AP / Deposits (Partite Aperte)
-      fiscal.tsx               # Cash/Accrual Rendiconto + Registro IVA minori (L. 398/1991)
+      fiscal.tsx               # Cash Rendiconto + Registro IVA minori (L. 398/1991)
   directory/
     index.tsx                  # Tabs: Soci | Staff | Clienti | Fornitori & Enti | Barche & Corsi
     $partyId.tsx               # Unified profile: Anagrafica, Tessere & Corsi, Situazione Contabile, Accesso Dashboard
@@ -217,7 +217,7 @@ For every `partyId`:
 
 
 3. **Generalize `course_enrollment` $\to$ support all course types:**
-* `course_enrollment` charges the course price picked in the form (tag `corso`): licence sessions and types, sailing courses, a day of a course, a price for instructors. Courses have no type of their own.
+* `course_enrollment` charges the price of the course or of the chosen variant: licence sessions and types, sailing courses, a day of a course, a price for instructors. Courses have no type of their own.
 
 
 * Allows any `Party` with an active membership on `date`—including instructors—to enroll as a student.
@@ -328,7 +328,6 @@ const booksSearchSchema = z.object({
   boatId: z.string().optional(),
   courseId: z.string().optional(),
   partyId: z.string().optional(),
-  basis: z.enum(["accrual", "cash"]).default("accrual"),
   q: z.string().optional(),                       // narration / receipt / ref search
 });
 
@@ -348,7 +347,7 @@ Switching between Income Statement, Balance Sheet, Trial Balance, and Journal pr
 
  |
 | **Partite Aperte** (`/books/open-items`) | `computeOpenItemsSnapshot(items, asOfDate)` | Grouped tabs (`Crediti Soci 1200`, `Crediti Commerciali 1210`, `Istruttori 2010`, `Fornitori 2020`, `Enti 2040`, `Cauzioni 2050`), showing original, settled, open cents, due date, aging days, link to party profile, and 1-click settle action. |
-| **Report Fiscali** (`/books/fiscal`) | Existing `computeCashBasisRendiconto` + `computeRegistroIvaMinori` | Italian ASD statutory views: Cash-basis & Accrual `Rendiconto` (with explicit liquid tie-out check) and L. 398/1991 `Registro IVA minori` (rendered when org has `regime-398` tag).
+| **Report Fiscali** (`/books/fiscal`) | Existing `computeCashBasisRendiconto` + `computeRegistroIvaMinori` | Italian ASD statutory views: Cash-basis `Rendiconto` (with explicit liquid tie-out check; by accrual it is the income statement) and L. 398/1991 `Registro IVA minori` (rendered when org has `regime-398` tag).
 
  |
 

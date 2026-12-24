@@ -25,8 +25,6 @@ export interface CompileContext {
   partyIdsByCode: Record<string, string>;
   boats: ActivityRef[];
   courses: CourseRef[];
-  /** The courses those parties were already charged for, once per charge. */
-  enrollments: { partyId: string; courseId: string }[];
   /** The open items of those parties. */
   openItems: OpenItemView[];
   /** Organization's membership card definitions (validity periods, grace days, federation flag). */

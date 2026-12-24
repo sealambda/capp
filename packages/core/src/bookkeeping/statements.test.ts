@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 import { accounts, codeOf, createLedger } from "./fixtures.ts";
 import {
   allocateProportional,
-  computeAccrualRendiconto,
   computeActivityExtract,
   computeCashBasisRendiconto,
   computePartyStatement,
@@ -213,36 +212,9 @@ test("cash-basis rendiconto ties out in every sub-period, across year ends too",
   ] as const) {
     expect(cashRendiconto(ledger, from, to).tieOut.ok, `${from}..${to}`).toBe(true);
   }
-  const accrual = (from: string, to: string) =>
-    computeAccrualRendiconto({ accounts, postings: between(ledger.postings, (row) => row.entryDate, from, to) });
-  // The December outing is 2026 income by accrual…
-  expect(accrual("2026-12-01", "2026-12-31").inflows).toMatchObject([
-    { accountCode: "4030", institutionalCents: 15_000 },
-  ]);
-  expect(accrual("2027-01-01", "2027-12-31").inflows).toEqual([]);
-  // …and 2027 income by cash.
+  // The December outing is 2027 income by cash.
   expect(lines(cashRendiconto(ledger, "2026-12-01", "2026-12-31").inflows)).toEqual([]);
   expect(lines(cashRendiconto(ledger, "2027-01-01", "2027-12-31").inflows)).toEqual([["account", "4030", 15_000]]);
-});
-
-test("accrual rendiconto: income earned and expenses incurred, institutional and commercial apart", () => {
-  const ledger = season();
-  const report = computeAccrualRendiconto({ accounts, postings: ledger.postings });
-
-  expect(report.inflows.map((row) => [row.accountCode, row.institutionalCents, row.commercialCents])).toEqual([
-    ["4010", 3800, 0],
-    // Three outing shares, less the one refunded for bad weather.
-    ["4030", 5000, 0],
-    ["4040", 7500, 0],
-    ["4110", 0, 19_098],
-    ["4220", 5000, 0],
-  ]);
-  expect(report.outflows.map((row) => [row.accountCode, row.totalCents])).toEqual([
-    ["5010", 4000],
-    ["5040", 32_000],
-    ["5060", 150],
-  ]);
-  expect(report.netCents).toBe(40_398 - 36_150);
 });
 
 test("member statement: what is open, what is credit, and it always equals the ledger", () => {
@@ -461,7 +433,6 @@ test("activity extract: result per boat and per course", () => {
     member: "pty_anna",
     course: "crs_entro",
     variant: "entro_motore",
-    price: "PAT-2026-ENTRO-M",
     date: "2026-03-01",
   });
   const extract = computeActivityExtract({ accounts, postings: ledger.postings });

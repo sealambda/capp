@@ -109,7 +109,7 @@ apps/web/src/routes/org/$orgSlug/
     operations.$opId.tsx     # Plain-Italian operation detail + receipt + void button
     members.$partyId.tsx     # Member statement (Estratto conto socio)
     instructors.$partyId.tsx # Instructor statement + €400/mo cap meter
-    reports.tsx              # Rendiconto (cassa/competenza), Registro IVA minori, per-boat P&L
+    reports.tsx              # Rendiconto (cassa), Registro IVA minori, per-boat P&L
 
 ```
 

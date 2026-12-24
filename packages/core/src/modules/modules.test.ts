@@ -44,7 +44,6 @@ function stubDeps() {
   const courses = {
     getCourse: async () => null,
     listCourses: async () => [],
-    listEnrollments: async () => [],
   } as unknown as CoursesPort;
   const cardTypes = { listCardTypes: async () => [] };
   return { repo, directory, fleet, courses, cardTypes };

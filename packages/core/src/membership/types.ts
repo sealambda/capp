@@ -100,26 +100,8 @@ const optStr = (max: number) =>
     .optional()
     .transform((v) => (v ? v : null));
 
-/** In a patch, a field left out stays as it is and an empty one is cleared. */
-const patchStr = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .optional()
-    .transform((v) => (v === undefined ? undefined : v || null));
-
+/** What is left out stays as it is; a list that is given replaces the one before. */
 export const portalProfilePatchSchema = z.object({
-  phone: patchStr(40),
-  email: z
-    .union([z.literal(""), z.email().max(254)])
-    .optional()
-    .transform((v) => (v === undefined ? undefined : v.toLowerCase() || null)),
-  address: patchStr(200),
-  postalCode: patchStr(20),
-  city: patchStr(120),
-  province: patchStr(40),
-  country: patchStr(80),
   contacts: z.array(partyContactInput).max(20).optional(),
   addresses: z.array(partyAddressInput).max(10).optional(),
   consents: z.array(partyConsentInput).max(30).optional(),
