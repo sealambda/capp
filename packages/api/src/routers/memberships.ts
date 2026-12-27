@@ -7,10 +7,11 @@ import {
   clubSettingsInput,
   createTenantStorage,
   getOrgJoinOfferings,
+  importPeopleInput,
   joinRequestPayloadSchema,
   MEDICAL_CERT_STATUSES,
+  medicalCertInput,
   medicalCertReviewInput,
-  medicalCertUploadInput,
   NotFoundError,
   parseOrgProfile,
   rejectRequestInput,
@@ -30,7 +31,7 @@ const id = z.string().min(1).max(64);
 const HOUR = 60 * 60_000;
 
 /**
- * Anyone can post the public join form, and every request stores up to 10 MB of files and emails the address
+ * Anyone can post the public join form, and every request stores a file of up to 5 MB and emails the address
  * it names: a few per address, a room full of people per network.
  */
 // shortcut: counted per address and per network, add a Turnstile check when bots rotate both.
@@ -84,6 +85,13 @@ export const membershipsRouter = {
     .input(orgInput)
     .handler(({ context }) => context.membership.listPendingPaymentCards()),
 
+  /** For one that came with an import by mistake; a sold card goes with its operation. */
+  removeImportedCard: membershipAdmin
+    .route({ method: "DELETE", path: "/orgs/{orgSlug}/memberships/cards/{membershipId}", tags })
+    .input(orgInput.extend({ membershipId: id }))
+    .output(z.void())
+    .handler(({ context, input }) => context.membership.removeImportedCard(input.membershipId)),
+
   listFederationCards: membershipAdmin
     .route({ method: "GET", path: "/orgs/{orgSlug}/memberships/federation-cards", tags })
     .input(orgInput.extend({ status: z.enum(["to_issue", "issued", "all"]).default("to_issue") }))
@@ -102,13 +110,14 @@ export const membershipsRouter = {
   // ── Medical certificates (GDPR Art. 9): people send and open their own, officers everyone's ──
   listMedicalCerts: membershipAdmin
     .route({ method: "GET", path: "/orgs/{orgSlug}/memberships/medical-certificates", tags })
-    .input(orgInput.extend({ status: z.enum(MEDICAL_CERT_STATUSES).optional() }))
-    .handler(({ context, input }) => context.membership.listMedicalCerts({ status: input.status })),
+    .input(orgInput.extend({ status: z.enum(MEDICAL_CERT_STATUSES).optional(), partyId: id.optional() }))
+    .handler(({ context, input: { orgSlug: _, ...filter } }) => context.membership.listMedicalCerts(filter)),
 
-  uploadMedicalCert: membershipAdmin
+  /** Its dates: certificates are kept on paper by the club, not here. */
+  recordMedicalCert: membershipAdmin
     .route({ method: "POST", path: "/orgs/{orgSlug}/memberships/medical-certificates", successStatus: 201, tags })
-    .input(orgInput.extend(medicalCertUploadInput.shape))
-    .handler(({ context, input: { orgSlug: _, ...payload } }) => context.membership.uploadMedicalCertificate(payload)),
+    .input(z.strictObject({ ...orgInput.shape, ...medicalCertInput.shape }))
+    .handler(({ context, input: { orgSlug: _, ...payload } }) => context.membership.recordMedicalCertificate(payload)),
 
   downloadMedicalCert: membershipAdmin
     .route({
@@ -258,6 +267,12 @@ export const membershipsRouter = {
         idempotencyKey: input.idempotencyKey,
       });
     }),
+
+  /** The club's own list of people, as often as needed: see `docs/import.md`. */
+  importPeople: orgOrApiKeyProcedure
+    .route({ method: "POST", path: "/orgs/{orgSlug}/intake/people", tags: ["Intake"] })
+    .input(z.strictObject({ ...orgInput.shape, ...importPeopleInput.shape }))
+    .handler(({ context, input: { orgSlug: _, ...payload } }) => createServices(context).people.importPeople(payload)),
 
   getOfferingsApi: orgOrApiKeyProcedure
     .route({ method: "GET", path: "/orgs/{orgSlug}/intake/offerings", tags: ["Intake"] })

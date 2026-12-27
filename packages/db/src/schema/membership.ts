@@ -54,7 +54,7 @@ export const memCardTypes = sqliteTable(
   ],
 );
 
-/** Sports medical certificates (GDPR Art. 9: files accessible only to officers and the member). */
+/** Sports medical certificates: from when to when, not the document (GDPR Art. 9: only officers and the member see them). */
 export const memMedicalCertificates = sqliteTable(
   "mem_medical_certificates",
   {
@@ -66,11 +66,13 @@ export const memMedicalCertificates = sqliteTable(
     kind: text("kind", { enum: ["non_agonistico", "agonistico"] })
       .notNull()
       .default("non_agonistico"),
-    issuedOn: text("issued_on").notNull(),
+    /** Unknown when only the last day was given, as a club's own list often has it. */
+    issuedOn: text("issued_on"),
     expiresOn: text("expires_on").notNull(),
-    fileStorageKey: text("file_storage_key").notNull(),
-    fileName: text("file_name").notNull(),
-    fileMimeType: text("file_mime_type").notNull(),
+    /** Only certificates sent before capp kept dates alone have a file. */
+    fileStorageKey: text("file_storage_key"),
+    fileName: text("file_name"),
+    fileMimeType: text("file_mime_type"),
     status: text("status", { enum: ["pending_review", "approved", "rejected"] })
       .notNull()
       .default("pending_review"),

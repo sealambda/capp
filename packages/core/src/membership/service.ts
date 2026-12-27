@@ -4,29 +4,23 @@ import { todayInTimeZone } from "../bookkeeping/types.ts";
 import type { DirectoryAdminPort, PartyDetails } from "../directory/ports.ts";
 import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
 import type { EmailPort, StoragePort, WaitUntilFn } from "../ports.ts";
-import { type Actor, authorize } from "../rbac.ts";
-import { storeWithFiles } from "../storage.ts";
-import { computeCertificateExpiry, membershipScope } from "./cards.ts";
-import {
-  decodeBase64File,
-  extensionForMime,
-  fileUploadSchema,
-  MEDICAL_CERT_KINDS,
-  type MEDICAL_CERT_STATUSES,
-  type MembershipRepo,
-} from "./types.ts";
+import { type Actor, authorize, can } from "../rbac.ts";
+import { certificateDates, membershipScope } from "./cards.ts";
+import { MEDICAL_CERT_KINDS, type MEDICAL_CERT_STATUSES, type MembershipRepo } from "./types.ts";
 
-export const medicalCertUploadInput = z.object({
+/** Its issue date, its last day, or both: capp keeps the dates, the club keeps the paper. */
+export const medicalCertInput = z.strictObject({
   partyId: z.string().min(1).max(64),
   kind: z.enum(MEDICAL_CERT_KINDS).default("non_agonistico"),
-  issuedOn: z.iso.date(),
-  file: fileUploadSchema,
+  issuedOn: z.iso.date().optional(),
+  expiresOn: z.iso.date().optional(),
 });
 
 export const medicalCertReviewInput = z.object({
   certId: z.string().min(1).max(64),
   decision: z.enum(["approved", "rejected"]),
   issuedOn: z.iso.date().optional(),
+  expiresOn: z.iso.date().optional(),
   kind: z.enum(MEDICAL_CERT_KINDS).optional(),
   rejectionReason: z.string().trim().max(500).optional(),
 });
@@ -190,11 +184,24 @@ export function createMembershipService(deps: {
       return updated;
     },
 
+    async removeImportedCard(membershipId: string) {
+      authorize(actor, "membership:manage", organization);
+      if (!(await repo.voidImportedCard(membershipId))) {
+        throw new NotFoundError("No imported card here: one that was sold goes when its operation is cancelled");
+      }
+    },
+
     // ── Medical certificates ──
 
-    async listMedicalCerts(filter: { status?: (typeof MEDICAL_CERT_STATUSES)[number] | undefined }) {
+    async listMedicalCerts(filter: {
+      status?: (typeof MEDICAL_CERT_STATUSES)[number] | undefined;
+      partyId?: string | undefined;
+    }) {
       authorize(actor, "medical_cert:review", organization);
-      const certs = await repo.listMedicalCerts(filter.status ? { status: filter.status } : {});
+      const certs = await repo.listMedicalCerts({
+        ...(filter.status && { status: filter.status }),
+        ...(filter.partyId && { partyId: filter.partyId }),
+      });
       return certs.map((cert) => ({
         id: cert.id,
         partyId: cert.partyId,
@@ -212,37 +219,21 @@ export function createMembershipService(deps: {
       }));
     },
 
-    async uploadMedicalCertificate(input: z.output<typeof medicalCertUploadInput>) {
+    /** The dates of a certificate: good at once from an officer, who saw the paper; anyone else's wait for one. */
+    async recordMedicalCertificate(input: z.output<typeof medicalCertInput>) {
       const party = await directory.getPartyDetails(input.partyId);
       if (!party) throw new NotFoundError("Party not found");
-      authorize(actor, "medical_cert:upload", await heldBy(party.id));
-      const on = await today();
-      if (input.issuedOn > on) throw new ValidationError("Certificate issue date cannot be in the future");
-      let bytes: ArrayBuffer;
-      try {
-        bytes = decodeBase64File(input.file.base64Data);
-      } catch (error) {
-        throw new ValidationError(error instanceof Error ? error.message : "Invalid file upload");
-      }
-      const certId = newId("med");
-      const ext = extensionForMime(input.file.mimeType);
-      const storageKey = `medical-certs/${party.id}/${certId}.${ext}`;
-      const created = await storeWithFiles(storage, [{ key: storageKey, bytes, contentType: input.file.mimeType }], {
-        insert: () =>
-          repo.insertMedicalCert({
-            id: certId,
-            partyId: party.id,
-            kind: input.kind,
-            issuedOn: input.issuedOn,
-            expiresOn: computeCertificateExpiry(input.issuedOn),
-            fileStorageKey: storageKey,
-            fileName: input.file.fileName,
-            fileMimeType: input.file.mimeType,
-            status: "pending_review",
-          }),
-        find: () => repo.getMedicalCertById(certId),
+      authorize(actor, "medical_cert:record", await heldBy(party.id));
+      const seen = can(actor, "medical_cert:review", organization);
+      const { fileStorageKey: _, ...view } = await repo.insertMedicalCert({
+        id: newId("med"),
+        partyId: party.id,
+        kind: input.kind,
+        ...certificateDates(input, await today()),
+        ...(seen
+          ? { status: "approved", reviewedByUserId: actor.userId, reviewedAt: now() }
+          : { status: "pending_review" }),
       });
-      const { fileStorageKey: _, ...view } = created;
       return view;
     },
 
@@ -253,10 +244,12 @@ export function createMembershipService(deps: {
       if (!party) throw new NotFoundError("Party not found");
       // Strictly GDPR Art. 9 gated: only owner, admin, the member themselves, or who acts for them.
       authorize(actor, "medical_cert:read", await heldBy(party.id));
-      const obj = await storage.get(cert.fileStorageKey);
+      const obj = cert.fileStorageKey ? await storage.get(cert.fileStorageKey) : null;
       if (!obj) throw new NotFoundError("Certificate file not found in storage");
       const buf = await new Response(obj.body).arrayBuffer();
-      return new File([buf], cert.fileName, { type: cert.fileMimeType });
+      return new File([buf], cert.fileName ?? "medical-certificate", {
+        type: cert.fileMimeType ?? "application/octet-stream",
+      });
     },
 
     async reviewMedicalCertificate(input: z.output<typeof medicalCertReviewInput>) {
@@ -266,12 +259,21 @@ export function createMembershipService(deps: {
       if (input.decision === "rejected" && !input.rejectionReason?.trim()) {
         throw new ValidationError("Please provide a reason when rejecting a medical certificate");
       }
-      const issuedOn = input.issuedOn ?? cert.issuedOn;
-      const expiresOn = computeCertificateExpiry(issuedOn);
+      // Another issue date moves the last day with it, unless that is given too. A refusal changes no date.
+      const reissued = input.issuedOn !== undefined && input.issuedOn !== cert.issuedOn;
+      const dates =
+        input.decision === "approved"
+          ? certificateDates(
+              {
+                issuedOn: input.issuedOn ?? cert.issuedOn,
+                expiresOn: input.expiresOn ?? (reissued ? null : cert.expiresOn),
+              },
+              await today(),
+            )
+          : {};
       const updated = await repo.updateMedicalCert(cert.id, {
         status: input.decision,
-        issuedOn,
-        expiresOn,
+        ...dates,
         kind: input.kind ?? cert.kind,
         reviewedByUserId: actor.userId,
         reviewedAt: now(),
@@ -306,7 +308,7 @@ export function createMembershipService(deps: {
       const cert = await repo.getMedicalCertById(certId);
       if (!cert) throw new NotFoundError("Medical certificate not found");
       // The file first: while the row is there, a delete that failed halfway can be tried again.
-      await storage.delete(cert.fileStorageKey);
+      if (cert.fileStorageKey) await storage.delete(cert.fileStorageKey);
       await repo.deleteMedicalCert(cert);
     },
 

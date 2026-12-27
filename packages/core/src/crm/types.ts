@@ -22,7 +22,7 @@ export const CONSENT_SOURCES = ["join_form", "portal", "staff", "import"] as con
 export type ConsentSource = (typeof CONSENT_SOURCES)[number];
 type ConsentChannel = (typeof CONSENT_CHANNELS)[number];
 
-const optText = (max: number) =>
+export const optText = (max: number) =>
   z
     .string()
     .trim()
@@ -31,7 +31,7 @@ const optText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : null));
 
-const optDate = z
+export const optDate = z
   .union([z.literal(""), z.iso.date(), z.null()])
   .optional()
   .transform((v) => (v ? v : null));

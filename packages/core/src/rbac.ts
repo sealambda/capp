@@ -39,6 +39,8 @@ const POLICY = {
   "directory:party:create": { any: STAFF, own: [] },
   // Editing a party's details and tags, archiving it.
   "directory:party:manage": { any: OFFICERS, own: [] },
+  // The club's whole list at once: people, documents, cards already held, certificate dates.
+  "directory:import": { any: OFFICERS, own: [] },
   // Inviting a party to the dashboard, linking a login, changing its role, revoking it. Admins stop
   // at instructor, auditor, and member: the service enforces that ceiling and keeps the last owner.
   "directory:staff_access:manage": { any: OFFICERS, own: [] },
@@ -80,7 +82,7 @@ const POLICY = {
   "portal:membership:renew": { any: [], own: ROLES },
   // Medical certificates (GDPR Art. 9): strictly officers, the member themselves and who acts for them.
   "medical_cert:read": { any: OFFICERS, own: ROLES },
-  "medical_cert:upload": { any: OFFICERS, own: ROLES },
+  "medical_cert:record": { any: OFFICERS, own: ROLES },
   "medical_cert:review": { any: OFFICERS, own: [] },
   // Membership cards, federation issuance, and request review.
   "membership:manage": { any: OFFICERS, own: [] },

@@ -317,7 +317,8 @@ the integration suite.
 
 ## Growing beyond the web app
 
-- **API keys** — exist for the join form of a club's own website: `orgOrApiKeyProcedure` in
+- **API keys** — exist for the join form of a club's own website and for importing its member list
+  (`directory/import.ts`, [docs/import.md](docs/import.md)): `orgOrApiKeyProcedure` in
   `packages/api/src/procedures.ts` accepts one in place of a session, with the scopes it was created
   with (`API_KEY_SCOPES`). To open another endpoint to them, add its scope there and build the
   procedure on `orgOrApiKeyProcedure`; `can()` checks the scope.
@@ -336,6 +337,7 @@ Search for `shortcut:` in the code. Currently: operation lists are capped withou
 (`packages/db/src/tenant/bookkeeping.ts`); a party's operations are found by its id inside the
 stored input; reports, an account's register and the exports read a whole period into memory; the
 directory filters every party in memory and its search is a capped substring scan
-(`tenant/directory.ts`); open items as of a past day ignore when a void happened; the public join form is limited per address
-and per network, with no bot check (`routers/memberships.ts`); and the books' export menu takes the
-calendar year of the period's end as the fiscal year.
+(`tenant/directory.ts`); two imports sent at the same moment can both add someone who has no tax
+code (`directory/import.ts`); open items as of a past day ignore when a void happened; the public
+join form is limited per address and per network, with no bot check (`routers/memberships.ts`); and
+the books' export menu takes the calendar year of the period's end as the fiscal year.

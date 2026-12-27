@@ -8,16 +8,9 @@ type MedicalCertKind = (typeof MEDICAL_CERT_KINDS)[number];
 export const MEDICAL_CERT_STATUSES = ["pending_review", "approved", "rejected"] as const;
 type MedicalCertStatus = (typeof MEDICAL_CERT_STATUSES)[number];
 
-export const ALLOWED_UPLOAD_MIMES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** Upper bound on base64 length for a 5 MB binary file (plus small padding headroom). */
 const MAX_BASE64_LEN = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 16;
-
-export const fileUploadSchema = z.object({
-  fileName: z.string().trim().min(1).max(160),
-  mimeType: z.enum(ALLOWED_UPLOAD_MIMES),
-  base64Data: z.string().min(1).max(MAX_BASE64_LEN),
-});
 
 const pdfUploadSchema = z.object({
   fileName: z.string().trim().min(1).max(160),
@@ -25,15 +18,20 @@ const pdfUploadSchema = z.object({
   base64Data: z.string().min(1).max(MAX_BASE64_LEN),
 });
 
+/** The id a certificate gets when it comes with a join request. */
+export const certificateIdOf = (requestId: string) => `med_${requestId}`;
+
 interface MedicalCertRow {
   id: string;
   partyId: string;
   kind: MedicalCertKind;
-  issuedOn: string;
+  /** Unknown when only the last day was given. */
+  issuedOn: string | null;
   expiresOn: string;
-  fileStorageKey: string;
-  fileName: string;
-  fileMimeType: string;
+  /** Only certificates sent before capp kept dates alone have a file. */
+  fileStorageKey: string | null;
+  fileName: string | null;
+  fileMimeType: string | null;
   status: MedicalCertStatus;
   reviewedByUserId: string | null;
   reviewedAt: number | null;
@@ -138,8 +136,9 @@ export const joinRequestPayloadSchema = z.object({
   cards: z.array(z.string().trim().min(1).max(64)).min(1).max(10),
   paymentMethodHint: z.enum(["bank_transfer", "cash"]).default("bank_transfer"),
   signedPdf: pdfUploadSchema.optional(),
-  medicalCert: fileUploadSchema
-    .extend({
+  // Strict: a site that still sends the file is told, instead of thinking the club has it.
+  medicalCert: z
+    .strictObject({
       issuedOn: z.iso.date(),
       kind: z.enum(MEDICAL_CERT_KINDS).default("non_agonistico"),
     })
@@ -161,19 +160,6 @@ export function decodeBase64File(base64Data: string): ArrayBuffer {
   const bytes = new Uint8Array(buffer);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return buffer;
-}
-
-export function extensionForMime(mimeType: (typeof ALLOWED_UPLOAD_MIMES)[number]): string {
-  switch (mimeType) {
-    case "application/pdf":
-      return "pdf";
-    case "image/jpeg":
-      return "jpg";
-    case "image/png":
-      return "png";
-    case "image/webp":
-      return "webp";
-  }
 }
 
 export interface MembershipRepo {
@@ -207,7 +193,8 @@ export interface MembershipRepo {
   }): Promise<(MedicalCertRow & { partyDisplayName: string; partyEmail: string | null })[]>;
   getMedicalCertById(id: string): Promise<MedicalCertRow | null>;
   insertMedicalCert(
-    row: Omit<MedicalCertRow, "createdAt" | "reviewedByUserId" | "reviewedAt" | "rejectionReason">,
+    row: Pick<MedicalCertRow, "id" | "partyId" | "kind" | "issuedOn" | "expiresOn" | "status"> &
+      Partial<MedicalCertRow>,
   ): Promise<MedicalCertRow>;
   updateMedicalCert(
     id: string,
@@ -218,7 +205,7 @@ export interface MembershipRepo {
       >
     >,
   ): Promise<MedicalCertRow | null>;
-  /** Also forgets it on the join request it came with, which names the same file. */
+  /** Also forgets it on the join request it came with. */
   deleteMedicalCert(cert: Pick<MedicalCertRow, "id" | "fileStorageKey">): Promise<void>;
 
   listFederationCards(filter: {
@@ -226,6 +213,8 @@ export interface MembershipRepo {
   }): Promise<
     (MembershipCardView & { partyDisplayName: string; partyEmail: string | null; partyTaxCode: string | null })[]
   >;
+  /** Voids a card no operation stands behind; `false` when there is none by that id. */
+  voidImportedCard(membershipId: string): Promise<boolean>;
   listPendingPaymentCards(): Promise<(MembershipCardView & { partyDisplayName: string; partyEmail: string | null })[]>;
   markCardIssued(
     membershipId: string,
@@ -263,6 +252,8 @@ export interface MembershipRepo {
         | "rejectionReason"
         | "signedPdfStorageKey"
         | "medicalCertStorageKey"
+        | "medicalCertIssuedOn"
+        | "medicalCertKind"
       >
     >,
   ): Promise<MembershipRequestRow | null>;

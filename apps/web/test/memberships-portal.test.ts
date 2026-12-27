@@ -12,13 +12,6 @@ let bob: AppRouterClient;
 let ivo: AppRouterClient;
 let marco: AppRouterClient;
 
-const samplePdfBase64 = btoa("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
-const pdfFile = (fileName = "cert.pdf") => ({
-  fileName,
-  mimeType: "application/pdf" as const,
-  base64Data: samplePdfBase64,
-});
-
 const apiKeyClient = (orgSlug: string, token: string): AppRouterClient =>
   createRouterClient(appRouter, {
     context: () => createAppContext(new Headers({ authorization: `Bearer ${token}`, "x-test-org": orgSlug })),
@@ -47,13 +40,18 @@ describe("role isolation and GDPR Art. 9 gating", () => {
     const ivoPortal = await ivo.portal.getDashboard(acme);
     expect(ivoPortal.linked).toBe(true);
 
-    const cert = await marco.memberships.uploadMedicalCert({
+    const cert = await marco.memberships.recordMedicalCert({
       ...acme,
       partyId: "pty_acme_marco",
       kind: "non_agonistico",
       issuedOn: "2026-05-01",
-      file: pdfFile("marco-med.pdf"),
     });
+    // As certificates came before capp kept dates alone.
+    const file = `medical-certs/pty_acme_marco/${cert.id}.pdf`;
+    await env.BUCKET.put(`org/org_acme/${file}`, "%PDF-1.4");
+    await env.DB.prepare("update mem_medical_certificates set file_storage_key = ?, file_name = ? where id = ?")
+      .bind(file, "marco-med.pdf", cert.id)
+      .run();
 
     // Instructor and cross-org owner are blocked from downloading the health document.
     await expect(ivo.memberships.downloadMedicalCert({ ...acme, certId: cert.id })).rejects.toMatchObject({
@@ -86,12 +84,11 @@ describe("role isolation and GDPR Art. 9 gating", () => {
   });
 
   test("medical cert rejection stores reason and updates status", async () => {
-    const cert = await marco.memberships.uploadMedicalCert({
+    const cert = await marco.memberships.recordMedicalCert({
       ...acme,
       partyId: "pty_acme_marco",
       kind: "agonistico",
       issuedOn: "2026-06-01",
-      file: pdfFile("blurry.pdf"),
     });
     const rejected = await alice.memberships.reviewMedicalCert({
       ...acme,
@@ -100,6 +97,56 @@ describe("role isolation and GDPR Art. 9 gating", () => {
       rejectionReason: "Document unreadable",
     });
     expect(rejected).toMatchObject({ status: "rejected", rejectionReason: "Document unreadable" });
+  });
+
+  test("officers write down a certificate by its dates; what a member says of their own waits for them", async () => {
+    const { id: partyId } = await alice.directory.createParty({
+      ...acme,
+      kind: "person",
+      displayName: "Certa Datata",
+      idempotencyKey: key(),
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    const inYears = (years: number) => `${Number(today.slice(0, 4)) + years}-01-15`;
+    const summary = async () => (await alice.directory.getPartyProfile({ ...acme, id: partyId })).medicalCert;
+    const record = (client: AppRouterClient, dates: { issuedOn?: string; expiresOn?: string }, orgSlug = "acme") =>
+      client.memberships.recordMedicalCert({ orgSlug, partyId, ...dates });
+
+    // Neither date, a day that has yet to come, an end before the start, and a slip of the year.
+    for (const dates of [
+      {},
+      { issuedOn: inYears(1) },
+      { issuedOn: "2026-05-01", expiresOn: "2026-04-01" },
+      { expiresOn: inYears(5) },
+    ]) {
+      await expect(record(alice, dates)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    await expect(record(ivo, { expiresOn: inYears(1) })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(record(bob, { expiresOn: inYears(1) }, "globex")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await summary()).toMatchObject({ status: "missing" });
+
+    // The club's list often has only the last day.
+    const cert = await record(alice, { expiresOn: inYears(1) });
+    expect(cert).toMatchObject({ status: "approved", issuedOn: null, expiresOn: inYears(1) });
+    expect(await summary()).toMatchObject({ valid: true, expiresOn: inYears(1) });
+    expect(await alice.memberships.listMedicalCerts({ ...acme, partyId })).toHaveLength(1);
+    await alice.memberships.deleteMedicalCert({ ...acme, certId: cert.id });
+    expect(await summary()).toMatchObject({ status: "missing" });
+
+    // Approving keeps the last day that was stated; another issue date moves it.
+    const own = await marco.memberships.recordMedicalCert({
+      ...acme,
+      partyId: "pty_acme_marco",
+      issuedOn: "2026-02-01",
+      expiresOn: "2026-12-31",
+    });
+    expect(own.status).toBe("pending_review");
+    const review = { ...acme, certId: own.id, decision: "approved" as const };
+    expect(await alice.memberships.reviewMedicalCert(review)).toMatchObject({ expiresOn: "2026-12-31" });
+    expect(await alice.memberships.reviewMedicalCert({ ...review, issuedOn: "2026-03-01" })).toMatchObject({
+      expiresOn: "2027-02-28",
+    });
+    await alice.memberships.deleteMedicalCert({ ...acme, certId: own.id });
   });
 });
 
@@ -139,7 +186,6 @@ describe("private API key intake, anti-enumeration, approval and payment finaliz
         cards: ["CLUB", "UISP"],
         paymentMethodHint: "bank_transfer",
         medicalCert: {
-          ...pdfFile("giada-cert.pdf"),
           issuedOn: "2026-04-01",
           kind: "non_agonistico",
         },

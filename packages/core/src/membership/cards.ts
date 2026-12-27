@@ -115,6 +115,23 @@ export function computeCertificateExpiry(issuedOn: string): string {
   return formatIsoDate(lastDay);
 }
 
+/** The days a certificate runs, from what is known of it: a club's list often has only the last one. */
+export function certificateDates(
+  given: { issuedOn?: string | null | undefined; expiresOn?: string | null | undefined },
+  onDate: string,
+): { issuedOn: string | null; expiresOn: string } {
+  const issuedOn = given.issuedOn ?? null;
+  if (issuedOn && issuedOn > onDate) throw new ValidationError("Certificate issue date cannot be in the future");
+  const expiresOn = given.expiresOn ?? (issuedOn ? computeCertificateExpiry(issuedOn) : null);
+  if (!expiresOn) throw new ValidationError("A certificate needs its issue date or its last day");
+  if (issuedOn && expiresOn < issuedOn) throw new ValidationError("A certificate cannot expire before it was issued");
+  // One lasts a year, two in some sports: a later day is a slip that would hide an expired certificate for years.
+  if (expiresOn > `${Number(onDate.slice(0, 4)) + 2}${onDate.slice(4)}`) {
+    throw new ValidationError("A certificate cannot expire more than two years from now");
+  }
+  return { issuedOn, expiresOn };
+}
+
 /** Classifies a party's medical certificate status relative to `onDate`. */
 export function classifyMedicalCertStatus(
   certs: readonly { id: string; status: "pending_review" | "approved" | "rejected"; expiresOn: string }[],

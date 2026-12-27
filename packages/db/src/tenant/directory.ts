@@ -45,6 +45,29 @@ type PartyValues = Pick<PartyIdentity, "kind" | "displayName" | "notes"> & {
   idempotencyKey: string;
 } & PartyProjectionInputs;
 
+/** Structurally `PersonImport` in `@capp/core`, which decides it; this module only writes it. */
+type PersonImport = {
+  partyId: string;
+  isNew: boolean;
+  party: Pick<Party, "displayName"> & Partial<PartyIdentity> & { tags?: string[] };
+  email: string | null;
+  phone: string | null;
+  address: Pick<
+    typeof dirPartyAddresses.$inferSelect,
+    "street" | "postalCode" | "city" | "province" | "country"
+  > | null;
+  identifiers: Omit<
+    typeof dirPartyIdentifiers.$inferSelect,
+    "organizationId" | "partyId" | "createdAt" | "updatedAt"
+  >[];
+  cards: Omit<
+    typeof dirMemberships.$inferSelect,
+    "organizationId" | "partyId" | "createdAt" | "issuedAt" | "sourceOperationId" | "status"
+  >[];
+  certificate: Pick<typeof memMedicalCertificates.$inferSelect, "id" | "kind" | "issuedOn" | "expiresOn"> | null;
+  guardianName: string | null;
+};
+
 type PartyWithProjections = {
   party: Party;
   taxCode: string | null;
@@ -373,6 +396,81 @@ export function createDirectoryRepo(db: Db, organizationId: string) {
       const party = await findParty(eq(dirParties.id, id));
       if (!party) throw new Error("The party was not inserted");
       return party;
+    },
+
+    /** One person of an import, all of it or none. */
+    async importPerson(person: PersonImport, by: { userId: string; at: number }) {
+      const { partyId, isNew, email, phone, address, certificate, guardianName } = person;
+      const { tags, ...values } = person.party;
+      const party = { ...values, ...(tags && { tagsJson: JSON.stringify(tags) }) };
+      const theirs = { organizationId, partyId };
+      const excluded = (column: string) => sql.raw(`excluded.${column}`);
+      await db.batch([
+        isNew
+          ? db
+              .insert(dirParties)
+              .values({ ...party, id: partyId, organizationId, kind: "person", idempotencyKey: `import_${partyId}` })
+          : db
+              .update(dirParties)
+              .set({ ...party, updatedAt: by.at })
+              .where(and(inTenant, eq(dirParties.id, partyId))),
+        ...contactWrites(partyId, "email", email ?? undefined, []),
+        ...contactWrites(partyId, "phone", phone ?? undefined, []),
+        ...(address
+          ? [db.insert(dirPartyAddresses).values({ ...theirs, ...address, label: "residence", isPrimary: true })]
+          : []),
+        ...person.identifiers.map((identifier) =>
+          db
+            .insert(dirPartyIdentifiers)
+            .values({ ...theirs, ...identifier })
+            .onConflictDoUpdate({
+              target: dirPartyIdentifiers.id,
+              set: {
+                issuer: excluded("issuer"),
+                issuedOn: excluded("issued_on"),
+                expiresOn: excluded("expires_on"),
+                updatedAt: by.at,
+              },
+            }),
+        ),
+        ...person.cards.map((card) =>
+          db
+            .insert(dirMemberships)
+            .values({
+              ...card,
+              ...theirs,
+              status: "active",
+              issuedAt: card.federationStatus === "issued" ? by.at : null,
+            })
+            .onConflictDoUpdate({
+              target: dirMemberships.id,
+              set: {
+                externalCardNumber: excluded("external_card_number"),
+                federationStatus: excluded("federation_status"),
+                issuedAt: excluded("issued_at"),
+              },
+            }),
+        ),
+        ...(certificate
+          ? [
+              db.insert(memMedicalCertificates).values({
+                ...theirs,
+                ...certificate,
+                status: "approved",
+                reviewedByUserId: by.userId,
+                reviewedAt: by.at,
+              }),
+            ]
+          : []),
+        ...(guardianName
+          ? [
+              db
+                .insert(memMemberRecords)
+                .values({ ...theirs, guardianName })
+                .onConflictDoUpdate({ target: memMemberRecords.partyId, set: { guardianName, updatedAt: by.at } }),
+            ]
+          : []),
+      ]);
     },
 
     /** Every party, archived ones included, with the role and login email linked to it (if still a member). */

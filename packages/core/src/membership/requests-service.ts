@@ -17,6 +17,7 @@ import { type Actor, authorize } from "../rbac.ts";
 import { storeWithFiles } from "../storage.ts";
 import {
   cardPricesByType,
+  certificateDates,
   computeCardValidity,
   computeCertificateExpiry,
   computeTransferReference,
@@ -25,8 +26,8 @@ import {
   requestableCards,
 } from "./cards.ts";
 import {
+  certificateIdOf,
   decodeBase64File,
-  extensionForMime,
   type JoinRequestPayload,
   joinRequestPayloadSchema,
   type MembershipRepo,
@@ -149,6 +150,8 @@ export async function submitMembershipRequest(deps: {
   const requestId = newId("mrq");
 
   // Everything that can be refused comes before the first file is stored.
+  const { medicalCert } = payload;
+  if (medicalCert) certificateDates(medicalCert, on);
   const files: Parameters<typeof storeWithFiles>[1] = [];
   const decode = (base64Data: string, invalid: string) => {
     try {
@@ -162,14 +165,6 @@ export async function submitMembershipRequest(deps: {
     const bytes = decode(payload.signedPdf.base64Data, "Invalid signed PDF");
     signedPdfStorageKey = `requests/${requestId}/signed.pdf`;
     files.push({ key: signedPdfStorageKey, bytes, contentType: "application/pdf" });
-  }
-  let medicalCertStorageKey: string | null = null;
-  const { medicalCert } = payload;
-  if (medicalCert) {
-    if (medicalCert.issuedOn > on) throw new ValidationError("Certificate issue date cannot be in the future");
-    const bytes = decode(medicalCert.base64Data, "Invalid medical certificate file");
-    medicalCertStorageKey = `requests/${requestId}/medical-cert.${extensionForMime(medicalCert.mimeType)}`;
-    files.push({ key: medicalCertStorageKey, bytes, contentType: medicalCert.mimeType });
   }
 
   // Silent server-side matching (never leaked in the HTTP response).
@@ -195,9 +190,9 @@ export async function submitMembershipRequest(deps: {
           requestedCardsJson: JSON.stringify(requestedCards),
           applicantPayloadJson: JSON.stringify(applicant),
           signedPdfStorageKey,
-          medicalCertStorageKey,
-          medicalCertFileName: medicalCert?.fileName ?? null,
-          medicalCertMimeType: medicalCert?.mimeType ?? null,
+          medicalCertStorageKey: null,
+          medicalCertFileName: null,
+          medicalCertMimeType: null,
           medicalCertIssuedOn: medicalCert?.issuedOn ?? null,
           medicalCertKind: medicalCert?.kind ?? null,
           paymentMethodHint: payload.paymentMethodHint,
@@ -494,13 +489,14 @@ export function createMembershipRequestsService(deps: {
       await crm.upsertPartyConsents(partyId, answers, { source: "join_form", noticeVersion, updatedAt: answeredAt });
     }
 
-    // If the request brought a medical certificate, promote it into mem_medical_certificates.
+    // The certificate the request told of becomes the person's, once: its id comes from the request's.
+    // Requests from before capp kept dates alone also have its file.
+    const certId = certificateIdOf(row.id);
     const promoted = (await membership.listMedicalCerts({ partyId })).some(
-      (cert) => cert.fileStorageKey === row.medicalCertStorageKey,
+      (cert) =>
+        cert.id === certId || (cert.fileStorageKey !== null && cert.fileStorageKey === row.medicalCertStorageKey),
     );
-    if (row.medicalCertStorageKey && row.medicalCertIssuedOn && !promoted) {
-      const certId = newId("med");
-      const approved = input.approveMedicalCert;
+    if (row.medicalCertIssuedOn && !promoted) {
       await membership.insertMedicalCert({
         id: certId,
         partyId,
@@ -508,16 +504,12 @@ export function createMembershipRequestsService(deps: {
         issuedOn: row.medicalCertIssuedOn,
         expiresOn: computeCertificateExpiry(row.medicalCertIssuedOn),
         fileStorageKey: row.medicalCertStorageKey,
-        fileName: row.medicalCertFileName ?? "medical-certificate",
-        fileMimeType: row.medicalCertMimeType ?? "application/octet-stream",
-        status: approved ? "approved" : "pending_review",
+        fileName: row.medicalCertFileName,
+        fileMimeType: row.medicalCertMimeType,
+        ...(input.approveMedicalCert
+          ? { status: "approved", reviewedByUserId: actor.userId, reviewedAt: timestamp }
+          : { status: "pending_review" }),
       });
-      if (approved) {
-        await membership.updateMedicalCert(certId, {
-          reviewedByUserId: actor.userId,
-          reviewedAt: timestamp,
-        });
-      }
     }
 
     await settle({ status: "approved", partyId, operationId: operation.id });
@@ -579,6 +571,8 @@ export function createMembershipRequestsService(deps: {
       rejectionReason: reason,
       signedPdfStorageKey: null,
       medicalCertStorageKey: null,
+      medicalCertIssuedOn: null,
+      medicalCertKind: null,
     });
     // Nobody needs a refused applicant's documents (one may be about their health).
     for (const key of [row.signedPdfStorageKey, row.medicalCertStorageKey]) {
@@ -618,7 +612,7 @@ export function createMembershipRequestsService(deps: {
         requestedCards: parseJson<string[]>(row.requestedCardsJson),
         applicant: parseJson<StoredApplicant>(row.applicantPayloadJson),
         hasSignedPdf: row.signedPdfStorageKey !== null,
-        hasMedicalCert: row.medicalCertStorageKey !== null,
+        hasMedicalCertFile: row.medicalCertStorageKey !== null,
         medicalCertIssuedOn: row.medicalCertIssuedOn,
         medicalCertKind: row.medicalCertKind,
         paymentMethodHint: row.paymentMethodHint,

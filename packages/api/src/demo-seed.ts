@@ -1,5 +1,6 @@
 import {
   type Actor,
+  computeCertificateExpiry,
   createBookkeepingService,
   createBooksService,
   createCoursesService,
@@ -64,16 +65,6 @@ const noopEmail: EmailPort = { send: async () => ({ messageId: "demo-noop" }) };
 const noopWaitUntil = (promise: Promise<unknown>) => {
   void promise.catch(() => {});
 };
-const pdfBase64 = (label: string) => {
-  const safe = label.replace(/[^\x20-\x7e]/g, "");
-  return btoa(`%PDF-1.4\n% ${safe}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`);
-};
-const pdfFile = (fileName: string, label = fileName) => ({
-  fileName,
-  mimeType: "application/pdf" as const,
-  base64Data: pdfBase64(label),
-});
-
 function createCounter() {
   let seq = 0;
   return () => `demo_${++seq}`;
@@ -248,24 +239,30 @@ function createHarness(db: Db, storage: StoragePort) {
   const addCert = async (
     partyId: string,
     issuedOn: string,
-    fileName: string,
     kind: "non_agonistico" | "agonistico",
     review?: { decision: "approved" | "rejected"; on: string; reason?: string },
   ) => {
-    const cert = await at(review?.on ?? issuedOn).membership.uploadMedicalCertificate({
+    const sara = makeActor("usr_sara", "admin");
+    if (review?.decision === "approved") {
+      await at(review.on, sara).membership.recordMedicalCertificate({ partyId, kind, issuedOn });
+      return;
+    }
+    // As the member sends it: waiting for an officer.
+    const cert = await tenantDb.membership.insertMedicalCert({
+      id: newId("med"),
       partyId,
       kind,
       issuedOn,
-      file: pdfFile(fileName, `${partyId} ${issuedOn}`),
+      expiresOn: computeCertificateExpiry(issuedOn),
+      status: "pending_review",
     });
     if (review) {
-      await at(review.on, makeActor("usr_sara", "admin")).membership.reviewMedicalCertificate({
+      await at(review.on, sara).membership.reviewMedicalCertificate({
         certId: cert.id,
         decision: review.decision,
         ...(review.reason ? { rejectionReason: review.reason } : {}),
       });
     }
-    return cert;
   };
 
   const settleAll = async (
@@ -624,7 +621,7 @@ async function seedChiaraLifecycle(
   await h.issueCard(chiara, 2024, "UISP", "UISP-2024-00412", "2024-01-22");
 
   // 4. 2024-02-02: Medical certificate provided later and approved.
-  await h.addCert(chiara, "2024-02-01", "chiara-med-2024.pdf", "non_agonistico", {
+  await h.addCert(chiara, "2024-02-01", "non_agonistico", {
     decision: "approved",
     on: "2024-02-02",
   });
@@ -813,7 +810,7 @@ async function seedChiaraLifecycle(
   await h.settleAll(chiara, "2024-11-16", "pos_card", 113);
 
   // 10. 2025-01-25: Renews medical certificate.
-  await h.addCert(chiara, "2025-01-20", "chiara-med-2025.pdf", "non_agonistico", {
+  await h.addCert(chiara, "2025-01-20", "non_agonistico", {
     decision: "approved",
     on: "2025-01-25",
   });
@@ -889,7 +886,7 @@ async function seedChiaraLifecycle(
     paymentMethod: "bank_transfer",
   });
   await h.issueCard(chiara, 2026, "FIV", "FIV-2026-88412", "2026-01-16");
-  await h.addCert(chiara, "2026-01-10", "chiara-agonistico-2026.pdf", "agonistico", {
+  await h.addCert(chiara, "2026-01-10", "agonistico", {
     decision: "approved",
     on: "2026-01-12",
   });
@@ -1372,7 +1369,7 @@ async function seedSupportingClubActivity(
     seasonYear: 2027,
     cards: ["CLUB", "UISP"],
     paymentMethodHint: "bank_transfer",
-    medicalCert: { ...pdfFile("elena-nuova-cert.pdf"), issuedOn: "2026-11-20", kind: "non_agonistico" },
+    medicalCert: { issuedOn: "2026-11-20", kind: "non_agonistico" },
   });
   await h.submitJoin("2026-12-15", {
     firstName: "Lorenzo",
@@ -1399,14 +1396,14 @@ async function seedSupportingClubActivity(
   });
 
   // Live medical cert queue: 2 pending, 1 rejected, 1 expiring soon.
-  await h.addCert(ids.members.giulia ?? "", "2026-12-01", "giulia-med-2026.pdf", "agonistico");
-  await h.addCert(ids.members.anna ?? "", "2026-12-05", "anna-med-2026.pdf", "non_agonistico");
-  await h.addCert(ids.members.simone ?? "", "2026-11-15", "simone-blurry.pdf", "non_agonistico", {
+  await h.addCert(ids.members.giulia ?? "", "2026-12-01", "agonistico");
+  await h.addCert(ids.members.anna ?? "", "2026-12-05", "non_agonistico");
+  await h.addCert(ids.members.simone ?? "", "2026-11-15", "non_agonistico", {
     decision: "rejected",
     on: "2026-11-18",
-    reason: "Timbro del medico non leggibile",
+    reason: "Manca il timbro del medico",
   });
-  await h.addCert(ids.members.davide ?? "", "2026-01-05", "davide-expiring.pdf", "non_agonistico", {
+  await h.addCert(ids.members.davide ?? "", "2026-01-05", "non_agonistico", {
     decision: "approved",
     on: "2026-01-06",
   });
@@ -1510,7 +1507,7 @@ export async function seedRealisticDemo({
       });
       await h.issueCard(p.id, season, "UISP", `UISP-${season}-I-${key.toUpperCase()}`, date);
     }
-    await h.addCert(p.id, "2026-03-01", `${key}-med-2026.pdf`, "agonistico", {
+    await h.addCert(p.id, "2026-03-01", "agonistico", {
       decision: "approved",
       on: "2026-03-02",
     });
@@ -1595,7 +1592,7 @@ export async function seedRealisticDemo({
       }
     }
     if (index < 6 && spec.key !== "giulia" && spec.key !== "davide") {
-      await h.addCert(p.id, "2026-04-10", `${spec.key}-med-2026.pdf`, "non_agonistico", {
+      await h.addCert(p.id, "2026-04-10", "non_agonistico", {
         decision: "approved",
         on: "2026-04-11",
       });

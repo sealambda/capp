@@ -3,12 +3,21 @@ import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
 import { Button } from "@capp/ui/components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@capp/ui/components/collapsible";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@capp/ui/components/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@capp/ui/components/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Pencil } from "lucide-react";
+import { ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Nothing, showError, today, useRefreshBooks } from "~/components/bookkeeping.tsx";
+import { CertificatesDialog } from "~/components/certificate-form.tsx";
 import { type IdentifierDraft, IdentifiersEditor, identifierKindLabel } from "~/components/crm.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { medStatusLabel, useCardName } from "~/components/membership.tsx";
@@ -38,6 +47,9 @@ function Until({ date, note }: { date: string; note?: string }) {
 export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profile: Profile; officer: boolean }) {
   const cardName = useCardName(orgSlug);
   const [editing, setEditing] = useState(false);
+  const [certificates, setCertificates] = useState(false);
+  const [removing, setRemoving] = useState<Profile["memberships"][number] | null>(null);
+  const refresh = useRefreshBooks();
   const { medicalCert, identifiers } = profile;
   // A card past its last day keeps its status: what tells it apart is the date.
   const isPast = (card: Profile["memberships"][number]) => card.graceUntil < today();
@@ -57,6 +69,12 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
       note={row.externalCardNumber}
     >
       <Until date={row.validTo} />
+      {/* A card that was sold goes with its operation; one that came with an import has none. */}
+      {officer && !row.sourceOperationId && row.status === "active" && (
+        <Button variant="ghost" size="icon-sm" aria-label={m.doc_card_remove()} onClick={() => setRemoving(row)}>
+          <Trash2 aria-hidden />
+        </Button>
+      )}
     </Line>
   );
   return (
@@ -79,6 +97,11 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
                 <Until date={medicalCert.expiresOn} />
               ) : (
                 <Badge variant="outline">{medStatusLabel(medicalCert.status)}</Badge>
+              )}
+              {officer && (
+                <Button variant="outline" size="sm" onClick={() => setCertificates(true)}>
+                  {m.med_record()}
+                </Button>
               )}
             </Line>
           )}
@@ -136,6 +159,39 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
           </ul>
         )}
       </Section>
+      <Dialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{m.doc_card_remove()}</DialogTitle>
+            <DialogDescription>
+              {removing &&
+                m.doc_card_remove_hint({
+                  card: m.dir_card({ card: cardName(removing.cardType), year: removing.seasonYear }),
+                })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>{m.cancel()}</DialogClose>
+            <Button
+              variant="destructive"
+              onClick={async () => {
+                if (!removing) return;
+                try {
+                  await client.memberships.removeImportedCard({ orgSlug, membershipId: removing.id });
+                  await refresh();
+                  setRemoving(null);
+                  toast.success(m.dir_saved());
+                } catch (error) {
+                  showError(error);
+                }
+              }}
+            >
+              <Trash2 aria-hidden /> {m.doc_card_remove()}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <CertificatesDialog orgSlug={orgSlug} partyId={profile.id} open={certificates} onOpenChange={setCertificates} />
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>

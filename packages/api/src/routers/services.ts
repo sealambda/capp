@@ -8,6 +8,7 @@ import {
   createCrmService,
   createDirectoryService,
   createFleetService,
+  createImportService,
   createMembershipRequestsService,
   createMembershipService,
   createPortalService,
@@ -76,6 +77,14 @@ export const createServices = ({
       staff: createStaffAccess(auth, headers, actor.organizationId),
       crm: tenantDb.crm,
       profile,
+    }),
+    people: createImportService({
+      actor,
+      directory: tenantDb.directory,
+      crm: tenantDb.crm,
+      membership: tenantDb.membership,
+      profile,
+      newId,
     }),
     crm: createCrmService({
       actor,

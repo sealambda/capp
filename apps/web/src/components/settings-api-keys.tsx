@@ -1,4 +1,4 @@
-import { API_KEY_SCOPES } from "@capp/core";
+import { API_KEY_SCOPES, type ApiKeyScope } from "@capp/core";
 import { m } from "@capp/i18n/messages";
 import { Alert, AlertDescription, AlertTitle } from "@capp/ui/components/alert";
 import { Badge } from "@capp/ui/components/badge";
@@ -20,7 +20,7 @@ export function ApiKeysCard({ orgSlug }: { orgSlug: string }) {
   const options = orpc.memberships.listApiKeys.queryOptions({ input: { orgSlug } });
   const { data: keys } = useQuery(options);
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<string[]>(["membership:request:create", "bk:prices:read"]);
+  const [scopes, setScopes] = useState<ApiKeyScope[]>(["membership:request:create", "bk:prices:read"]);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
 
   const createMut = useMutation({
@@ -28,7 +28,7 @@ export function ApiKeysCard({ orgSlug }: { orgSlug: string }) {
       client.memberships.createApiKey({
         orgSlug,
         name: name.trim(),
-        scopes: scopes as ("membership:request:create" | "bk:prices:read")[],
+        scopes,
       }),
     onError: showError,
     onSuccess: async (result) => {
@@ -47,7 +47,7 @@ export function ApiKeysCard({ orgSlug }: { orgSlug: string }) {
     },
   });
 
-  const toggleScope = (scope: string) => {
+  const toggleScope = (scope: ApiKeyScope) => {
     setScopes((current) => (current.includes(scope) ? current.filter((s) => s !== scope) : [...current, scope]));
   };
 

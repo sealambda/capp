@@ -95,7 +95,8 @@ organization you named returns `404`.
 
 A club's own website can send join requests and read prices with an API key instead of a session: an
 owner or admin creates one in Settings, and the site sends it as `Authorization: Bearer capp_live_…`
-to `/api/rest/orgs/<slug>/intake/...`. Nothing else accepts API keys.
+to `/api/rest/orgs/<slug>/intake/...`. The club's existing member list comes in the same way: see
+[docs/import.md](docs/import.md). Nothing else accepts API keys.
 
 ## Commands
 

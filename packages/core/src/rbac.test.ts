@@ -20,6 +20,7 @@ const matrix: [Action, typeof mine, boolean, boolean, boolean, boolean, boolean]
   ["directory:read", theirs, true, true, true, true, false],
   ["directory:party:create", theirs, true, true, true, false, false],
   ["directory:party:manage", theirs, true, true, false, false, false],
+  ["directory:import", theirs, true, true, false, false, false],
   ["directory:staff_access:manage", theirs, true, true, false, false, false],
   ["directory:export", theirs, true, true, false, true, false],
   ["crm:read", theirs, true, true, false, true, false],
@@ -62,8 +63,8 @@ const matrix: [Action, typeof mine, boolean, boolean, boolean, boolean, boolean]
   // Medical certificates (GDPR Art. 9): officers and the member only; instructors and auditors excluded.
   ["medical_cert:read", mine, true, true, true, true, true],
   ["medical_cert:read", theirs, true, true, false, false, false],
-  ["medical_cert:upload", mine, true, true, true, true, true],
-  ["medical_cert:upload", theirs, true, true, false, false, false],
+  ["medical_cert:record", mine, true, true, true, true, true],
+  ["medical_cert:record", theirs, true, true, false, false, false],
   ["medical_cert:review", theirs, true, true, false, false, false],
   // Membership management & API keys.
   ["membership:manage", theirs, true, true, false, false, false],

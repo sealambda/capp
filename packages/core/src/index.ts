@@ -1,3 +1,4 @@
+export type { ApiKeyScope } from "./api-keys.ts";
 export {
   API_KEY_SCOPES,
   apiKeyCreateInput,
@@ -47,6 +48,7 @@ export {
   segmentPreviewInput,
   segmentRuleSchema,
 } from "./crm/types.ts";
+export { createImportService, importPeopleInput } from "./directory/import.ts";
 export type { StaffAccessPort } from "./directory/ports.ts";
 export {
   createDirectoryService,
@@ -67,7 +69,7 @@ export {
   ValidationError,
 } from "./errors.ts";
 export { boatInput, createFleetService } from "./fleet.ts";
-export { computeTransferReference, coversSeason, isMinorOn } from "./membership/cards.ts";
+export { computeCertificateExpiry, computeTransferReference, coversSeason, isMinorOn } from "./membership/cards.ts";
 export { createPortalService, portalRenewInput } from "./membership/portal-service.ts";
 export {
   approveRequestInput,
@@ -81,12 +83,10 @@ export {
   cardTypeCreateInput,
   cardTypePatchInput,
   createMembershipService,
+  medicalCertInput,
   medicalCertReviewInput,
-  medicalCertUploadInput,
 } from "./membership/service.ts";
 export {
-  ALLOWED_UPLOAD_MIMES,
-  MAX_UPLOAD_BYTES,
   MEDICAL_CERT_KINDS,
   MEDICAL_CERT_STATUSES,
   portalProfilePatchSchema,

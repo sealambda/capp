@@ -18,11 +18,6 @@ let marco: AppRouterClient;
 const self = "pty_acme_marco";
 const forbidden = { code: "FORBIDDEN", status: 403 };
 const notFound = { code: "NOT_FOUND", status: 404 };
-const file = {
-  fileName: "cert.pdf",
-  mimeType: "application/pdf" as const,
-  base64Data: btoa("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"),
-};
 
 const child = async (displayName: string) =>
   (await alice.directory.createParty({ ...acme, kind: "person", displayName, idempotencyKey: key() })).id;
@@ -77,9 +72,12 @@ describe("a login that already belongs to the club", () => {
     await expect(marco.portal.getDashboard({ ...acme, partyId: stranger })).rejects.toMatchObject(notFound);
 
     // Everything a member does for themselves, done for a child and kept on the child.
-    const cert = await marco.memberships.uploadMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01", file });
+    const cert = await marco.memberships.recordMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01" });
     expect(cert.partyId).toBe(ada);
-    expect((await marco.memberships.downloadMedicalCert({ ...acme, certId: cert.id })).body.name).toBe("cert.pdf");
+    // Theirs to say, not to approve.
+    expect(cert.status).toBe("pending_review");
+    // Only certificates from before capp kept dates alone have a file: theirs to open, and nothing is there.
+    await expect(marco.memberships.downloadMedicalCert({ ...acme, certId: cert.id })).rejects.toMatchObject(notFound);
     const contacts = [{ channel: "phone" as const, value: "+39 333 1", label: "mobile", isPreferred: true }];
     await marco.portal.updateProfile({ ...acme, partyId: ada, contacts });
     expect(await alice.directory.getPartyProfile({ ...acme, id: ada })).toMatchObject({ phone: "+39 333 1" });
@@ -108,7 +106,7 @@ describe("a login that already belongs to the club", () => {
     await expect(marco.portal.getDashboard({ ...acme, partyId: ada })).rejects.toMatchObject(notFound);
     await expect(marco.memberships.downloadMedicalCert({ ...acme, certId: cert.id })).rejects.toMatchObject(forbidden);
     await expect(
-      marco.memberships.uploadMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01", file }),
+      marco.memberships.recordMedicalCert({ ...acme, partyId: ada, issuedOn: "2026-05-01" }),
     ).rejects.toMatchObject(forbidden);
     expect((await peopleOf(marco))?.map((person) => person.id)).toEqual([self, bea]);
   });

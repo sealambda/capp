@@ -101,7 +101,7 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
     const requests = await alice.memberships.listRequests({ ...org, status: "submitted" });
     expect(requests).toHaveLength(2);
     expect(requests.some((r) => r.matchReason === "email")).toBe(true);
-    expect(requests.some((r) => r.hasMedicalCert)).toBe(true);
+    expect(requests.some((r) => r.medicalCertIssuedOn !== null)).toBe(true);
 
     const pendingCerts = await alice.memberships.listMedicalCerts({ ...org, status: "pending_review" });
     expect(pendingCerts).toHaveLength(2);
@@ -128,13 +128,8 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
     expect(cardKeys).toContain("2027:CLUB:active");
     expect(cardKeys).toContain("2027:UISP:active");
 
-    // Competitive medical certificate is valid and downloadable from R2 as a real PDF.
-    expect(dashboard.medicalCertSummary.valid).toBe(true);
-    const certId = dashboard.medicalCertSummary.latestCertId ?? "";
-    expect(certId).not.toBe("");
-    const downloaded = await alice.memberships.downloadMedicalCert({ ...org, certId });
-    const bytes = new Uint8Array(await downloaded.body.arrayBuffer());
-    expect(new TextDecoder().decode(bytes.subarray(0, 5))).toBe("%PDF-");
+    // Competitive medical certificate, a year less a day from 2026-01-10.
+    expect(dashboard.medicalCertSummary).toMatchObject({ valid: true, expiresOn: "2027-01-09" });
 
     // Enrolled across Patente Oltre, Perfezionamento, and 3 lessons of Corso Avanzato.
     const courses = dashboard.enrollments.map((e) => e.courseName);
@@ -317,7 +312,7 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
     const storage = createBucketStorage();
     await seed(createDb(env.DB));
     await storage.put("org/org_acme/keep.pdf", "acme");
-    expect((await storage.list(`org/${orgId}/`)).keys).not.toEqual([]);
+    await storage.put(`org/${orgId}/requests/signed.pdf`, "vela-demo");
 
     const tables = (
       await rows<{ name: string }>(

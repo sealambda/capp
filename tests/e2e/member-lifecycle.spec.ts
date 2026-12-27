@@ -8,7 +8,7 @@ async function pickPerson(container: ReturnType<Page["locator"]>, label: string,
   await container.getByRole("button", { name: partyOption(name) }).click();
 }
 
-const samplePdf = Buffer.from("%PDF-1.4\n% E2E test medical cert\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+const isoDaysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
 test("join request, approval, combined €500 transfer, and federation card registration", async ({ page, suffix }) => {
   const firstName = "Giada";
@@ -38,16 +38,12 @@ test("join request, approval, combined €500 transfer, and federation card regi
     await page.getByLabel("Email", { exact: true }).fill(email);
     await page.getByLabel("Phone", { exact: true }).fill("+39 333 1112233");
 
-    // Attaching a medical certificate without an issue date blocks submission instead of dropping the file.
-    await page.getByLabel(/PDF or photo/).setInputFiles({
-      name: "giada-cert.pdf",
-      mimeType: "application/pdf",
-      buffer: samplePdf,
-    });
+    // A certificate dated in the future blocks submission; its dates are all that is asked.
+    await page.getByLabel("Issue date").fill(`${new Date().getFullYear() + 1}-12-31`);
     await page.getByRole("checkbox", { name: /club statute/i }).check();
     await page.getByRole("button", { name: "Submit membership request" }).click();
-    await expect(page.getByText("Enter the certificate issue date to attach this file.")).toBeVisible();
-    await page.getByRole("button", { name: "Remove file" }).click();
+    await expect(page.getByText("Date cannot be in the future")).toBeVisible();
+    await page.getByLabel("Issue date").fill(isoDaysAgo(20));
 
     await page.getByRole("button", { name: "Submit membership request" }).click();
     await expect(page.getByText("Request received")).toBeVisible();
@@ -241,47 +237,67 @@ test("someone added to a course roster is charged from it later, once, at the pr
   await expect(page.getByRole("main").getByText("€300.00").first()).toBeVisible();
 });
 
-test("member portal: medical cert upload, officer approval, self-service renewal and cancellation", async ({
-  page,
-  suffix,
-}) => {
-  const certFile = `marco-e2e-${suffix}.pdf`;
+test("medical certificates by their dates, self-service renewal and cancellation", async ({ page, suffix }) => {
   // Issued a month ago, so it is valid whatever day this runs; it lasts a year less a day.
-  const issued = new Date();
-  issued.setUTCDate(issued.getUTCDate() - 30);
+  const issued = new Date(isoDaysAgo(30));
   const expires = new Date(Date.UTC(issued.getUTCFullYear() + 1, issued.getUTCMonth(), issued.getUTCDate() - 1));
   const expiresOn = expires.toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   // The furthest season the club sells.
   const season = String(new Date().getFullYear() + 1);
   const main = page.getByRole("main");
 
-  await test.step("Marco uploads a medical certificate from his portal", async () => {
+  await test.step("Marco sends the dates of his medical certificate from his portal", async () => {
     await signInAs(page, marco, "/org/acme/me");
     await main.getByRole("link", { name: /^Medical cert/ }).click();
-    await page.getByLabel("Issue date").fill(issued.toISOString().slice(0, 10));
-    await page.getByLabel(/PDF or photo/).setInputFiles({
-      name: certFile,
-      mimeType: "application/pdf",
-      buffer: samplePdf,
-    });
-    await page.getByRole("button", { name: "Upload medical certificate" }).click();
-    await expect(main.getByText(certFile)).toBeVisible();
-    await expect(main.getByText("Pending review").first()).toBeVisible();
+    await hydrated(page);
+    await page.getByLabel(/^Issue date/).fill(isoDaysAgo(30));
+    // The last day follows by itself.
+    await expect(page.getByLabel("Valid until")).toHaveValue(expires.toISOString().slice(0, 10));
+    await page.getByRole("button", { name: "Send dates" }).click();
+    await expect(main.getByRole("listitem").filter({ hasText: "Pending review" })).toContainText(expiresOn);
   });
 
-  await test.step("secretary previews and approves Marco's medical certificate", async () => {
+  await test.step("secretary approves Marco's medical certificate", async () => {
     await signInAs(page, sara, "/org/acme/memberships");
     await page.getByRole("tab", { name: "Medical certs" }).click();
-    const certCard = main.locator("div").filter({ hasText: certFile }).filter({ hasText: "Approve" }).last();
-    await expect(certCard).toBeVisible();
-    await certCard.getByRole("button", { name: "Preview" }).click();
-    const previewDialog = page.getByRole("dialog");
-    await expect(previewDialog).toContainText(certFile);
-    await previewDialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(previewDialog).toHaveCount(0);
+    const theirs = main.getByRole("link", { name: "Marco Socio" });
+    await main
+      .locator("div")
+      .filter({ has: page.getByRole("link", { name: "Marco Socio" }) })
+      .filter({ has: page.getByRole("button", { name: "Approve" }) })
+      .last()
+      .getByRole("button", { name: "Approve" })
+      .click();
+    await expect(theirs).toHaveCount(0);
+  });
 
-    await certCard.getByRole("button", { name: "Approve" }).click();
-    await expect(main.getByText(certFile)).toHaveCount(0);
+  await test.step("secretary records someone's certificate knowing only its last day, and corrects it", async () => {
+    const dialog = page.getByRole("dialog");
+    await page.goto("/org/acme/directory");
+    await hydrated(page);
+    await page.getByRole("button", { name: "Add someone" }).click();
+    await dialog.getByLabel("First name").fill("Certa");
+    await dialog.getByLabel("Last name").fill(suffix);
+    await dialog.getByRole("button", { name: "Add someone" }).click();
+    await expect(page.getByRole("heading", { name: `Certa ${suffix}` })).toBeVisible();
+    await main.getByRole("tab", { name: "Documents & courses" }).click();
+    const line = main.getByRole("listitem").filter({ hasText: "Medical cert" });
+    await expect(line).toContainText("Missing");
+
+    // A slip of the year is refused, then a date too soon is taken away and written again.
+    await line.getByRole("button", { name: "Record" }).click();
+    await dialog.getByLabel("Valid until").fill("2099-05-31");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.getByText(/within two years/)).toBeVisible();
+    await dialog.getByLabel("Valid until").fill(isoDaysAgo(3));
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(line).toContainText("Past its expiry");
+    await line.getByRole("button", { name: "Record" }).click();
+    await dialog.getByRole("button", { name: /^Delete: / }).click();
+    await expect(dialog.getByRole("listitem")).toHaveCount(0);
+    await dialog.getByLabel("Valid until").fill(expires.toISOString().slice(0, 10));
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(line).toContainText(expiresOn);
   });
 
   await test.step("Marco sees the valid cert, renews for next season, then cancels the unpaid renewal", async () => {

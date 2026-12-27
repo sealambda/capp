@@ -16,7 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type CertFileError, triggerFileDownload } from "~/lib/files.ts";
+import { triggerFileDownload } from "~/lib/files.ts";
 import { orpc } from "~/lib/orpc.ts";
 
 /** Stable idempotency key per form attempt: retries reuse the same key, so a flaky signal never double-posts. */
@@ -49,7 +49,7 @@ export function medStatusLabel(status: string): string {
     case "valid":
       return m.med_status_valid();
     case "approved":
-      return m.mem_status_approved();
+      return m.med_status_approved();
     case "expiring_soon":
       return m.med_status_expiring_soon();
     case "expired":
@@ -78,10 +78,6 @@ export function medStatusBadgeVariant(status: string): "secondary" | "outline" |
 
 export function medKindLabel(kind: string): string {
   return kind === "agonistico" ? m.med_kind_agonistico() : m.med_kind_non_agonistico();
-}
-
-export function certFileErrorMessage(error: CertFileError): string {
-  return error === "too_large" ? m.validation_file_too_large() : m.validation_file_type();
 }
 
 function CopyButton({ value, label }: { value: string; label: string }) {

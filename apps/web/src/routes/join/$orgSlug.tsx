@@ -4,7 +4,7 @@ import { formatCents } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Alert, AlertDescription, AlertTitle } from "@capp/ui/components/alert";
 import { Badge } from "@capp/ui/components/badge";
-import { Button, buttonVariants } from "@capp/ui/components/button";
+import { buttonVariants } from "@capp/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@capp/ui/components/card";
 import { Checkbox } from "@capp/ui/components/checkbox";
 import {
@@ -16,21 +16,19 @@ import {
   FieldLegend,
   FieldSet,
 } from "@capp/ui/components/field";
-import { Input } from "@capp/ui/components/input";
 import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
 import { Separator } from "@capp/ui/components/separator";
 import { useStore } from "@tanstack/react-form";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { CheckCircle2, CircleAlert, ExternalLink, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { CheckCircle2, CircleAlert, ExternalLink } from "lucide-react";
+import { useState } from "react";
 import { z } from "zod";
 import { Chips, showError, today } from "~/components/bookkeeping.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { LanguageSwitcher } from "~/components/language-switcher.tsx";
 import { Logo } from "~/components/logo.tsx";
-import { certFileErrorMessage, PaymentInstructionsPanel, useIdempotencyKey } from "~/components/membership.tsx";
+import { PaymentInstructionsPanel, useIdempotencyKey } from "~/components/membership.tsx";
 import { SourceLink } from "~/components/source-link.tsx";
-import { ALLOWED_CERT_ACCEPT, type CertFileError, fileToUploadPayload, validateCertFile } from "~/lib/files.ts";
 import { client, orpc } from "~/lib/orpc.ts";
 
 type Offerings = Awaited<ReturnType<AppRouterClient["publicJoin"]["getOfferings"]>>;
@@ -93,9 +91,6 @@ interface SubmittedSummary {
 
 function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings: Offerings }) {
   const [submitted, setSubmitted] = useState<SubmittedSummary | null>(null);
-  const [certFile, setCertFile] = useState<File | null>(null);
-  const [certFileError, setCertFileError] = useState<CertFileError | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const idempotency = useIdempotencyKey();
   const onDate = today();
 
@@ -122,7 +117,6 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
       paymentMethodHint: z.enum(["bank_transfer", "cash"]),
       certKind: z.enum(["non_agonistico", "agonistico"]),
       certIssuedOn: z.string().trim(),
-      hasCertFile: z.boolean(),
       statuteAccepted: z.boolean(),
       consents: z.record(z.string(), z.boolean()),
     })
@@ -133,9 +127,6 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
       const needsGuardian = val.forWhom === "minor" || (val.birthDate !== "" && isMinorOn(val.birthDate, onDate));
       if (needsGuardian && !val.guardianName.trim()) {
         ctx.addIssue({ code: "custom", path: ["guardianName"], message: m.validation_guardian_required() });
-      }
-      if (val.hasCertFile && !val.certIssuedOn) {
-        ctx.addIssue({ code: "custom", path: ["certIssuedOn"], message: m.validation_cert_date_required() });
       }
       if (val.certIssuedOn) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(val.certIssuedOn)) {
@@ -171,18 +162,12 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
       paymentMethodHint: "bank_transfer" as "bank_transfer" | "cash",
       certKind: "non_agonistico" as "non_agonistico" | "agonistico",
       certIssuedOn: "",
-      hasCertFile: false,
       statuteAccepted: false,
       consents: {} as Record<string, boolean>,
     },
     validators: { onChange: joinSchema },
     onSubmit: async ({ value }) => {
-      if (certFileError) return;
       try {
-        const medicalCert =
-          certFile && value.certIssuedOn
-            ? { ...(await fileToUploadPayload(certFile)), issuedOn: value.certIssuedOn, kind: value.certKind }
-            : undefined;
         await client.publicJoin.submitRequest({
           orgSlug,
           idempotencyKey: idempotency.get(),
@@ -210,7 +195,9 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
             seasonYear: offerings.defaultSeasonYear,
             cards: value.selectedCards,
             paymentMethodHint: value.paymentMethodHint,
-            medicalCert,
+            ...(value.certIssuedOn && {
+              medicalCert: { issuedOn: value.certIssuedOn, kind: value.certKind },
+            }),
           },
         });
         const totalCents = value.selectedCards.reduce(
@@ -512,7 +499,7 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
 
               <Separator />
 
-              {/* 6. Medical certificate (optional now, validated immediately when chosen) */}
+              {/* 6. Medical certificate (optional now, its date only) */}
               <FieldSet>
                 <FieldLegend>{m.join_section_cert()}</FieldLegend>
                 <FieldDescription>{m.join_section_cert_hint()}</FieldDescription>
@@ -542,55 +529,6 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
                     )}
                   </form.AppField>
                 </div>
-                <Field data-invalid={certFileError ? true : undefined}>
-                  <FieldLabel htmlFor="j-med-file">{m.med_file_label()}</FieldLabel>
-                  <Input
-                    ref={fileInputRef}
-                    id="j-med-file"
-                    type="file"
-                    accept={ALLOWED_CERT_ACCEPT}
-                    aria-invalid={certFileError ? true : undefined}
-                    onChange={(e) => {
-                      const picked = e.target.files?.[0] ?? null;
-                      if (!picked) {
-                        setCertFile(null);
-                        setCertFileError(null);
-                        form.setFieldValue("hasCertFile", false);
-                        return;
-                      }
-                      const fileErr = validateCertFile(picked);
-                      if (fileErr) {
-                        setCertFile(null);
-                        setCertFileError(fileErr);
-                        form.setFieldValue("hasCertFile", false);
-                        if (fileInputRef.current) fileInputRef.current.value = "";
-                      } else {
-                        setCertFileError(null);
-                        setCertFile(picked);
-                        form.setFieldValue("hasCertFile", true);
-                      }
-                    }}
-                  />
-                  {certFile && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground text-xs">
-                      <span>{m.join_cert_file_selected({ name: certFile.name })}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setCertFile(null);
-                          setCertFileError(null);
-                          form.setFieldValue("hasCertFile", false);
-                          if (fileInputRef.current) fileInputRef.current.value = "";
-                        }}
-                      >
-                        <X aria-hidden /> {m.join_cert_remove_file()}
-                      </Button>
-                    </div>
-                  )}
-                  {certFileError && <FieldError>{certFileErrorMessage(certFileError)}</FieldError>}
-                </Field>
               </FieldSet>
 
               <Separator />

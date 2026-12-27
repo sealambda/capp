@@ -193,7 +193,7 @@ export function RequestsTab({
                           </Button>
                         </>
                       )}
-                      {req.hasMedicalCert && (
+                      {req.hasMedicalCertFile && (
                         <>
                           <Button
                             size="sm"
@@ -260,7 +260,7 @@ export function RequestsTab({
 
                   {req.status === "submitted" && (
                     <div className="grid gap-3 border-t pt-3">
-                      {req.hasMedicalCert && req.medicalCertIssuedOn && (
+                      {req.medicalCertIssuedOn && (
                         <label htmlFor={`approve-cert-${req.id}`} className="flex items-center gap-2 text-sm">
                           <Checkbox
                             id={`approve-cert-${req.id}`}

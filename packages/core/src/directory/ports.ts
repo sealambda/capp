@@ -1,4 +1,5 @@
 import type { PartyRef } from "../bookkeeping/ports.ts";
+import type { PartyIdentifierRow } from "../crm/types.ts";
 import type { MembershipCardView } from "../membership/types.ts";
 import type { Role } from "../rbac.ts";
 
@@ -43,6 +44,42 @@ type EditablePartyFields = Pick<
   | "crmTags"
 >;
 
+/** What an import writes about one person. Only additions: what is on file is never replaced. */
+export interface PersonImport {
+  partyId: string;
+  isNew: boolean;
+  party: Pick<PartyDetails, "displayName"> &
+    Partial<
+      Record<"firstName" | "lastName" | "birthDate" | "birthPlace" | "birthProvince", string> & { tags: string[] }
+    >;
+  /** Their first of each: it becomes the preferred one. */
+  email: string | null;
+  phone: string | null;
+  address: {
+    street: string;
+    postalCode: string | null;
+    city: string;
+    province: string | null;
+    country: string;
+  } | null;
+  /** New ones, and ones on file with their empty fields filled. */
+  identifiers: Pick<PartyIdentifierRow, "id" | "kind" | "value" | "issuer" | "issuedOn" | "expiresOn" | "isPrimary">[];
+  /** New ones, and ones on file that had no number. */
+  cards: Pick<
+    MembershipCardView,
+    | "id"
+    | "cardType"
+    | "seasonYear"
+    | "validFrom"
+    | "validTo"
+    | "graceUntil"
+    | "externalCardNumber"
+    | "federationStatus"
+  >[];
+  certificate: { id: string; kind: "non_agonistico" | "agonistico"; issuedOn: string | null; expiresOn: string } | null;
+  guardianName: string | null;
+}
+
 export interface DirectoryAdminPort {
   /** The party a request with this key already added, if any. */
   getPartyByIdempotencyKey(key: string): Promise<PartyRef | null>;
@@ -64,6 +101,8 @@ export interface DirectoryAdminPort {
       idempotencyKey: string;
     },
   ): Promise<PartyRef>;
+  /** Writes one person of an import, all of it or none. */
+  importPerson(person: PersonImport, by: { userId: string; at: number }): Promise<void>;
   updateParty(
     partyId: string,
     values: {

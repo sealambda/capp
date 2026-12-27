@@ -168,7 +168,7 @@ describe("approving a request", () => {
       firstName: "Meta",
       lastName: "Strada",
       seasonYear: 2027,
-      medicalCert: { ...pdf, issuedOn: "2026-12-01" },
+      medicalCert: { issuedOn: "2026-12-01" },
     });
     await env.DB.exec(
       "create trigger halfway before insert on mem_member_records begin select raise(abort, 'HALFWAY'); end",
@@ -236,16 +236,16 @@ describe("approving a request", () => {
   });
 
   test("turning a request down deletes the documents that came with it", async () => {
-    const requestId = await join({ signedPdf: pdf, medicalCert: { ...pdf, issuedOn: "2026-12-01" } });
+    const requestId = await join({ signedPdf: pdf, medicalCert: { issuedOn: "2026-12-01" } });
     const stored = async () =>
       (await env.BUCKET.list({ prefix: `org/org_acme/requests/${requestId}/` })).objects.length;
-    expect(await stored()).toBe(2);
+    expect(await stored()).toBe(1);
     await alice.memberships.rejectRequest({ ...acme, requestId, reason: "Dati incompleti" });
     expect(await stored()).toBe(0);
     const [row] = (await alice.memberships.listRequests({ ...acme, status: "rejected" })).filter(
       (request) => request.id === requestId,
     );
-    expect(row).toMatchObject({ hasSignedPdf: false, hasMedicalCert: false, rejectionReason: "Dati incompleti" });
+    expect(row).toMatchObject({ hasSignedPdf: false, medicalCertIssuedOn: null, rejectionReason: "Dati incompleti" });
   });
 });
 
@@ -256,44 +256,51 @@ describe("files and private data", () => {
   test("the same form sent twice at once is one request, and leaves no file of the other", async () => {
     const before = await stored("requests/");
     const idempotencyKey = key();
-    const payload = applicant({ signedPdf: pdf, medicalCert: { ...pdf, issuedOn: "2026-12-01" } });
+    const payload = applicant({ signedPdf: pdf, medicalCert: { issuedOn: "2026-12-01" } });
     const answers = await Promise.all(
       Array.from({ length: 3 }, () => anyone.publicJoin.submitRequest({ ...acme, idempotencyKey, payload })),
     );
     const [requestId, ...others] = new Set(answers.map((answer) => answer.requestId));
     expect(others).toEqual([]);
     const added = (await stored("requests/")).filter((name) => !before.includes(name));
-    expect(added).toHaveLength(2);
+    expect(added).toHaveLength(1);
     expect(added.every((name) => name.includes(`/${requestId}/`))).toBe(true);
   });
 
   test("a form that is refused, or fails to be saved, leaves no file behind", async () => {
     const before = await stored("");
-    await expect(join({ signedPdf: pdf, medicalCert: { ...pdf, issuedOn: "2027-06-01" } })).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-    });
-    for (const table of ["mem_requests", "mem_medical_certificates"]) {
-      await env.DB.exec(`create trigger full before insert on ${table} begin select raise(abort, 'FULL'); end`);
-      await expect(
-        table === "mem_requests"
-          ? join({ signedPdf: pdf })
-          : marco.memberships.uploadMedicalCert({ ...acme, partyId: marcoId, issuedOn: "2026-12-01", file: pdf }),
-      ).rejects.toThrow();
-      await env.DB.exec("drop trigger full");
-    }
+    const refused = { code: "BAD_REQUEST" };
+    await expect(join({ signedPdf: pdf, medicalCert: { issuedOn: "2027-06-01" } })).rejects.toMatchObject(refused);
+    // capp keeps no certificate files: a site that sends one is told.
+    const withFile = { ...pdf, issuedOn: "2026-12-01" };
+    await expect(join({ signedPdf: pdf, medicalCert: withFile })).rejects.toMatchObject(refused);
+    await env.DB.exec("create trigger full before insert on mem_requests begin select raise(abort, 'FULL'); end");
+    await expect(join({ signedPdf: pdf })).rejects.toThrow();
+    await env.DB.exec("drop trigger full");
     expect(await stored("")).toEqual(before);
   });
 
   test("officers delete a certificate for good, wherever its file is named", async () => {
-    const requestId = await join({ medicalCert: { ...pdf, issuedOn: "2026-12-01" } });
+    const requestId = await join({ medicalCert: { issuedOn: "2026-12-01" } });
+    // As requests came before capp kept dates alone.
+    const file = `requests/${requestId}/medical-cert.pdf`;
+    await env.BUCKET.put(`org/org_acme/${file}`, "%PDF-1.4");
+    await env.DB.prepare(
+      "update mem_requests set medical_cert_storage_key = ?, medical_cert_file_name = ? where id = ?",
+    )
+      .bind(file, "vecchio.pdf", requestId)
+      .run();
     const { partyId } = await alice.memberships.approveRequest({ ...acme, requestId });
     const certId = String(await scalar("select id from mem_medical_certificates where party_id = ?", partyId));
-    expect(await stored(`requests/${requestId}/`)).toHaveLength(1);
+    expect((await alice.memberships.downloadMedicalCert({ ...acme, certId })).body.name).toBe("vecchio.pdf");
 
     await expect(marco.memberships.deleteMedicalCert({ ...acme, certId })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await alice.memberships.deleteMedicalCert({ ...acme, certId });
     expect(await stored(`requests/${requestId}/`)).toEqual([]);
-    expect((await alice.memberships.listRequests(acme)).find(({ id }) => id === requestId)?.hasMedicalCert).toBe(false);
+    expect((await alice.memberships.listRequests(acme)).find(({ id }) => id === requestId)).toMatchObject({
+      hasMedicalCertFile: false,
+      medicalCertIssuedOn: null,
+    });
     await expect(alice.memberships.deleteMedicalCert({ ...acme, certId })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
@@ -306,7 +313,7 @@ describe("files and private data", () => {
       email,
       consents: { photo_video: true },
       signedPdf: pdf,
-      medicalCert: { ...pdf, issuedOn: "2026-12-01" },
+      medicalCert: { issuedOn: "2026-12-01" },
     });
     const { partyId } = await alice.memberships.approveRequest({ ...acme, requestId });
     // One turned down that only looked like her, and one still waiting for an officer.
@@ -314,7 +321,7 @@ describe("files and private data", () => {
     await alice.memberships.rejectRequest({ ...acme, requestId: refused, reason: "Doppia" });
     const waiting = await join({ taxCode, email });
     await alice.directory.updateParty({ ...acme, id: partyId, notes: "Allergica", crmTags: ["regata"] });
-    await alice.memberships.uploadMedicalCert({ ...acme, partyId, issuedOn: "2026-12-02", file: pdf });
+    await alice.memberships.recordMedicalCert({ ...acme, partyId, issuedOn: "2026-12-02" });
 
     const erase = (client: AppRouterClient) => client.memberships.erasePerson({ ...acme, partyId });
     await expect(erase(marco)).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -479,12 +486,7 @@ test("emails about a request or a certificate are in their reader's language, no
   expect(subjectTo(rejected)).toMatch(/^Aggiornamento richiesta tesseramento/);
 
   await env.DB.prepare("update user set locale = 'it' where email = 'marco@example.com'").run();
-  const cert = await marco.memberships.uploadMedicalCert({
-    ...acme,
-    partyId: marcoId,
-    issuedOn: "2026-12-01",
-    file: pdf,
-  });
+  const cert = await marco.memberships.recordMedicalCert({ ...acme, partyId: marcoId, issuedOn: "2026-12-01" });
   const review = { ...acme, certId: cert.id, decision: "approved" as const };
   await officer.memberships.reviewMedicalCert(review);
   const italian = subjectTo("marco@example.com");

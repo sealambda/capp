@@ -157,7 +157,8 @@ export function createMembershipRepo(db: Db, organizationId: string) {
     },
 
     async insertMedicalCert(
-      row: Omit<MedicalCertRow, "organizationId" | "createdAt" | "reviewedByUserId" | "reviewedAt" | "rejectionReason">,
+      row: Pick<MedicalCertRow, "id" | "partyId" | "kind" | "issuedOn" | "expiresOn" | "status"> &
+        Partial<MedicalCertRow>,
     ) {
       return db
         .insert(memMedicalCertificates)
@@ -198,7 +199,11 @@ export function createMembershipRepo(db: Db, organizationId: string) {
           .where(
             and(
               eq(memRequests.organizationId, organizationId),
-              eq(memRequests.medicalCertStorageKey, cert.fileStorageKey),
+              or(
+                // The id `certificateIdOf` in `@capp/core` gives a certificate that came with a request.
+                eq(sql`'med_' || ${memRequests.id}`, cert.id),
+                cert.fileStorageKey ? eq(memRequests.medicalCertStorageKey, cert.fileStorageKey) : undefined,
+              ),
             ),
           ),
         db
@@ -236,6 +241,23 @@ export function createMembershipRepo(db: Db, organizationId: string) {
         partyEmail: r.partyEmail,
         partyTaxCode: r.partyTaxCode,
       }));
+    },
+
+    async voidImportedCard(membershipId: string) {
+      const row = await db
+        .update(dirMemberships)
+        .set({ status: "voided" })
+        .where(
+          and(
+            eq(dirMemberships.organizationId, organizationId),
+            eq(dirMemberships.id, membershipId),
+            eq(dirMemberships.status, "active"),
+            isNull(dirMemberships.sourceOperationId),
+          ),
+        )
+        .returning({ id: dirMemberships.id })
+        .get();
+      return row !== undefined;
     },
 
     async listPendingPaymentCards() {
@@ -368,6 +390,8 @@ export function createMembershipRepo(db: Db, organizationId: string) {
           | "rejectionReason"
           | "signedPdfStorageKey"
           | "medicalCertStorageKey"
+          | "medicalCertIssuedOn"
+          | "medicalCertKind"
         >
       >,
     ) {
