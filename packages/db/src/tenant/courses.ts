@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { Db } from "../index.ts";
-import { crsCourses, crsCourseTemplates, crsEnrollments, dirParties } from "../schema.ts";
+import { crsCourses, crsCourseTemplates, crsEnrollments, crsOutingCredits, dirParties } from "../schema.ts";
 
 type Variant = { code: string; name: string; priceCode: string | null };
 
@@ -15,6 +15,7 @@ type TemplateInput = {
   defaultPriceCode: string | null;
   defaultAccountCode: string;
   variants: Variant[];
+  includedOutings: number;
   active: boolean;
 };
 
@@ -40,6 +41,7 @@ const templateColumns = {
   defaultPriceCode: crsCourseTemplates.defaultPriceCode,
   defaultAccountCode: crsCourseTemplates.defaultAccountCode,
   variantsJson: crsCourseTemplates.variantsJson,
+  includedOutings: crsCourseTemplates.includedOutings,
   active: crsCourseTemplates.active,
 };
 
@@ -50,6 +52,7 @@ type TemplateRow = {
   defaultPriceCode: string | null;
   defaultAccountCode: string;
   variantsJson: string;
+  includedOutings: number;
   active: boolean;
 };
 
@@ -60,10 +63,12 @@ const toTemplateView = (row: TemplateRow) => ({
   defaultPriceCode: row.defaultPriceCode,
   defaultAccountCode: row.defaultAccountCode,
   variants: parseArray<Variant>(row.variantsJson),
+  includedOutings: row.includedOutings,
   active: row.active,
 });
 
-const participantCount = sql<number>`(select count(*) from crs_enrollments e where e.organization_id = ${crsCourses.organizationId} and e.course_id = crs_courses.id and e.status = 'active')`;
+/** People, not enrolments: a course paid in two halves is two of those. */
+const participantCount = sql<number>`(select count(distinct e.party_id) from crs_enrollments e where e.organization_id = ${crsCourses.organizationId} and e.course_id = crs_courses.id and e.status = 'active')`;
 
 const courseJoinColumns = {
   id: crsCourses.id,
@@ -79,6 +84,7 @@ const courseJoinColumns = {
   defaultPriceCents: crsCourses.defaultPriceCents,
   templateAccountCode: crsCourseTemplates.defaultAccountCode,
   templateVariantsJson: crsCourseTemplates.variantsJson,
+  templateIncludedOutings: crsCourseTemplates.includedOutings,
   participantCount,
 };
 
@@ -96,6 +102,7 @@ type JoinedCourseRow = {
   defaultPriceCents: number | null;
   templateAccountCode: string | null;
   templateVariantsJson: string | null;
+  templateIncludedOutings: number | null;
   participantCount: number;
 };
 
@@ -113,6 +120,7 @@ const toCourseView = (row: JoinedCourseRow) => ({
   defaultPriceCents: row.defaultPriceCents,
   defaultAccountCode: row.templateAccountCode ?? null,
   variants: parseArray<Variant>(row.templateVariantsJson),
+  includedOutings: row.templateIncludedOutings ?? 0,
   participantCount: Number(row.participantCount ?? 0),
 });
 
@@ -318,6 +326,22 @@ export function createCoursesRepo(db: Db, organizationId: string) {
           )
           .returning({ id: crsEnrollments.id })
       ).length > 0,
+
+    /** How many outings paid for in advance each of these people has left; whoever never had any is left out. */
+    outingsLeft: async (partyIds: string[]) => {
+      const rows = await db
+        .select({ partyId: crsOutingCredits.partyId, left: sql<number>`sum(${crsOutingCredits.quantity})` })
+        .from(crsOutingCredits)
+        .where(
+          and(
+            eq(crsOutingCredits.organizationId, organizationId),
+            inArray(crsOutingCredits.partyId, partyIds),
+            eq(crsOutingCredits.status, "active"),
+          ),
+        )
+        .groupBy(crsOutingCredits.partyId);
+      return Object.fromEntries(rows.map((row) => [row.partyId, Number(row.left)]));
+    },
 
     /** The courses a party is enrolled in, newest enrolment first. */
     listEnrollments: async (partyId: string) => {

@@ -122,7 +122,7 @@ function setup(role: Role, userId = "usr_me") {
     actor,
     directory: directory as unknown as Parameters<typeof createDirectoryService>[0]["directory"],
     repo: { listAccounts: async () => accounts, sumPostingsByParty: async () => sums },
-    courses: { listEnrollments: async () => [] },
+    courses: { listEnrollments: async () => [], outingsLeft: async () => ({}) },
     crm: {
       listPartyContacts: async () => [],
       listPartyAddresses: async () => [],

@@ -63,7 +63,9 @@ export const warningMessage = (warning: string) =>
     ? m.bk_warning_instructor_cap()
     : warning === "MEMBERSHIP_NOT_ACTIVE"
       ? m.bk_warning_membership_not_active()
-      : warning;
+      : warning === "ALREADY_ENROLLED"
+        ? m.bk_warning_already_enrolled()
+        : warning;
 
 export const showWarnings = (warnings: string[]) => {
   for (const warning of warnings) toast.warning(warningMessage(warning));

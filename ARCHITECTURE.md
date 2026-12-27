@@ -243,7 +243,10 @@ Rules that are easy to break by accident:
   (`{"role":"instructor"}`), or else the most specific one whose conditions they meet (headcount,
   role, card type). A course is the exception: `coursePrice` (`prices.ts`), for the server and the
   screens alike, takes the price linked to the chosen variant, else the course's own amount, else
-  its linked price, whatever their tags. A linked price that is not in force or whose conditions do
+  its linked price, whatever their tags. A course paid in two halves needs no code of its own: the first
+  half is the course's price, the second is a variant, and the person is enrolled once for each. The
+  outings a template includes are a count per person (`crs_outing_credits`), not money: the course fee is
+  income when charged, and an outing taken from the count posts nothing for that person. A linked price that is not in force or whose conditions do
   not hold is refused, never swapped for another; anything else is an amount typed for that person,
   with its reason. The screens ask what a price is for (`PRICE_USES` in `prices.ts`) and set its tag, its
   one condition and its accounts from that; the code is made from the name. When an amount changes, an

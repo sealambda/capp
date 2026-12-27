@@ -306,10 +306,10 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
   ],
   [
     "course_enrollment",
-    { member: "pty_anna", course: "crs_entro", variant: "entro_motore", date },
+    { member: "pty_anna", course: "crs_patente", variant: "oltre", date },
     [
-      ["1200", 70_000],
-      ["4020", -70_000],
+      ["1200", 55_000],
+      ["4020", -55_000],
     ],
   ],
   [
@@ -741,19 +741,17 @@ describe("what an enrolment costs", () => {
   });
 
   test("the price linked to the variant, before anything the course says", () => {
-    const ext = enrol({ course: "crs_entro", variant: "ext_entro_motore_to_oltre_vela" });
+    const ext = enrol({ course: "crs_patente", variant: "oltre" });
     expect(legs(ext.postings)).toEqual([
-      ["1200", 105_000],
-      ["4020", -105_000],
+      ["1200", 55_000],
+      ["4020", -55_000],
     ]);
-    expect(ext.effects).toMatchObject([
-      { type: "enrollment", variant: "ext_entro_motore_to_oltre_vela", priceCents: 105_000 },
-    ]);
+    expect(ext.effects).toMatchObject([{ type: "enrollment", variant: "oltre", priceCents: 55_000 }]);
     expect(
       enrol({ variant: "sun" }, { ...sunday, defaultPriceCents: 22_000 }, [price("SUNDAY", 12_000, ["corso"])])
         .openItems[0]?.originalAmountCents,
     ).toBe(12_000);
-    expect(() => enrol({ course: "crs_entro", variant: "not_a_variant" })).toThrow(ValidationError);
+    expect(() => enrol({ course: "crs_patente", variant: "not_a_variant" })).toThrow(ValidationError);
   });
 
   test("a linked price is the one charged, whatever its tags and whatever other price names the variant", () => {
@@ -795,32 +793,32 @@ describe("a supplier's share of a price is a cost", () => {
     const context = createLedger().context();
     return compileOperation(recipe, input, { ...context, prices: context.prices.map(sharing(code, shares)) });
   };
-  const enrolment = { member: "pty_anna", course: "crs_entro", variant: "entro_motore", date };
+  const enrolment = { member: "pty_anna", course: "crs_patente", variant: "oltre", date };
 
   test("the whole price stays income, and the partner is owed for that student", () => {
     const federation = { accountCode: "2040", partyCode: "UISP", amountCents: 1000 };
-    const compiled = compile("course_enrollment", enrolment, "PAT-2026-ENTRO-M", [federation, share]);
+    const compiled = compile("course_enrollment", enrolment, "PAT-2026-OLTRE", [federation, share]);
     expect(legs(compiled.postings)).toEqual([
-      ["1200", 70_000],
-      ["4020", -69_000],
+      ["1200", 55_000],
+      ["4020", -54_000],
       ["2040", -1000],
       ["5070", 25_000],
       ["2020", -25_000],
     ]);
     expect(compiled.postings.find((posting) => posting.accountId === "acc_5070")).toMatchObject({
       partyId: "pty_cantiere",
-      courseId: "crs_entro",
+      courseId: "crs_patente",
       fiscalNature: "institutional",
     });
     expect(compiled.openItems.map((item) => [item.direction, item.partyId, item.description])).toEqual([
-      ["receivable", "pty_anna", "Patente entro 12 miglia"],
-      ["payable", "pty_cantiere", "Patente entro 12 miglia – Anna Verdi"],
+      ["receivable", "pty_anna", "Patente nautica"],
+      ["payable", "pty_cantiere", "Patente nautica – Anna Verdi"],
     ]);
   });
 
   test("a discount is the club's to bear, even below what the partner costs", () => {
     const discounted = { ...enrolment, overrideAmount: 10_000 };
-    expect(legs(compile("course_enrollment", discounted, "PAT-2026-ENTRO-M").postings)).toEqual([
+    expect(legs(compile("course_enrollment", discounted, "PAT-2026-OLTRE").postings)).toEqual([
       ["1200", 10_000],
       ["4020", -10_000],
       ["5070", 25_000],
@@ -890,10 +888,10 @@ describe("an enrolment charges one price, shares included", () => {
         ? { ...price, splitsJson: JSON.stringify([{ accountCode: "2040", partyCode: "UISP", amountCents }]) }
         : price,
     );
-  const enrol = (input: object, prices = shared("PAT-2026-ENTRO-M", 20_000), courses = context.courses) =>
+  const enrol = (input: object, prices = shared("PAT-2026-OLTRE", 20_000), courses = context.courses) =>
     compileOperation(
       recipe,
-      { member: "pty_anna", course: "crs_entro", date, ...input },
+      { member: "pty_anna", course: "crs_patente", date, ...input },
       { ...context, prices, courses },
     );
   const split = (total: number) => [
@@ -903,13 +901,13 @@ describe("an enrolment charges one price, shares included", () => {
   ];
 
   test("at the full price", () => {
-    expect(legs(enrol({ variant: "entro_motore" }).postings)).toEqual(split(70_000));
+    expect(legs(enrol({ variant: "oltre" }).postings)).toEqual(split(55_000));
   });
 
   test("a discount comes out of what the club keeps, down to nothing but never below", () => {
-    const discounted = (overrideAmount: number) => enrol({ variant: "entro_motore", overrideAmount });
+    const discounted = (overrideAmount: number) => enrol({ variant: "oltre", overrideAmount });
     expect(legs(discounted(50_000).postings)).toEqual(split(50_000));
-    expect(discounted(50_000).priceSnapshot).toMatchObject([{ code: "PAT-2026-ENTRO-M", grossAmountCents: 70_000 }]);
+    expect(discounted(50_000).priceSnapshot).toMatchObject([{ code: "PAT-2026-OLTRE", grossAmountCents: 55_000 }]);
     expect(legs(discounted(20_000).postings)).toEqual([
       ["1200", 20_000],
       ["2040", -20_000],
@@ -938,6 +936,40 @@ test("outing: optional reimbursement allows volunteer outings without instructor
     ["1200", 15_000],
     ["4030", -15_000],
   ]);
+});
+
+test("a course paid in two halves: the same first one for everyone, then the one chosen later", () => {
+  const ledger = createLedger();
+  const enrol = (extra: object) =>
+    ledger.post("course_enrollment", { member: "pty_anna", course: "crs_patente", date, ...extra });
+  const first = enrol({});
+  expect(first.openItems.map((item) => item.originalAmountCents)).toEqual([45_000]);
+  // Each asks for the outings: whether they were already granted is for the database to say.
+  expect(first.effects).toMatchObject([{ type: "enrollment", variant: null, includedOutings: 4 }]);
+  expect(enrol({ variant: "entro" }).openItems.map((item) => item.originalAmountCents)).toEqual([25_000]);
+  expect(enrol({ variant: "oltre" }).openItems.map((item) => item.originalAmountCents)).toEqual([55_000]);
+});
+
+test("outing: whoever comes on an included one is aboard for the price of the others, and owes nothing", () => {
+  const participants = [
+    { party: "pty_anna", included: true },
+    { party: "pty_bruno", included: false, paidCash: false },
+  ];
+  const compiled = createLedger().post("outing", { ...outing, participants });
+  expect(legs(compiled.postings)).toEqual([
+    // Two aboard: the price for two.
+    ["1200", 7500],
+    ["4030", -7500],
+    ["5010", 4000],
+    ["2010", -4000],
+  ]);
+  expect(compiled.effects).toMatchObject([
+    { type: "boat_log", participantPartyIds: ["pty_anna", "pty_bruno"], includedPartyIds: ["pty_anna"] },
+  ]);
+  expect(compiled.summary.values).toMatchObject({ participants: 2, included: 1 });
+  expect(() =>
+    createLedger().post("outing", { ...outing, participants: [{ ...participants[0], paidCash: true }] }),
+  ).toThrow(ValidationError);
 });
 
 test("outing: zero students allowed (team building) with instructor fee override", () => {
@@ -978,8 +1010,8 @@ test("instructor_payment: partial netting, and a pure netting that pays nothing 
   const ledger = createLedger();
   ledger.post("course_enrollment", {
     member: "pty_ivo",
-    course: "crs_entro",
-    variant: "entro_motore",
+    course: "crs_patente",
+    variant: "oltre",
     date,
   });
   // The school boat out on a cruise: the rate follows the outing, not the boat.
@@ -1005,7 +1037,7 @@ test("instructor_payment: partial netting, and a pure netting that pays nothing 
     { openItemId: lesson?.id, kind: "netting", amountCents: 6000 },
   ]);
   // The course stays open for the rest.
-  expect(course && course.originalAmountCents - course.allocatedCents).toBe(64_000);
+  expect(course && course.originalAmountCents - course.allocatedCents).toBe(49_000);
 
   ledger.post("outing", {
     ...outing,

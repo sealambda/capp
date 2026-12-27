@@ -431,8 +431,8 @@ test("activity extract: result per boat and per course", () => {
   const ledger = season();
   ledger.post("course_enrollment", {
     member: "pty_anna",
-    course: "crs_entro",
-    variant: "entro_motore",
+    course: "crs_patente",
+    variant: "oltre",
     date: "2026-03-01",
   });
   const extract = computeActivityExtract({ accounts, postings: ledger.postings });
@@ -443,5 +443,5 @@ test("activity extract: result per boat and per course", () => {
     // Two rentals (15 000 net + 7500) and the deposit kept.
     { id: "bot_4", incomeCents: 27_500, expenseCents: 0, netCents: 27_500 },
   ]);
-  expect(extract.courses).toEqual([{ id: "crs_entro", incomeCents: 70_000, expenseCents: 0, netCents: 70_000 }]);
+  expect(extract.courses).toEqual([{ id: "crs_patente", incomeCents: 55_000, expenseCents: 0, netCents: 55_000 }]);
 });

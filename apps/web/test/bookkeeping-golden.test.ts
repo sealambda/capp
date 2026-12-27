@@ -165,28 +165,29 @@ describe("golden scenarios", () => {
     });
   });
 
-  test("GS-03 course enrolment with variant: carries course on postings, warns if no active card", async () => {
-    const enrolment = {
-      member: people.giulia,
-      course,
-      variant: "entro_motore",
-      date: "2026-02-01",
-    };
-    const operation = await actors.post("course_enrollment", enrolment);
-
-    expect(await postings(operation.id)).toEqual([
-      ["1200", 70_000],
-      ["4020", -70_000],
+  test("GS-03 a course paid in two halves: carries course on postings, warns if no active card", async () => {
+    // The first half is the same for everyone; "entro" or "oltre" is decided later.
+    const first = { member: people.giulia, course, date: "2026-02-01" };
+    expect(await postings((await actors.post("course_enrollment", first)).id)).toEqual([
+      ["1200", 45_000],
+      ["4020", -45_000],
+    ]);
+    const second = { ...first, variant: "entro", date: "2026-03-01" };
+    expect(await postings((await actors.post("course_enrollment", second)).id)).toEqual([
+      ["1200", 25_000],
+      ["4020", -25_000],
     ]);
     expect(
       await scalar("select count(*) from crs_enrollments where party_id = ? and course_id = ?", people.giulia, course),
-    ).toBe(1);
-    expect(await scalar("select count(*) from bk_postings where course_id = ?", course)).toBe(2);
+    ).toBe(2);
+    expect(await scalar("select count(*) from bk_postings where course_id = ?", course)).toBe(4);
+    // One person on the course, however many times they were charged.
+    expect((await alice.courses.listCourses(acme)).find((row) => row.id === course)?.participantCount).toBe(1);
     // Non-blocking warning instead of refusal ("not the data police").
     const uncarded = await alice.bookkeeping.submitOperation({
       ...acme,
       recipeId: "course_enrollment",
-      input: { member: people.dario, course, variant: "ext_entro_motore_to_oltre_motore", date: "2026-02-01" },
+      input: { member: people.dario, course, date: "2026-02-01" },
       idempotencyKey: key(),
     });
     expect(uncarded.operation.status).toBe("posted");
@@ -697,7 +698,7 @@ describe("golden scenarios", () => {
     const enrolment = {
       member: people.anna,
       course,
-      variant: "entro_motore",
+      variant: "oltre",
       date: "2026-10-01",
       overrideAmount: 60_000,
       overrideReason: "Convenzione",
@@ -708,7 +709,7 @@ describe("golden scenarios", () => {
       ["4020", -60_000],
     ]);
     expect(await scalar("select price_snapshot_json from bk_operations where id = ?", operation.id)).toContain(
-      '"grossAmountCents":70000',
+      '"grossAmountCents":55000',
     );
 
     const operations = await scalar("select count(*) from bk_operations");
@@ -845,14 +846,14 @@ describe("golden scenarios", () => {
     await actors.post("course_enrollment", {
       member: marta,
       course,
-      variant: "entro_motore",
+      variant: "oltre",
       date: "2027-04-01",
     });
     await teach(marta, ["2027-04-05", "2027-04-06"]);
     expect((await partyStatement(marta)).summary).toMatchObject({
-      receivableDueCents: 70_000,
+      receivableDueCents: 55_000,
       payableDueCents: 12_000,
-      netPositionCents: 58_000,
+      netPositionCents: 43_000,
     });
 
     const [courseItem] = await openOf(marta, "receivable");
@@ -869,8 +870,8 @@ describe("golden scenarios", () => {
       ["1200", -12_000],
     ]);
     expect(await liquid()).toBe(liquidBefore);
-    expect(await openItems(marta)).toContainEqual(["Patente nautica ottobre 2026", 70_000, 58_000]);
-    expect((await partyStatement(marta)).summary).toMatchObject({ receivableDueCents: 58_000, payableDueCents: 0 });
+    expect(await openItems(marta)).toContainEqual(["Patente nautica ottobre 2026", 55_000, 43_000]);
+    expect((await partyStatement(marta)).summary).toMatchObject({ receivableDueCents: 43_000, payableDueCents: 0 });
 
     // Paying out without saying how is refused.
     await teach(marta, ["2027-05-02"]);
@@ -1018,42 +1019,58 @@ describe("golden scenarios", () => {
     expect(extract.boats.find((boat) => boat.id === b4)).toMatchObject({ name: "Barca 4", expenseCents: 6000 });
   });
 
-  test("GS-23 course enrolment records first-class included credit note", async () => {
-    const elenaCredit = await actors.member("Elena Credito", 2027);
-    const enrol = await actors.post("course_enrollment", {
-      member: elenaCredit,
-      course,
-      variant: "oltre_motore_vela",
-      date: "2027-05-01",
-      includedCreditCents: 20_000,
-    });
-    expect(await postings(enrol.id)).toEqual([
-      ["1200", 135_000],
-      ["4020", -135_000],
-      ["4020", 20_000],
-      ["1200", -20_000],
-    ]);
-    expect((await partyStatement(elenaCredit)).receivables.unallocatedCreditCents).toBe(20_000);
-    // Outing charged to Elena can be settled with the included outings credit note.
-    await actors.post("outing", {
+  test("GS-23 a course grants its outings once, and each one used is one less, until its operation is voided", async () => {
+    const elena = await actors.member("Elena Uscite", 2027);
+    const paying = await actors.member("Piero Pagante", 2027);
+    const left = (partyId = elena) => alice.courses.outingsLeft({ ...acme, partyId });
+    const enrolment = { member: elena, course, date: "2027-05-01" };
+    expect(await left()).toBe(0);
+    const first = await actors.post("course_enrollment", enrolment);
+    expect(await left()).toBe(4);
+    await actors.post("course_enrollment", { ...enrolment, variant: "oltre", date: "2027-05-20" });
+    expect(await left()).toBe(4);
+    // The first half again, most likely by mistake: said, not refused.
+    const again = { ...acme, recipeId: "course_enrollment", input: enrolment };
+    expect((await alice.bookkeeping.previewOperation(again)).warnings).toEqual(["ALREADY_ENROLLED"]);
+
+    const lesson = (participants: object[]) => ({
       date: "2027-05-05",
       boat: b1,
       instructor: ivo,
-      reimbursement: "RIMBORSO-USCITA-2026-SCUOLA",
-      participants: [{ party: elenaCredit, paidCash: false }],
+      reimbursement: SCUOLA,
+      participants,
     });
-    const [outingItem] = (await openOf(elenaCredit, "receivable")).filter((item) =>
-      item.description.startsWith("Uscita in barca"),
+    const used = await actors.post(
+      "outing",
+      lesson([
+        { party: elena, included: true },
+        { party: paying, paidCash: false },
+      ]),
     );
-    expect(outingItem?.openCents).toBe(15_000);
-    await alice.bookkeeping.applyCredit({
-      ...acme,
-      partyId: elenaCredit,
-      date: "2027-05-06",
-      allocations: [{ openItemId: outingItem?.id ?? "", amountCents: 15_000 }],
-      idempotencyKey: key(),
-    });
-    expect((await partyStatement(elenaCredit)).receivables.unallocatedCreditCents).toBe(5000);
+    expect(await postings(used.id)).toEqual([
+      ["1200", 7500],
+      ["4030", -7500],
+      ["5010", 4000],
+      ["2010", -4000],
+    ]);
+    expect(used.summaryIt).toContain("2 a bordo, di cui 1 con un’uscita compresa nel corso");
+    expect(await left()).toBe(3);
+    await voidOperation(used.id);
+    expect(await left()).toBe(4);
+
+    // Whoever has none left pays like everyone else.
+    await expect(
+      alice.bookkeeping.submitOperation({
+        ...acme,
+        recipeId: "outing",
+        input: lesson([{ party: paying, included: true }]),
+        idempotencyKey: key(),
+      }),
+    ).rejects.toMatchObject({ code: "NO_OUTINGS_LEFT", status: 409 });
+
+    // Voiding the enrolment that granted them takes them back.
+    await voidOperation(first.id);
+    expect(await left()).toBe(0);
   });
 
   test("GS-24 instructor settlement nets AP < AR and collects surplus with receipt in one operation", async () => {

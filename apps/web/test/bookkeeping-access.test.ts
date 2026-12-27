@@ -185,6 +185,36 @@ describe("roles", () => {
     await sara.bookkeeping.discardDraft(mutation(draft.operation.id));
   });
 
+  test("a field an operation no longer has is refused, not dropped with the money it stood for", async () => {
+    const member = await actors.person("Credito Compreso");
+    const course = (await sara.bookkeeping.getPickers(acme)).courses[0]?.id;
+    const enrolment = { member, course, date: "2026-05-01" };
+    // Version 2 of the enrolment took a credit: an old tab, or an API client, may still send it.
+    const old = { ...acme, recipeId: "course_enrollment", input: { ...enrolment, includedCreditCents: 20_000 } };
+    await expect(sara.bookkeeping.submitOperation({ ...old, idempotencyKey: key() })).rejects.toMatchObject({
+      status: 400,
+    });
+
+    // One recorded back then is still read, and can still be voided.
+    const { operation } = await sara.bookkeeping.submitOperation({
+      ...old,
+      input: enrolment,
+      idempotencyKey: key(),
+    });
+    await env.DB.prepare(
+      `update bk_operations set recipe_version = 2,
+         input_payload_json = json_set(input_payload_json, '$.includedCreditCents', 20000),
+         summary_json = json_set(summary_json, '$.values.includedCreditCents', 20000) where id = ?`,
+    )
+      .bind(operation.id)
+      .run();
+    const read = await alice.bookkeeping.getOperation({ ...acme, id: operation.id });
+    expect(read.summary.values).toMatchObject({ includedCreditCents: 20_000 });
+    expect((await alice.bookkeeping.voidOperation({ ...mutation(operation.id), reason: "Errore" })).status).toBe(
+      "voided",
+    );
+  });
+
   test("the secretary approves an instructor's draft, which is checked again as of now", async () => {
     const person = await actors.person("Bozza Due");
     const draft = await submit(ivoClient, "membership", card(person));

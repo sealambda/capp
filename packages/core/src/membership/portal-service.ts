@@ -21,6 +21,7 @@ import {
   defaultSeasonYear,
   defaultSeasonYearForCard,
   membershipScope,
+  requestableCards,
 } from "./cards.ts";
 import type { MembershipRepo, portalProfilePatchSchema } from "./types.ts";
 
@@ -36,7 +37,7 @@ export function createPortalService(deps: {
   directory: PartyDirectoryPort & Pick<DirectoryAdminPort, "getPartyDetails" | "listMemberships" | "listPeople">;
   bookkeeping: BookkeepingRepo;
   fleet: FleetPort;
-  courses: Pick<CoursesRepo, "getCourse" | "listCourses" | "listEnrollments">;
+  courses: Pick<CoursesRepo, "getCourse" | "listCourses" | "listEnrollments" | "outingsLeft">;
   profile: OrgProfilePort;
   crm: CrmRepo;
   newId: (prefix: string) => string;
@@ -100,6 +101,7 @@ export function createPortalService(deps: {
         openItems,
         receipts,
         enrollments,
+        outingsLeft,
         contacts,
         addresses,
         identifiers,
@@ -116,6 +118,7 @@ export function createPortalService(deps: {
         bookkeeping.listOpenItems({ partyIds: [party.id], direction: "receivable", includeSettled: false }),
         membership.listReceiptsForParty(party.id),
         deps.courses.listEnrollments(party.id),
+        deps.courses.outingsLeft([party.id]),
         crm.listPartyContacts(party.id),
         crm.listPartyAddresses(party.id),
         crm.listPartyIdentifiers(party.id),
@@ -210,6 +213,7 @@ export function createPortalService(deps: {
         transferReference,
         receipts,
         enrollments,
+        outingsLeft: outingsLeft[party.id] ?? 0,
       };
     },
 
@@ -246,7 +250,7 @@ export function createPortalService(deps: {
         deps.profile.getProfile(),
         bookkeeping.findOperation({ idempotencyKey: input.idempotencyKey }),
       ]);
-      const validCodes = new Set(cardTypes.map((c) => c.code));
+      const validCodes = new Set(requestableCards(cardTypes).map((c) => c.code));
       const requested = [...new Set(input.cards)];
       for (const code of requested) {
         if (!validCodes.has(code)) throw new ValidationError(`Unknown or inactive card "${code}"`);

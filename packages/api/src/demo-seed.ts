@@ -629,7 +629,15 @@ async function seedChiaraLifecycle(
     on: "2024-02-02",
   });
 
-  // 5. 4 included Patente outings (3–4 students = €50 each -> €200 total).
+  // 5. First half of the Patente (€450, paid with the advance): it brings 4 outings, used one by one.
+  await h.post("2024-02-10", "course_enrollment", { member: chiara, course: pat2024, date: "2024-02-10" });
+  const firstHalf = await h.findOpen(chiara, "Patente nautica gennaio 2024");
+  await h.at("2024-02-10").bookkeeping.applyCredit({
+    partyId: chiara,
+    date: "2024-02-10",
+    allocations: [{ openItemId: firstHalf.id, amountCents: 45_000 }],
+    idempotencyKey: h.nextKey(),
+  });
   const patOutingDates = ["2024-02-17", "2024-02-24", "2024-03-02", "2024-03-09"] as const;
   for (const [idx, date] of patOutingDates.entries()) {
     await h.post(date, "outing", {
@@ -638,7 +646,7 @@ async function seedChiaraLifecycle(
       instructor: ivo,
       reimbursement: SCUOLA,
       participants: [
-        { party: chiara, paidCash: false },
+        { party: chiara, included: true },
         { party: giulia, paidCash: true },
         { party: davide, paidCash: true },
         ...(idx % 2 === 0 ? [{ party: federica, paidCash: true }] : []),
@@ -647,34 +655,16 @@ async function seedChiaraLifecycle(
     });
   }
 
-  // 6. 2024-03-15: Decides on Patente Oltre (€1,350) with first-class €200 included outings credit,
-  //    applies €450 initial advance FIRST, then €200 credit note to the 4 outings.
+  // 6. 2024-03-15: Decides on Patente Oltre: the second half (€550).
   await h.post("2024-03-15", "course_enrollment", {
     member: chiara,
     course: pat2024,
-    variant: "oltre_motore_vela",
+    variant: "oltre",
     date: "2024-03-15",
-    includedCreditCents: 20_000,
   });
-
   const patItem = await h.findOpen(chiara, "Patente nautica gennaio 2024");
-  await h.at("2024-03-15").bookkeeping.applyCredit({
-    partyId: chiara,
-    date: "2024-03-15",
-    allocations: [{ openItemId: patItem.id, amountCents: 45_000 }],
-    idempotencyKey: h.nextKey(),
-  });
-  const outingItems2024 = (await h.openItems(chiara, "receivable")).filter((i) =>
-    i.description.startsWith("Uscita in barca"),
-  );
-  await h.at("2024-03-15").bookkeeping.applyCredit({
-    partyId: chiara,
-    date: "2024-03-15",
-    allocations: outingItems2024.map((i) => ({ openItemId: i.id, amountCents: i.openCents })),
-    idempotencyKey: h.nextKey(),
-  });
 
-  // Second €500 bank transfer toward Patente Oltre (€900 -> €400 remaining).
+  // Second €500 bank transfer toward Patente Oltre (€550 -> €50 remaining).
   await h.post("2024-03-18", "member_payment", {
     party: chiara,
     date: "2024-03-18",
@@ -719,10 +709,10 @@ async function seedChiaraLifecycle(
   await h.post("2024-05-12", "member_payment", {
     party: chiara,
     date: "2024-05-12",
-    amountCents: 40_000,
+    amountCents: 5_000,
     method: "bank_transfer",
     externalRef: "BON-2024-CHIARA-03",
-    allocations: [{ openItemId: patItem.id, amountCents: 40_000 }],
+    allocations: [{ openItemId: patItem.id, amountCents: 5_000 }],
   });
   await h.post("2024-06-08", "outing", {
     date: "2024-06-08",
@@ -768,12 +758,11 @@ async function seedChiaraLifecycle(
   await h.settleAll(chiara, "2024-09-12", "bank_transfer");
   await h.issueCard(chiara, 2025, "UISP", "UISP-2025-00518", "2024-09-15");
 
-  // 9. Corso Perfezionamento (€300) + 4 included outings (€200 credit) + 2 single outings.
+  // 9. Corso Perfezionamento (€300) with its 4 outings + 2 single outings.
   await h.post("2024-09-21", "course_enrollment", {
     member: chiara,
     course: perf2024,
     date: "2024-09-21",
-    includedCreditCents: 20_000,
   });
   const perfCourseItem = await h.findOpen(chiara, "Corso vela perfezionamento settembre 2024");
   await h.post("2024-09-22", "member_payment", {
@@ -791,22 +780,13 @@ async function seedChiaraLifecycle(
       instructor: matteo,
       reimbursement: SCUOLA,
       participants: [
-        { party: chiara, paidCash: false },
+        { party: chiara, included: true },
         { party: davide, paidCash: true },
         { party: federica, paidCash: true },
       ],
       notes: `Perfezionamento uscita #${idx + 1}`,
     });
   }
-  const perfOutings = (await h.openItems(chiara, "receivable")).filter((i) =>
-    i.description.startsWith("Uscita in barca"),
-  );
-  await h.at("2024-10-20").bookkeeping.applyCredit({
-    partyId: chiara,
-    date: "2024-10-20",
-    allocations: perfOutings.map((i) => ({ openItemId: i.id, amountCents: i.openCents })),
-    idempotencyKey: h.nextKey(),
-  });
   await h.post("2024-11-02", "outing", {
     date: "2024-11-02",
     boat: b2,
@@ -1024,23 +1004,31 @@ async function seedSupportingClubActivity(
 
   // Course enrollments across 2024–2026.
   const enrollments: readonly [string, string, string, string?][] = [
-    ["2024-01-22", ids.members.giulia ?? "", ids.courses["PAT-2024-01"] ?? "", "entro_motore"],
-    ["2024-01-24", ids.members.davide ?? "", ids.courses["PAT-2024-01"] ?? "", "oltre_motore"],
+    ["2024-01-22", ids.members.giulia ?? "", ids.courses["PAT-2024-01"] ?? ""],
+    ["2024-01-24", ids.members.davide ?? "", ids.courses["PAT-2024-01"] ?? ""],
+    ["2024-03-04", ids.members.giulia ?? "", ids.courses["PAT-2024-01"] ?? "", "entro"],
+    ["2024-03-05", ids.members.davide ?? "", ids.courses["PAT-2024-01"] ?? "", "oltre"],
     ["2024-05-11", ids.members.sofia ?? "", ids.courses["VELA-BASE-2024-05"] ?? ""],
     ["2024-05-11", ids.members.beatrice ?? "", ids.courses["VELA-BASE-2024-05"] ?? ""],
     ["2024-05-12", ids.members.tommaso ?? "", ids.courses["VELA-BASE-2024-05"] ?? ""],
     ["2024-09-21", ids.members.federica ?? "", ids.courses["VELA-PERF-2024-09"] ?? ""],
-    ["2025-02-01", ids.members.valentina ?? "", ids.courses["PAT-2025-02"] ?? "", "entro_motore_vela"],
-    ["2025-02-03", ids.members.filippo ?? "", ids.courses["PAT-2025-02"] ?? "", "entro_motore"],
-    ["2025-02-04", ids.members.camilla ?? "", ids.courses["PAT-2025-02"] ?? "", "oltre_motore_vela"],
+    ["2025-02-01", ids.members.valentina ?? "", ids.courses["PAT-2025-02"] ?? ""],
+    ["2025-02-03", ids.members.filippo ?? "", ids.courses["PAT-2025-02"] ?? ""],
+    ["2025-02-04", ids.members.camilla ?? "", ids.courses["PAT-2025-02"] ?? ""],
+    ["2025-03-15", ids.members.valentina ?? "", ids.courses["PAT-2025-02"] ?? "", "entro"],
+    ["2025-03-17", ids.members.filippo ?? "", ids.courses["PAT-2025-02"] ?? "", "entro"],
+    ["2025-03-18", ids.members.camilla ?? "", ids.courses["PAT-2025-02"] ?? "", "oltre"],
     ["2025-06-14", ids.members.lorenzo ?? "", ids.courses["VELA-SPIN-2025-06"] ?? ""],
     ["2025-06-14", ids.instructors.matteo ?? "", ids.courses["VELA-SPIN-2025-06"] ?? "", "istruttori"],
     ["2026-04-11", ids.members.anna ?? "", ids.courses["VELA-BASE-2026-04"] ?? ""],
     ["2026-04-11", ids.members.simone ?? "", ids.courses["VELA-BASE-2026-04"] ?? ""],
     ["2026-04-12", ids.members.martina ?? "", ids.courses["VELA-BASE-2026-04"] ?? ""],
     ["2026-09-12", ids.members.riccardo ?? "", ids.courses["VELA-AVANZATO-2026-09"] ?? ""],
-    ["2026-10-02", ids.members.michela ?? "", ids.courses["PAT-2026-10"] ?? "", "ext_entro_motore_to_oltre_motore"],
+    // Has not decided between "entro" and "oltre" yet.
+    ["2026-10-02", ids.members.michela ?? "", ids.courses["PAT-2026-10"] ?? ""],
   ];
+  // The earliest enrolment of each, as the last one set is the one a map keeps.
+  const enrolledOn = new Map(enrollments.toReversed().map(([date, memberId]) => [memberId, date]));
   for (const [date, memberId, courseId, variant] of enrollments) {
     await h.post(date, "course_enrollment", {
       member: memberId,
@@ -1066,10 +1054,15 @@ async function seedSupportingClubActivity(
         const isCruise = idx % 3 === 0;
         const instructor = instIds[idx % instIds.length] ?? "";
         const count = (idx % 3) + 2;
-        const participants = Array.from({ length: count }, (_, offset) => ({
-          party: pool[(idx * 2 + offset) % pool.length] ?? "",
-          paidCash: (idx + offset) % 2 === 0,
-        }));
+        const { courses } = h.at(date);
+        const participants = await Promise.all(
+          Array.from({ length: count }, async (_, offset) => {
+            const party = pool[(idx * 2 + offset) % pool.length] ?? "";
+            // Whoever is on a course goes out on its outings first.
+            const included = date > (enrolledOn.get(party) ?? "9999") && (await courses.outingsLeft(party)) > 0;
+            return { party, included, paidCash: !included && (idx + offset) % 2 === 0 };
+          }),
+        );
         await h.post(date, "outing", {
           date,
           boat,
@@ -1079,7 +1072,7 @@ async function seedSupportingClubActivity(
           notes: `${isCruise ? "Crociera" : "Uscita scuola"} ${month}/${year}`,
         });
         for (const p of participants) {
-          if (!p.paidCash && idx % 5 !== 0) {
+          if (!p.included && !p.paidCash && idx % 5 !== 0) {
             await h.settleAll(
               p.party,
               date,

@@ -1,4 +1,4 @@
-import { chartOfAccounts, patenteVariants, prices2026, sailingCardTypes } from "@capp/db";
+import { chartOfAccounts, prices2026, sailingCardTypes } from "@capp/db";
 import type { PartyFiscalContext } from "./ports.ts";
 import { type CompileContext, compileOperation } from "./recipes/compiler.ts";
 import { findRecipe } from "./recipes/registry.ts";
@@ -63,8 +63,10 @@ const parties = [
 
 /** The seeded cards, and GOLD, which the club no longer sells. */
 const cardTypes = [
-  ...sailingCardTypes.map((card) => ({ ...card, active: true })),
-  ...sailingCardTypes.slice(0, 1).map((card) => ({ ...card, code: "GOLD", name: "Gold", active: false })),
+  ...sailingCardTypes.map((card) => ({ ...card, requestable: true, active: true })),
+  ...sailingCardTypes
+    .slice(0, 1)
+    .map((card) => ({ ...card, code: "GOLD", name: "Gold", requestable: true, active: false })),
 ];
 
 export const profile = { ...parseOrgProfile({ name: "ASD Vela Test", metadata: null }), taxCode: "90000000000" };
@@ -93,15 +95,19 @@ export function createLedger() {
     ],
     courses: [
       {
-        id: "crs_entro",
-        code: "PAT-ENTRO",
-        name: "Patente entro 12 miglia",
+        id: "crs_patente",
+        code: "PATENTE",
+        name: "Patente nautica",
         startDate: "2026-10-01",
         templateId: null,
-        defaultPriceCode: null,
+        defaultPriceCode: "PAT-2026-PRIMA",
         defaultPriceCents: null,
         defaultAccountCode: "4020",
-        variants: [...patenteVariants],
+        variants: [
+          { code: "entro", name: "Seconda metà, entro 12 miglia", priceCode: "PAT-2026-ENTRO" },
+          { code: "oltre", name: "Seconda metà, oltre 12 miglia", priceCode: "PAT-2026-OLTRE" },
+        ],
+        includedOutings: 4,
       },
       {
         id: "crs_base",
@@ -113,6 +119,7 @@ export function createLedger() {
         defaultPriceCents: null,
         defaultAccountCode: "4030",
         variants: [],
+        includedOutings: 0,
       },
     ],
     cardTypes,

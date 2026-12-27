@@ -142,6 +142,7 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
           courseId: String(input[spec.course]),
           variant: typeof variantVal === "string" && variantVal ? variantVal : null,
           priceCents: lastCharge?.amountCents ?? null,
+          includedOutings: book.course(String(input[spec.course])).includedOutings,
         },
       ];
     }
@@ -154,6 +155,7 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
         date,
         instructorPartyId: String(input[spec.instructor]),
         participantPartyIds: rows.map((row) => String(row.party)),
+        includedPartyIds: rows.filter((row) => row.included).map((row) => String(row.party)),
         notes: String(input[spec.notes] ?? ""),
       },
     ];
@@ -180,6 +182,10 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     else if (Array.isArray(value)) values[name] = value.length;
     else values[name] = value as string | number | boolean;
   }
+
+  // Aboard without being charged: the sentence says why.
+  const included = effects.flatMap((effect) => (effect.type === "boat_log" ? effect.includedPartyIds : [])).length;
+  if (included > 0) values.included = included;
 
   return { occurredOn: date, ...ledger, effects, summary: { recipeId: recipe.recipeId, values } };
 }

@@ -188,6 +188,7 @@ export interface MembershipRepo {
         | "description"
         | "isBase"
         | "requiresMedicalCert"
+        | "requestable"
         | "federationPartyCode"
         | "periodEndMonth"
         | "periodEndDay"

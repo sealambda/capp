@@ -199,6 +199,8 @@ export type DomainEffect =
       courseId: string;
       variant?: string | null;
       priceCents?: number | null;
+      /** Granted only if this person has none from this course yet. */
+      includedOutings: number;
     }
   | {
       type: "boat_log";
@@ -207,6 +209,8 @@ export type DomainEffect =
       date: string;
       instructorPartyId: string;
       participantPartyIds: string[];
+      /** Those of them whose outing was paid for with a course: one less left for each. */
+      includedPartyIds: string[];
       notes: string;
     };
 

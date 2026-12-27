@@ -41,7 +41,8 @@ export function defaults(fields: Fields): Values {
   for (const [name, field] of Object.entries(fields)) {
     // An optional date (a due date) or number stays empty until someone fills it.
     if (field.type === "date" && !field.optional) values[name] = today();
-    else if (field.type === "boolean") values[name] = false;
+    // An optional one stays unanswered: the form may know the answer to propose.
+    else if (field.type === "boolean" && !field.optional) values[name] = false;
     // The only whole number a recipe asks for is a season year.
     else if (field.type === "int" && !field.optional) values[name] = thisYear();
     else if (field.type === "money" && field.allowZero) values[name] = 0;

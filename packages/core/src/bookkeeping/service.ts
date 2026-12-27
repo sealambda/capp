@@ -7,6 +7,7 @@ import {
   DraftOutdatedError,
   DuplicateMembershipError,
   IdempotencyConflictError,
+  NoOutingsLeftError,
   PeriodClosedError,
   rethrowLedgerError,
 } from "./errors.ts";
@@ -320,6 +321,15 @@ export function createBookkeepingService(deps: {
   async function runRules(recipe: Recipe, input: RecipeInput, context: CompileContext, compiled: CompiledOperation) {
     const warnings: string[] = [];
     for (const rule of recipe.rules ?? []) {
+      if (rule.rule === "outings_left") {
+        const rows = (input[rule.participants] as RecipeInput[] | undefined) ?? [];
+        const included = rows.filter((row) => row.included).map((row) => String(row.party));
+        // shortcut: read before the batch writes, so two outings recorded at the same instant could
+        // both take the last one; make it a trigger if the count ever goes below zero in practice.
+        const left = included.length > 0 ? await catalog.outingsLeft(included) : {};
+        if (included.some((id) => (left[id] ?? 0) < 1)) throw new NoOutingsLeftError();
+        continue;
+      }
       const partyId = String(input[rule.party]);
       if (rule.rule === "unique_membership") {
         const seasonYear = Number(input[rule.seasonYear]);
@@ -335,6 +345,14 @@ export function createBookkeepingService(deps: {
         if (!context.parties.find((entry) => entry.party.id === partyId)?.isActiveMember) {
           warnings.push("MEMBERSHIP_NOT_ACTIVE");
         }
+      } else if (rule.rule === "new_enrollment") {
+        // Not refused: a course may be paid by the day. Most often, though, it is the second half
+        // of a course being charged as if it were the first.
+        const variant = input[rule.variant] ?? null;
+        const same = (await catalog.listEnrollments(partyId)).some(
+          (row) => row.sourceOperationId && row.courseId === input[rule.course] && row.variant === variant,
+        );
+        if (same) warnings.push("ALREADY_ENROLLED");
       } else if (rule.rule === "held_deposit") {
         const deposits = new Set(
           context.accounts.filter((account) => account.subledgerKind === "deposit").map((account) => account.id),

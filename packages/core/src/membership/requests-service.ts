@@ -22,6 +22,7 @@ import {
   computeTransferReference,
   defaultSeasonYear,
   isMinorOn,
+  requestableCards,
 } from "./cards.ts";
 import {
   decodeBase64File,
@@ -88,7 +89,7 @@ export async function getOrgJoinOfferings(deps: {
     defaultSeasonYear: defaultSeasonYear(cardTypes, on),
     bankTransfer: orgProfile.bankTransfer ?? null,
     legalDocs: orgProfile.legalDocs ?? null,
-    cards: cardTypes.map((c) => ({
+    cards: requestableCards(cardTypes).map((c) => ({
       code: c.code,
       name: c.name,
       description: c.description,
@@ -131,7 +132,7 @@ export async function submitMembershipRequest(deps: {
 
   const orgProfile = await deps.profile.getProfile();
   const on = todayInTimeZone(orgProfile.timeZone, (deps.now ?? Date.now)());
-  const cardTypes = await membership.listCardTypes(true);
+  const cardTypes = requestableCards(await membership.listCardTypes(true));
   const validCodes = new Set(cardTypes.map((c) => c.code));
   const requestedCards = [...new Set(payload.cards)];
   for (const code of requestedCards) {

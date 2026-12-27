@@ -8,6 +8,7 @@ import { Textarea } from "@capp/ui/components/textarea";
 import { createFormHook, createFormHookContexts, useStore } from "@tanstack/react-form";
 import { useHydrated } from "@tanstack/react-router";
 import { type ChangeEvent, type ComponentProps, type FormEvent, type ReactNode, useEffect, useId } from "react";
+import { z } from "zod";
 
 // Every form in the app is a TanStack Form made with `useAppForm`: its state, its validation and
 // its submit button come from here, whatever its fields are.
@@ -26,6 +27,12 @@ type TextFieldProps = {
   ComponentProps<"input">,
   "type" | "autoComplete" | "inputMode" | "placeholder" | "autoFocus" | "disabled" | "max" | "min" | "maxLength"
 >;
+
+/** A number typed in a text field, which holds it as text. */
+export const wholeNumber = (min: number, max: number) =>
+  z.string().refine((text) => /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max, {
+    error: () => m.validation_range({ min, max }),
+  });
 
 type Issue = { code?: string; minimum?: number; maximum?: number; format?: string; message?: string };
 

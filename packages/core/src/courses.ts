@@ -24,6 +24,7 @@ export interface CourseTemplate {
   defaultPriceCode: string | null;
   defaultAccountCode: string;
   variants: CourseVariant[];
+  includedOutings: number;
   active: boolean;
 }
 
@@ -87,19 +88,6 @@ export interface CoursesRepo extends CoursesPort {
     priceCents: number | null;
   }): Promise<boolean>;
   removeUnbilledEnrollment(courseId: string, enrollmentId: string): Promise<boolean>;
-  /** The courses a party is enrolled in. */
-  listEnrollments(partyId: string): Promise<
-    {
-      id: string;
-      courseId: string;
-      courseName: string;
-      startDate: string | null;
-      variant: string | null;
-      variantName: string | null;
-      priceCents: number | null;
-      sourceOperationId: string | null;
-    }[]
-  >;
 }
 
 const optionalCode = z
@@ -132,6 +120,7 @@ export const courseTemplateInput = z.object({
     .refine((rows) => new Set(rows.map((row) => row.code)).size === rows.length, {
       message: "Each variant code may appear only once",
     }),
+  includedOutings: z.number().int().min(0).max(100).default(0),
   active: z.boolean().default(true),
 });
 
@@ -208,6 +197,12 @@ export function createCoursesService({
       const saved = await courses.saveTemplate(input);
       if (!saved) throw new NotFoundError("Course template not found");
       return saved;
+    },
+
+    /** Outings a person has already paid for with a course, and not used yet. */
+    async outingsLeft(partyId: string) {
+      authorize(actor, "courses:read", organization);
+      return (await courses.outingsLeft([partyId]))[partyId] ?? 0;
     },
 
     async listCourses() {

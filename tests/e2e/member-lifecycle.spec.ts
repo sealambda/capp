@@ -108,14 +108,14 @@ test("join request, approval, combined €500 transfer, and federation card regi
   });
 });
 
-test("undecided Patente enrollment, outings, €200 included-outings credit, and €500 transfer", async ({
+test("the Patente in two halves: the first charged from the roster, its outings used, then the second one chosen", async ({
   page,
   suffix,
 }) => {
   const memberName = `Patente ${suffix}`;
   const main = page.getByRole("main");
 
-  await test.step("secretary creates member, records paid cards, and adds unbilled to Patente roster", async () => {
+  await test.step("secretary creates member, records paid cards, and charges the first half from the roster", async () => {
     await signInAs(page, sara, "/org/acme/directory");
     await page.getByRole("button", { name: "Add someone" }).click();
     const dialog = page.getByRole("dialog");
@@ -133,16 +133,6 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
     await page.getByRole("button", { name: "Record" }).click();
     await expect(page).toHaveURL(/\/bookkeeping\/operations\//);
 
-    // €450 initial Patente advance.
-    await openStatement(page, memberName);
-    await page.getByRole("link", { name: "Payment received" }).click();
-    await hydrated(page);
-    await page.getByLabel("Amount (€)").fill("450");
-    await page.getByRole("button", { name: "Bank transfer" }).click();
-    await page.getByRole("button", { name: "Record" }).click();
-    await expect(main.getByText(`Received €450.00 from ${memberName}.`)).toBeVisible();
-
-    // Add unbilled to Patente roster (undecided entro vs oltre).
     await page.goto("/org/acme/courses");
     await hydrated(page);
     const courseItem = main.getByRole("listitem").filter({ hasText: "Patente nautica ottobre 2026" });
@@ -151,12 +141,21 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
     await rosterDialog.getByRole("button", { name: "Add participant" }).click();
     await pickPerson(rosterDialog, "Member", memberName);
     await rosterDialog.getByRole("button", { name: "Add participant" }).click();
-    await expect(
-      rosterDialog.getByRole("listitem").filter({ hasText: memberName }).getByText("Not charged"),
-    ).toBeVisible();
+    // The first half is the same for everyone: "entro" or "oltre" comes later.
+    const line = rosterDialog.getByRole("listitem").filter({ hasText: memberName });
+    await line.getByRole("button", { name: "Charge" }).click();
+    await expect(line.getByText("€450.00")).toBeVisible();
+
+    await openStatement(page, memberName);
+    await page.getByRole("link", { name: "Payment received" }).click();
+    await hydrated(page);
+    await page.getByLabel("Amount (€)").fill("450");
+    await page.getByRole("button", { name: "Bank transfer" }).click();
+    await page.getByRole("button", { name: "Record" }).click();
+    await expect(main.getByText(`Received €450.00 from ${memberName}.`)).toBeVisible();
   });
 
-  await test.step("instructor logs a 3-student outing (€50) and a 1-student outing (€150)", async () => {
+  await test.step("instructor logs an outing with two paying students, and one with the member alone", async () => {
     await signInAs(page, ivo, "/org/acme/bookkeeping/new/outing");
     await page.getByRole("button", { name: "Barca 1" }).click();
     await page.getByRole("button", { name: /Uscita scuola.*€40\.00/ }).click();
@@ -169,8 +168,13 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
       if (idx === 0) await row.getByRole("button", { name: partyOption(name) }).click();
       else await row.getByRole("button", { name: `Add “${name}”` }).click();
     }
+    // Proposed to whoever has outings left, and to nobody else.
+    const included = page.getByRole("checkbox", { name: /Included in their course/ });
+    await expect(included).toHaveCount(1);
+    await expect(included).toBeChecked();
+    await expect(main.getByText("Included outings left: 4")).toBeVisible();
     await page.getByRole("button", { name: "Record" }).click();
-    await expect(main.getByText(/3 on board, €150\.00 charged/)).toBeVisible();
+    await expect(main.getByText(/3 on board, 1 on an outing included in a course; €100\.00 charged/)).toBeVisible();
 
     await page.goto("/org/acme/bookkeeping/new/outing");
     await hydrated(page);
@@ -180,35 +184,35 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
     const solo = page.getByRole("group", { name: "On board 1" });
     await solo.getByLabel("Person").fill(memberName);
     await solo.getByRole("button", { name: partyOption(memberName) }).click();
+    await expect(solo.getByText("Included outings left: 3")).toBeVisible();
+    // Left unticked, it is paid for like any other.
+    await solo.getByRole("checkbox", { name: /Included in their course/ }).uncheck();
     await page.getByRole("button", { name: "Record" }).click();
     await expect(main.getByText(/1 on board, €150\.00 charged/)).toBeVisible();
   });
 
-  await test.step("owner enrolls in Patente Oltre (€1,350) with €200 included credit, applies credit, and records €500 transfer", async () => {
-    await signInAs(page, alice, "/org/acme/bookkeeping/new/course_enrollment");
-    await pickPerson(main, "Member", memberName);
-    await page.getByRole("button", { name: /Patente nautica ottobre 2026/ }).click();
-    await page.getByLabel("Variant").selectOption("oltre_motore_vela");
-    await page.getByLabel("Included credit (€)").fill("200");
+  await test.step("owner charges the second half from the roster, and records a €500 transfer", async () => {
+    await signInAs(page, alice, "/org/acme/courses");
+    const course = main.getByRole("listitem").filter({ hasText: "Patente nautica ottobre 2026" });
+    await course.getByRole("button", { name: "Roster & details" }).click();
+    const line = page.getByRole("dialog").getByRole("listitem").filter({ hasText: memberName });
+    await line.getByRole("link", { name: "New charge" }).click();
+    await hydrated(page);
+    // The person and the course are already chosen.
+    await page.getByRole("button", { name: /oltre 12 miglia/ }).click();
     await page.getByRole("button", { name: "Record" }).click();
     await expect(page).toHaveURL(/\/bookkeeping\/operations\//);
-    await expect(main.getByText(/enrolled in Patente nautica ottobre 2026: €1,350\.00/)).toBeVisible();
+    await expect(main.getByText(/enrolled in Patente nautica ottobre 2026: €550\.00/)).toBeVisible();
 
-    // Apply all available credit (€450 + €200 = €650) against €1,550 open charges -> €900 remaining.
+    // €150 for the outing and €550 for the second half, less €500.
     await openStatement(page, memberName);
-    await expect(main.getByText("Credit not yet used: €650.00")).toBeVisible();
-    await page.getByRole("button", { name: "Use the credit" }).click();
-    await expect(page.getByText("Credit applied")).toBeVisible();
-    await expect(main.getByText("€900.00").first()).toBeVisible();
-
-    // Second €500 bank transfer -> €400 remaining.
     await page.getByRole("link", { name: "Payment received" }).click();
     await hydrated(page);
     await page.getByLabel("Amount (€)").fill("500");
     await page.getByRole("button", { name: "Bank transfer" }).click();
     await page.getByRole("button", { name: "Record" }).click();
     await openStatement(page, memberName);
-    await expect(main.getByText("€400.00").first()).toBeVisible();
+    await expect(main.getByText("€200.00").first()).toBeVisible();
   });
 });
 

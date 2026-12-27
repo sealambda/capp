@@ -1,4 +1,4 @@
-import { coursePrices2026, patenteSampleVariants } from "./courses.ts";
+import { coursePrices2026 } from "./courses.ts";
 import { itAsdAccounts, itSailingCardPrices2026, itSailingCardTypes } from "./it-asd.ts";
 import { sailingPrices2026 } from "./sailing.ts";
 
@@ -6,4 +6,3 @@ import { sailingPrices2026 } from "./sailing.ts";
 export const chartOfAccounts = itAsdAccounts;
 export const prices2026 = [...itSailingCardPrices2026, ...coursePrices2026, ...sailingPrices2026];
 export const sailingCardTypes = itSailingCardTypes;
-export const patenteVariants = patenteSampleVariants;

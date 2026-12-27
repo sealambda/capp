@@ -5,6 +5,7 @@ import { Button } from "@capp/ui/components/button";
 import { Card, CardContent } from "@capp/ui/components/card";
 import { Checkbox } from "@capp/ui/components/checkbox";
 import {
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -301,6 +302,18 @@ function FieldInput({
             );
             break;
           case "boolean":
+            if (name === "included") {
+              control = (
+                <IncludedOuting
+                  orgSlug={orgSlug}
+                  label={label}
+                  partyId={values.party as string | undefined}
+                  value={value as boolean | undefined}
+                  onChange={set}
+                />
+              );
+              break;
+            }
             control = (
               <FieldLabel htmlFor={id}>
                 <FieldRow orientation="horizontal">
@@ -436,6 +449,45 @@ function FieldInput({
         );
       }}
     </form.Field>
+  );
+}
+
+/** Whether someone comes along on an outing their course paid for: asked, and ticked, only while they have one left. */
+function IncludedOuting({
+  orgSlug,
+  label,
+  partyId,
+  value,
+  onChange,
+}: {
+  orgSlug: string;
+  label: string;
+  partyId: string | undefined;
+  value: boolean | undefined;
+  onChange: (included: boolean | undefined) => void;
+}) {
+  const id = useId();
+  const { data: left } = useQuery({
+    ...orpc.courses.outingsLeft.queryOptions({ input: { orgSlug, partyId: partyId ?? "" } }),
+    enabled: Boolean(partyId),
+  });
+  // Proposed while unanswered: a draft keeps its answer, and so does a row that moves up when the one
+  // above goes. Changing the person clears it first, as the picker empties before the next is chosen.
+  useEffect(() => {
+    if (!partyId && value !== undefined) onChange(undefined);
+    else if (partyId && value === undefined && left !== undefined) onChange(left > 0);
+  });
+  if (!partyId || (!left && !value)) return null;
+  return (
+    <FieldLabel htmlFor={id}>
+      <FieldRow orientation="horizontal">
+        <Checkbox id={id} checked={value === true} onCheckedChange={onChange} />
+        <FieldContent>
+          {label}
+          {left !== undefined && <FieldDescription>{m.crs_outings_left({ count: left })}</FieldDescription>}
+        </FieldContent>
+      </FieldRow>
+    </FieldLabel>
   );
 }
 

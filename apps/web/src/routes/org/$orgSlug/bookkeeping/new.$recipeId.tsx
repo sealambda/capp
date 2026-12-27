@@ -13,8 +13,12 @@ import { defaults } from "~/lib/recipe-input.ts";
 // so a recipe added in `@capp/core` gets its form without a line of UI.
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/new/$recipeId")({
-  /** `draft`: reopen a draft in its form. `party`: start with this person already chosen. */
-  validateSearch: z.object({ draft: z.string().optional(), party: z.string().optional() }),
+  /** `draft`: reopen a draft in its form. `party`, `course`: start with these already chosen. */
+  validateSearch: z.object({
+    draft: z.string().optional(),
+    party: z.string().optional(),
+    course: z.string().optional(),
+  }),
   loaderDeps: ({ search }) => ({ draft: search.draft }),
   loader: async ({ context: { queryClient }, params: { orgSlug }, deps }) => {
     await Promise.all([
@@ -71,6 +75,7 @@ function RecordPage() {
   }
   const first = Object.entries(recipe.fields).find(([, field]) => field.type === "party");
   if (search.party && first) initial[first[0]] = search.party;
+  if (search.course && "course" in recipe.fields) initial.course = search.course;
 
   return (
     <>

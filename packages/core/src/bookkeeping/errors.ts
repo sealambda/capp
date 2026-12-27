@@ -44,6 +44,12 @@ export class DuplicateMembershipError extends DomainError {
   }
 }
 
+export class NoOutingsLeftError extends DomainError {
+  constructor(message = "No outing paid for in advance is left") {
+    super("NO_OUTINGS_LEFT", message);
+  }
+}
+
 export class PriceNotFoundError extends DomainError {
   constructor(message = "No price is configured for this item") {
     super("PRICE_NOT_FOUND", message);

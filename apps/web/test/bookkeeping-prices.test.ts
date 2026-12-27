@@ -53,8 +53,8 @@ beforeAll(async () => {
 test("everyone sees the prices, without accounts; owners and admins manage them", async () => {
   for (const client of [alice, sara, ivo, bob]) {
     const prices = await client.bookkeeping.listPrices(acme);
-    // 3 cards + 9 patente + 6 sailing + 4 outing + 2 instructor refund + 3 rental = 27
-    expect(prices).toHaveLength(27);
+    // 3 cards + 3 patente + 6 sailing + 4 outing + 2 instructor refund + 3 rental = 21
+    expect(prices).toHaveLength(21);
     expect(JSON.stringify(prices)).not.toMatch(/4010|2040|accountCode/);
   }
   expect(await priceOf("TESSERA-UISP-2026")).toEqual({

@@ -370,6 +370,7 @@ function RenewDialog({
     description: string | null;
     isBase: boolean;
     requiresMedicalCert: boolean;
+    requestable: boolean;
     priceCents: number | null;
     alreadyHeld: boolean;
     suggestedSeasonYear: number;
@@ -384,7 +385,7 @@ function RenewDialog({
       .map((c) => c.cardType);
   const [seasonYear, setSeasonYear] = useState(defaultYear);
   const heldForYear = heldFor(seasonYear);
-  const available = cardCatalog.filter((c) => !heldForYear.includes(c.code));
+  const available = cardCatalog.filter((c) => (c.isBase || c.requestable) && !heldForYear.includes(c.code));
   const baseCard = cardCatalog.find((c) => c.isBase);
   const baseHeldForYear = Boolean(baseCard && heldForYear.includes(baseCard.code));
   const defaultSelectedFor = (year: number) => {

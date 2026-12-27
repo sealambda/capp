@@ -66,7 +66,7 @@ export const fieldLabel = lookup({
   course: m.bk_field_course,
   variant: m.bk_field_variant,
   price: m.bk_field_price,
-  includedCreditCents: m.bk_field_included_credit,
+  included: m.bk_field_included,
   overrideAmount: m.bk_field_override_amount,
   overrideReason: m.bk_field_override_reason,
   party: m.bk_field_party,
@@ -199,17 +199,18 @@ const summaries = new Map<string, (values: Helpers) => string>(
           options,
         );
       }
-      return m.bk_summary_outing(
-        {
-          date,
-          boat: text("boat"),
-          instructor: text("instructor"),
-          count: String(count),
-          amount: money("chargedCents"),
-          received: money("receivedCents"),
-        },
-        options,
-      );
+      const facts = {
+        date,
+        boat: text("boat"),
+        instructor: text("instructor"),
+        count: String(count),
+        amount: money("chargedCents"),
+        received: money("receivedCents"),
+      };
+      const included = text("included");
+      return included
+        ? m.bk_summary_outing_included({ ...facts, included }, options)
+        : m.bk_summary_outing(facts, options);
     },
     boat_rental: ({ text, money, date, options }: Helpers) =>
       m.bk_summary_boat_rental(

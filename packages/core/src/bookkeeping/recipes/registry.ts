@@ -54,11 +54,12 @@ export const RECIPES: readonly Recipe[] = [
     rules: [{ rule: "unique_membership", party: "member", seasonYear: "seasonYear", cards: "cards" }],
   }),
 
-  // Any course, with optional tenant-configured variants and credit notes; who holds no card is only pointed out.
-  // Version 2: a price is no longer picked by hand, so a draft that holds one has to be looked at again.
+  // Any course, with optional tenant-configured variants; who holds no card is only pointed out. A course
+  // paid in two halves is enrolled in twice: the course's own price first, then the variant chosen later.
+  // Version 3: outings included in a course are counted, no longer a sum of money typed here.
   defineRecipe({
     recipeId: "course_enrollment",
-    version: 2,
+    version: 3,
     module: "activity:courses",
     category: "member_ops",
     fields: {
@@ -68,37 +69,26 @@ export const RECIPES: readonly Recipe[] = [
       date,
       overrideAmount: { ...override.overrideAmount, prominent: true },
       overrideReason: override.overrideReason,
-      includedCreditCents: { type: "money", optional: true, prominent: true },
     },
-    post({ member, course, variant, overrideAmount, includedCreditCents }, book) {
+    post({ member, course, variant, overrideAmount }, book) {
       const { name, defaultAccountCode } = book.course(course);
       // One price says it all (amount, account, shares), whatever is charged in the end.
       const { price, amountCents } = book.courseCost(course, member, variant);
-      const account = price?.defaultAccountCode ?? defaultAccountCode ?? undefined;
       book.charge({
         party: member,
         price,
         amountCents: overrideAmount ?? amountCents,
-        incomeAccount: account,
+        incomeAccount: price?.defaultAccountCode ?? defaultAccountCode ?? undefined,
         routing: "institutional",
         description: name,
         course,
       });
-      // Included credit (e.g. outings bundled into a course) stays with the member as credit.
-      if (includedCreditCents) {
-        if (!account) throw new ValidationError("Course lacks an income account");
-        book.transfer({
-          from: ACCOUNT.receivablesInstitutional,
-          to: account,
-          amountCents: includedCreditCents,
-          kind: "credit_note",
-          party: member,
-          course,
-        });
-      }
     },
     effects: [{ effect: "enrollment", party: "member", course: "course", variant: "variant" }],
-    rules: [{ rule: "active_membership", party: "member" }],
+    rules: [
+      { rule: "active_membership", party: "member" },
+      { rule: "new_enrollment", party: "member", course: "course", variant: "variant" },
+    ],
   }),
 
   defineRecipe({
@@ -157,13 +147,24 @@ export const RECIPES: readonly Recipe[] = [
         uniqueBy: "party",
         optional: true,
         prominent: true,
-        fields: { party, paidCash: { type: "boolean" }, ...override },
+        fields: {
+          party,
+          // Paid for with a course: it takes one of the outings left, and no money.
+          included: { type: "boolean", optional: true },
+          paidCash: { type: "boolean", when: is("included", false) },
+          overrideAmount: { ...override.overrideAmount, when: is("included", false) },
+          overrideReason: override.overrideReason,
+        },
       },
       notes: optionalText,
     },
     post({ date, boat, instructor, reimbursement, reimbursementOverride, participants = [] }, book) {
       const outing = `${book.boat(boat).name} del ${date}`;
-      for (const { party, paidCash, overrideAmount } of participants) {
+      for (const { party, included, paidCash, overrideAmount } of participants) {
+        if (included) {
+          if (paidCash || overrideAmount) throw new ValidationError("An included outing is already paid for");
+          continue;
+        }
         const charge = book.charge({
           party,
           price: book.price("uscita", { headcount: participants.length }),
@@ -188,6 +189,7 @@ export const RECIPES: readonly Recipe[] = [
     effects: [
       { effect: "boat_log", boat: "boat", instructor: "instructor", participants: "participants", notes: "notes" },
     ],
+    rules: [{ rule: "outings_left", participants: "participants" }],
   }),
 
   defineRecipe({

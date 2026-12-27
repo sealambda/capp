@@ -255,7 +255,7 @@ export function createDirectoryService(deps: {
   actor: Actor;
   directory: PartyDirectoryPort & DirectoryAdminPort;
   repo: Pick<BookkeepingRepo, "listAccounts" | "sumPostingsByParty">;
-  courses: Pick<CoursesRepo, "listEnrollments">;
+  courses: Pick<CoursesRepo, "listEnrollments" | "outingsLeft">;
   staff: StaffAccessPort;
   profile: OrgProfilePort;
   crm: CrmRepo;
@@ -463,6 +463,7 @@ export function createDirectoryService(deps: {
       const [
         memberships,
         enrollments,
+        outingsLeft,
         invitation,
         grants,
         certSnapshots,
@@ -475,6 +476,7 @@ export function createDirectoryService(deps: {
       ] = await Promise.all([
         directory.listMemberships(partyId),
         deps.courses.listEnrollments(partyId),
+        deps.courses.outingsLeft([partyId]),
         pendingInvitation(partyId),
         directory.listPartyGrants(partyId),
         directory.listMedicalCertSnapshots(partyId),
@@ -499,6 +501,7 @@ export function createDirectoryService(deps: {
         memberships: memberships.map(({ partyId: _party, ...card }) => card),
         medicalCert,
         enrollments,
+        outingsLeft: outingsLeft[partyId] ?? 0,
         access: accessOf(party, invitation),
         grants,
       };

@@ -38,6 +38,8 @@ export const memCardTypes = sqliteTable(
     description: text("description"),
     isBase: integer("is_base", { mode: "boolean" }).notNull().default(false),
     requiresMedicalCert: integer("requires_medical_cert", { mode: "boolean" }).notNull().default(false),
+    /** Offered when joining and renewing online; off for a card only the staff assign (an instructor's). */
+    requestable: integer("requestable", { mode: "boolean" }).notNull().default(true),
     federationPartyCode: text("federation_party_code"),
     periodEndMonth: integer("period_end_month").notNull(),
     periodEndDay: integer("period_end_day").notNull(),

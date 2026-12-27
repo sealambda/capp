@@ -84,11 +84,29 @@ export interface CourseRef extends ActivityRef {
   defaultPriceCents: number | null;
   defaultAccountCode: string | null;
   variants: CourseVariant[];
+  /** Outings that enrolling pays for in advance, granted once per person. */
+  includedOutings: number;
+}
+
+interface CourseEnrollment {
+  id: string;
+  courseId: string;
+  courseName: string;
+  startDate: string | null;
+  variant: string | null;
+  variantName: string | null;
+  priceCents: number | null;
+  /** The operation that charged it; none yet for a place kept on the roster. */
+  sourceOperationId: string | null;
 }
 
 export interface CoursesPort {
   getCourse(courseId: string): Promise<CourseRef | null>;
   listCourses(): Promise<(CourseRef & { active: boolean })[]>;
+  /** The courses a party is enrolled in: one row per charge, so two for a course paid in two halves. */
+  listEnrollments(partyId: string): Promise<CourseEnrollment[]>;
+  /** Outings paid for in advance and not used yet, by party id; whoever never had any is left out. */
+  outingsLeft(partyIds: string[]): Promise<Record<string, number>>;
 }
 
 /** The dimensions every books view can be narrowed by. */

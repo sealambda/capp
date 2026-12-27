@@ -217,7 +217,7 @@ For every `partyId`:
 
 
 3. **Generalize `course_enrollment` $\to$ support all course types:**
-* `course_enrollment` charges the price of the course or of the chosen variant: licence sessions and types, sailing courses, a day of a course, a price for instructors. Courses have no type of their own.
+* `course_enrollment` charges the price of the course or of the chosen variant: the halves of the licence, sailing courses, a day of a course, a price for instructors. Courses have no type of their own.
 
 
 * Allows any `Party` with an active membership on `date`—including instructors—to enroll as a student.

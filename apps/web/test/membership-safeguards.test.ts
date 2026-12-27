@@ -6,7 +6,7 @@ import { paraglideMiddleware } from "@capp/i18n/server";
 import { createRouterClient } from "@orpc/server";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createAppContext } from "~/server/context.ts";
-import { acme, key, openItems, rows, scalar, signIn } from "./ledger.ts";
+import { acme, key, openItems, postings, rows, scalar, signIn } from "./ledger.ts";
 import { sessionCookie } from "./session.ts";
 
 // What must not happen to people, cards and money when a join form is forged, sent twice, approved
@@ -540,4 +540,43 @@ test("two officers saving different settings at once both keep theirs", async ()
     await alice.memberships.updateClubSettings({ ...acme, bankTransfer: bank });
     expect(JSON.parse(String(await metadata()))).toEqual({ bookkeeping: { bankTransfer: bank } });
   }
+});
+
+test("a card only the staff give: an instructor pays for it, the federation gets it all, nobody can ask for it", async () => {
+  await alice.memberships.createCardType({ ...acme, code: "FORMAZIONE", name: "Card formazione", requestable: false });
+  const { federations } = await alice.bookkeeping.getPickers(acme);
+  const uisp = federations.find((party) => party.code === "UISP")?.id ?? "";
+  await alice.bookkeeping.createPrice({
+    ...acme,
+    code: "FORMAZIONE-2026",
+    name: "Card formazione 2026",
+    tags: ["tessera"],
+    conditions: { cardType: "FORMAZIONE" },
+    defaultAccountCode: "4010",
+    grossAmountCents: 1500,
+    shares: { [uisp]: 1500 },
+    validFrom: "2026-01-01",
+  });
+
+  const offered = (await anyone.publicJoin.getOfferings(acme)).cards.map((card) => card.code);
+  expect(offered).toContain("CLUB");
+  expect(offered).not.toContain("FORMAZIONE");
+  const cards = ["CLUB", "FORMAZIONE"];
+  await expect(join({ cards })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(
+    marco.portal.renewMembership({ ...acme, seasonYear: 2026, cards, idempotencyKey: key() }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+  const { id: instructor } = await person("Istruttrice Formata", { tags: ["instructor"] });
+  const { operation } = await alice.bookkeeping.submitOperation({
+    ...acme,
+    recipeId: "membership",
+    idempotencyKey: key(),
+    input: { member: instructor, date: "2026-12-01", seasonYear: 2026, cards: ["FORMAZIONE"], paidNow: false },
+  });
+  // The club keeps nothing of it, and books nothing as its own.
+  expect(await postings(operation.id)).toEqual([
+    ["1200", 1500],
+    ["2040", -1500],
+  ]);
 });

@@ -15,6 +15,7 @@ const domain = {
   AMOUNT_BELOW_SHARES: m.error_amount_below_shares,
   COMMERCIAL_SHARES: m.error_commercial_shares,
   DUPLICATE_MEMBERSHIP: m.error_duplicate_membership,
+  NO_OUTINGS_LEFT: m.error_no_outings_left,
   DRAFT_OUTDATED: m.error_draft_outdated,
   IDEMPOTENCY_CONFLICT: m.error_idempotency_conflict,
   PERIOD_CLOSED: m.error_period_closed,

@@ -47,6 +47,7 @@ export const cardTypeCreateInput = z.object({
     .transform((v) => (v ? v : null)),
   isBase: z.boolean().default(false),
   requiresMedicalCert: z.boolean().default(false),
+  requestable: z.boolean().default(true),
   federationPartyCode: z
     .string()
     .trim()
@@ -67,6 +68,7 @@ export const cardTypePatchInput = z.object({
   description: z.string().trim().max(300).nullable().optional(),
   isBase: z.boolean().optional(),
   requiresMedicalCert: z.boolean().optional(),
+  requestable: z.boolean().optional(),
   federationPartyCode: z
     .string()
     .trim()

@@ -44,6 +44,8 @@ function stubDeps() {
   const courses = {
     getCourse: async () => null,
     listCourses: async () => [],
+    listEnrollments: async () => [],
+    outingsLeft: async () => ({}),
   } as unknown as CoursesPort;
   const cardTypes = { listCardTypes: async () => [] };
   return { repo, directory, fleet, courses, cardTypes };
@@ -164,7 +166,7 @@ describe("modules", () => {
     await expect(
       service.submit({
         recipeId: "course_enrollment",
-        input: { member: "pty_1", course: "crs_1", price: "VELA-BASE-2026", date: "2026-06-01" },
+        input: { member: "pty_1", course: "crs_1", date: "2026-06-01" },
         idempotencyKey: "key_disabled_1",
       }),
     ).rejects.toThrow(/not enabled/i);

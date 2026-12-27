@@ -56,6 +56,7 @@ export function createMembershipRepo(db: Db, organizationId: string) {
           description: memCardTypes.description,
           isBase: memCardTypes.isBase,
           requiresMedicalCert: memCardTypes.requiresMedicalCert,
+          requestable: memCardTypes.requestable,
           federationPartyCode: memCardTypes.federationPartyCode,
           periodEndMonth: memCardTypes.periodEndMonth,
           periodEndDay: memCardTypes.periodEndDay,
@@ -88,6 +89,7 @@ export function createMembershipRepo(db: Db, organizationId: string) {
           | "description"
           | "isBase"
           | "requiresMedicalCert"
+          | "requestable"
           | "federationPartyCode"
           | "periodEndMonth"
           | "periodEndDay"

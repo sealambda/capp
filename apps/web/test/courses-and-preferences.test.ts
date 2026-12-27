@@ -194,6 +194,35 @@ describe("course templates and instances", () => {
     await expect(charge(bob, enrollment(member), globex)).rejects.toMatchObject(notFound);
   });
 
+  test("a template's included outings are granted on enrolling, and seen by the staff of that club only", async () => {
+    const partyId = await actors.member("Uscite Comprese");
+    const template = await sara.courses.saveTemplate({
+      ...acme,
+      code: "TRE-USCITE",
+      name: "Corso con tre uscite",
+      defaultPriceCode: "VELA-BASE-2026",
+      defaultAccountCode: "4030",
+      includedOutings: 3,
+    });
+    const { course, participants } = await sara.courses.instantiateCourse({
+      ...acme,
+      templateId: template.id,
+      code: "TRE-2026",
+      name: "Corso con tre uscite 2026",
+      startDate: "2026-07-04",
+      participants: [{ partyId }],
+    });
+    // A place kept on the roster grants nothing until it is charged.
+    expect(await ivoClient.courses.outingsLeft({ ...acme, partyId })).toBe(0);
+    const [place] = participants;
+    await sara.courses.chargeParticipant({ ...acme, id: course.id, enrollmentId: place?.id ?? "" });
+    expect(await ivoClient.courses.outingsLeft({ ...acme, partyId })).toBe(3);
+    expect((await sara.directory.getPartyProfile({ ...acme, id: partyId })).outingsLeft).toBe(3);
+
+    await expect(bob.courses.outingsLeft({ ...acme, partyId })).rejects.toMatchObject(forbidden);
+    expect(await bob.courses.outingsLeft({ ...globex, partyId })).toBe(0);
+  });
+
   test("a course takes people of its own club only, each of them once", async () => {
     const stranger = await bob.directory.createParty({
       ...globex,

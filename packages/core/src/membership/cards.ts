@@ -7,6 +7,8 @@ export interface CardTypeRule {
   description: string | null;
   isBase: boolean;
   requiresMedicalCert: boolean;
+  /** Whether people can ask for it themselves; otherwise only the staff give it. */
+  requestable: boolean;
   federationPartyCode: string | null;
   periodEndMonth: number;
   periodEndDay: number;
@@ -14,6 +16,10 @@ export interface CardTypeRule {
   sortOrder: number;
   active: boolean;
 }
+
+/** The cards someone may ask for when joining or renewing: the base one always, as nobody joins without it. */
+export const requestableCards = <T extends Pick<CardTypeRule, "isBase" | "requestable">>(cards: readonly T[]) =>
+  cards.filter((card) => card.isBase || card.requestable);
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 

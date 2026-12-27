@@ -14,7 +14,10 @@ function CoursesPage() {
   const { data } = usePersonal();
   return (
     <>
-      <PageHeader title={m.portal_tab_courses()} />
+      <PageHeader
+        title={m.portal_tab_courses()}
+        description={data.outingsLeft > 0 ? m.crs_outings_left({ count: data.outingsLeft }) : undefined}
+      />
       {data.enrollments.length === 0 ? (
         <Nothing>{m.portal_courses_empty()}</Nothing>
       ) : (

@@ -19,6 +19,8 @@ export const crsCourseTemplates = sqliteTable(
     defaultPriceCode: text("default_price_code"),
     defaultAccountCode: text("default_account_code").notNull(),
     variantsJson: text("variants_json").notNull().default("[]"),
+    /** Outings that enrolling pays for in advance. */
+    includedOutings: integer("included_outings").notNull().default(0),
     pricingTiersJson: text("pricing_tiers_json").notNull().default("[]"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
@@ -70,5 +72,30 @@ export const crsEnrollments = sqliteTable(
   (table) => [
     index("crs_enrollments_organization_id_id_idx").on(table.organizationId, table.id),
     index("crs_enrollments_organization_id_course_id_idx").on(table.organizationId, table.courseId),
+  ],
+);
+
+/**
+ * Outings paid for in advance, counted and never valued: a course adds some (`quantity` 4), an outing
+ * takes one (-1). What someone has left is the sum of their active rows.
+ */
+export const crsOutingCredits = sqliteTable(
+  "crs_outing_credits",
+  {
+    id: id("ocr"),
+    organizationId: organizationId(),
+    partyId: text("party_id")
+      .notNull()
+      .references(() => dirParties.id),
+    /** The course that granted them; none on an outing's own row. */
+    courseId: text("course_id").references(() => crsCourses.id),
+    quantity: integer("quantity").notNull(),
+    sourceOperationId: text("source_operation_id"),
+    status: recordStatus(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("crs_outing_credits_organization_id_id_idx").on(table.organizationId, table.id),
+    index("crs_outing_credits_organization_id_party_id_idx").on(table.organizationId, table.partyId),
   ],
 );

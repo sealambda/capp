@@ -59,6 +59,7 @@ function memoryCoursesRepo(): CoursesRepo {
         defaultPriceCents: values.defaultPriceCents,
         defaultAccountCode: tpl?.defaultAccountCode ?? null,
         variants: tpl?.variants ?? [],
+        includedOutings: tpl?.includedOutings ?? 0,
         participantCount: 0,
       };
       if (id) {
@@ -84,6 +85,7 @@ function memoryCoursesRepo(): CoursesRepo {
         defaultPriceCents: values.defaultPriceCents,
         defaultAccountCode: tpl?.defaultAccountCode ?? null,
         variants: tpl?.variants ?? [],
+        includedOutings: tpl?.includedOutings ?? 0,
         participantCount: participants.length,
       };
       courses.push(created);
@@ -141,6 +143,7 @@ function memoryCoursesRepo(): CoursesRepo {
           priceCents: e.priceCents,
           sourceOperationId: e.sourceOperationId,
         })),
+    outingsLeft: async () => ({}),
     // Helper hook for testing billed refusal:
     __markBilled: (enrollmentId: string) => {
       const found = enrollments.find((e) => e.id === enrollmentId);
@@ -172,6 +175,7 @@ describe("courses service", () => {
         { code: "beginner", name: "Beginner", priceCode: "CLIMB-BEG" },
         { code: "lead", name: "Lead climbing", priceCode: "CLIMB-LEAD" },
       ],
+      includedOutings: 0,
       active: true,
     });
     expect(template.variants).toHaveLength(2);
@@ -183,6 +187,7 @@ describe("courses service", () => {
         defaultPriceCode: null,
         defaultAccountCode: "4030",
         variants: [],
+        includedOutings: 0,
         active: true,
       }),
     ).rejects.toThrow(ConflictError);

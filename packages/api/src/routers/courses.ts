@@ -19,6 +19,7 @@ const templateOutput = z.object({
   defaultPriceCode: z.string().nullable(),
   defaultAccountCode: z.string(),
   variants: z.array(courseVariantSchema),
+  includedOutings: z.number().int(),
   active: z.boolean(),
 });
 
@@ -36,6 +37,7 @@ const courseOutput = z.object({
   defaultPriceCents: z.number().int().nullable(),
   defaultAccountCode: z.string().nullable(),
   variants: z.array(courseVariantSchema),
+  includedOutings: z.number().int(),
   participantCount: z.number().int(),
 });
 
@@ -72,6 +74,13 @@ export const coursesRouter = {
     .input(orgInput.extend(courseTemplateInput.shape))
     .output(templateOutput)
     .handler(({ context, input: { orgSlug: _, ...template } }) => context.courses.saveTemplate(template)),
+
+  /** How many outings a person has already paid for with a course, and not used yet. */
+  outingsLeft: courses
+    .route({ method: "GET", path: `${path}/outings-left/{partyId}`, tags })
+    .input(orgInput.extend({ partyId: z.string().min(1).max(64) }))
+    .output(z.number().int())
+    .handler(({ context, input }) => context.courses.outingsLeft(input.partyId)),
 
   /** Every course instance, past ones included. */
   listCourses: courses

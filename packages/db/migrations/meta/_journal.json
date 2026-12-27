@@ -29,6 +29,13 @@
       "when": 1798057784791,
       "tag": "0003_ledger_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798400793392,
+      "tag": "0004_included_outings_and_requestable_cards",
+      "breakpoints": true
     }
   ]
 }

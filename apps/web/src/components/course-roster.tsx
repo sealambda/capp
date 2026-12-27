@@ -5,9 +5,8 @@ import { Button, buttonVariants } from "@capp/ui/components/button";
 import { Card, CardContent } from "@capp/ui/components/card";
 import { Checkbox } from "@capp/ui/components/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@capp/ui/components/field";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@capp/ui/components/item";
+import { Item, ItemActions, ItemContent, ItemTitle } from "@capp/ui/components/item";
 import { NativeSelectOption } from "@capp/ui/components/native-select";
-import { cn } from "@capp/ui/lib/utils";
 import { useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -45,7 +44,11 @@ export function CourseRosterDialog({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const detail = useQuery(orpc.courses.getCourse.queryOptions({ input: { orgSlug, id: course.id } }));
-  const participants = detail.data?.participants ?? [];
+  // One line per person: a course paid in two halves is two enrolments of theirs.
+  const people = new Map<string, NonNullable<typeof detail.data>["participants"]>();
+  for (const enrollment of detail.data?.participants ?? []) {
+    people.set(enrollment.partyId, [...(people.get(enrollment.partyId) ?? []), enrollment]);
+  }
 
   async function charge(enrollmentId: string) {
     const { warnings } = await client.courses.chargeParticipant({ orgSlug, id: course.id, enrollmentId });
@@ -132,70 +135,86 @@ export function CourseRosterDialog({
           />
         )}
 
-        {participants.length === 0 ? (
+        {people.size === 0 ? (
           <Nothing>{m.dir_none()}</Nothing>
         ) : (
           <ul className="grid gap-2">
-            {participants.map((p) => (
-              <li key={p.id}>
-                <Item variant="outline">
-                  <ItemContent>
-                    <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
-                      <Link
-                        to="/org/$orgSlug/directory/$partyId"
-                        params={{ orgSlug, partyId: p.partyId }}
-                        onClick={onClose}
-                      >
-                        {p.partyName}
-                      </Link>
-                      {(p.variantName || p.variant) && <Badge variant="outline">{p.variantName ?? p.variant}</Badge>}
-                    </ItemTitle>
-                    <ItemDescription className="flex flex-wrap items-center gap-2">
-                      {p.priceCents !== null && <span>{formatCents(p.priceCents)}</span>}
-                      {p.sourceOperationId ? (
-                        <Badge variant="secondary">{m.crs_charged()}</Badge>
-                      ) : (
-                        <Badge variant="outline">{m.crs_unbilled()}</Badge>
-                      )}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    {p.sourceOperationId ? (
-                      <Link
-                        to="/org/$orgSlug/bookkeeping/operations/$opId"
-                        params={{ orgSlug, opId: p.sourceOperationId }}
-                        onClick={onClose}
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
-                      >
-                        <ReceiptText aria-hidden /> {m.crs_charged()}
-                      </Link>
-                    ) : (
-                      canManage && (
-                        <>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={busyId === p.id}
-                            onClick={() => void chargeParticipant(p.id)}
-                          >
-                            {m.crs_charge_action()}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            disabled={busyId === p.id}
-                            aria-label={m.crs_remove_participant()}
-                            onClick={() => void removeParticipant(p.id)}
-                          >
-                            <Trash2 aria-hidden />
-                          </Button>
-                        </>
-                      )
+            {[...people].map(([partyId, rows]) => {
+              const unbilled = rows.find((enrollment) => !enrollment.sourceOperationId);
+              return (
+                <li key={partyId}>
+                  <Item variant="outline">
+                    <ItemContent>
+                      <ItemTitle className={row}>
+                        <Link to="/org/$orgSlug/directory/$partyId" params={{ orgSlug, partyId }} onClick={onClose}>
+                          {rows[0]?.partyName}
+                        </Link>
+                      </ItemTitle>
+                      {rows.map((enrollment) => (
+                        <div
+                          key={enrollment.id}
+                          className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm"
+                        >
+                          {enrollment.variant && (
+                            <Badge variant="outline">{enrollment.variantName ?? enrollment.variant}</Badge>
+                          )}
+                          {enrollment.priceCents !== null && <span>{formatCents(enrollment.priceCents)}</span>}
+                          {enrollment.sourceOperationId ? (
+                            <Link
+                              to="/org/$orgSlug/bookkeeping/operations/$opId"
+                              params={{ orgSlug, opId: enrollment.sourceOperationId }}
+                              onClick={onClose}
+                              className={buttonVariants({ variant: "ghost", size: "sm" })}
+                            >
+                              <ReceiptText aria-hidden /> {m.crs_charged()}
+                            </Link>
+                          ) : (
+                            <Badge variant="outline">{m.crs_unbilled()}</Badge>
+                          )}
+                        </div>
+                      ))}
+                    </ItemContent>
+                    {canManage && (
+                      <ItemActions>
+                        {unbilled ? (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={busyId === unbilled.id}
+                              onClick={() => void chargeParticipant(unbilled.id)}
+                            >
+                              {m.crs_charge_action()}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              disabled={busyId === unbilled.id}
+                              aria-label={m.crs_remove_participant()}
+                              onClick={() => void removeParticipant(unbilled.id)}
+                            >
+                              <Trash2 aria-hidden />
+                            </Button>
+                          </>
+                        ) : (
+                          course.variants.length > 0 && (
+                            <Link
+                              to="/org/$orgSlug/bookkeeping/new/$recipeId"
+                              params={{ orgSlug, recipeId: "course_enrollment" }}
+                              search={{ party: partyId, course: course.id }}
+                              onClick={onClose}
+                              className={buttonVariants({ variant: "outline", size: "sm" })}
+                            >
+                              {m.crs_charge_more()}
+                            </Link>
+                          )
+                        )}
+                      </ItemActions>
                     )}
-                  </ItemActions>
-                </Item>
-              </li>
-            ))}
+                  </Item>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

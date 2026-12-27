@@ -104,7 +104,14 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
           </Collapsible>
         )}
       </Section>
-      <Section title={m.crs_title()}>
+      <Section
+        title={m.crs_title()}
+        action={
+          profile.outingsLeft !== 0 && (
+            <Badge variant="secondary">{m.crs_outings_left({ count: profile.outingsLeft })}</Badge>
+          )
+        }
+      >
         {profile.enrollments.length === 0 ? (
           <Nothing>{m.dir_none()}</Nothing>
         ) : (

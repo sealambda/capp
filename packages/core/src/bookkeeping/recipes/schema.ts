@@ -5,7 +5,7 @@ import type { Book } from "./book.ts";
 // A recipe is the fields a person fills in, and the function that posts them. The fields are data:
 // they build the Zod schema, render the form, and give `post` its input type. What `post` may write is the `Book`; it computes no totals of its own.
 
-/** True when the value at `path` is present (non-empty, non-zero, not false), or equals `is`. */
+/** True when the value at `path` is present (non-empty, non-zero, not false), or equals `is`; a missing one is false. */
 export type Cond = { path: string; is?: string | number | boolean };
 
 type FieldKind =
@@ -99,6 +99,9 @@ type EffectSpec =
 type RuleSpec =
   | { rule: "unique_membership"; party: string; seasonYear: string; cards: string }
   | { rule: "active_membership"; party: string }
+  | { rule: "new_enrollment"; party: string; course: string; variant: string }
+  /** Whoever comes along on an outing a course paid for must have one left. */
+  | { rule: "outings_left"; participants: string }
   | { rule: "held_deposit"; party: string; boat: string; amounts: string[] }
   | { rule: "instructor_monthly_cap"; party: string };
 
@@ -137,7 +140,7 @@ const isPresent = (value: unknown) =>
 
 /** `resolve` reads the value at the condition's path: a sibling field's name. */
 export const holds = (cond: Cond, resolve: (path: string) => unknown) =>
-  cond.is === undefined ? isPresent(resolve(cond.path)) : resolve(cond.path) === cond.is;
+  cond.is === undefined ? isPresent(resolve(cond.path)) : (resolve(cond.path) ?? false) === cond.is;
 
 const id = z.string().min(1).max(64);
 const money = z.number().int().max(1_000_000_000);
@@ -201,7 +204,8 @@ function objectSchema(fields: Record<string, Field>) {
       always(field) ? fieldSchema(field) : fieldSchema(field).optional(),
     ]),
   );
-  return z.object(shape).superRefine((value: Record<string, unknown>, context) => {
+  // Strict: a field a recipe no longer has (or a misspelt one) is refused, never dropped from what gets booked.
+  return z.strictObject(shape).superRefine((value: Record<string, unknown>, context) => {
     for (const [name, field] of Object.entries(fields)) {
       const cond = field.optional ? undefined : (field.requiredWhen ?? field.when);
       if (cond && value[name] === undefined && holds(cond, (path) => value[path])) {

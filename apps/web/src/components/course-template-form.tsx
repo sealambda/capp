@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { MoreDetails, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
 import { InUse } from "~/components/catalog.tsx";
-import { submit, useAppForm } from "~/components/form.tsx";
+import { submit, useAppForm, wholeNumber } from "~/components/form.tsx";
 import { codeFrom } from "~/lib/codes.ts";
 import type { Pickers, Price, Template } from "~/lib/courses.ts";
 import { client } from "~/lib/orpc.ts";
@@ -21,6 +21,7 @@ const templateSchema = z.object({
   defaultPriceCode: z.string(),
   defaultAccountCode: z.string().min(1),
   variants: z.array(courseVariantSchema.extend({ code: z.string(), priceCode: z.string() })),
+  includedOutings: wholeNumber(0, 100),
   active: z.boolean(),
 });
 
@@ -50,6 +51,7 @@ export function TemplateForm({
         name,
         priceCode: priceCode ?? "",
       })),
+      includedOutings: String(template?.includedOutings ?? 0),
       active: template?.active ?? true,
     },
     validators: { onChange: templateSchema },
@@ -61,6 +63,7 @@ export function TemplateForm({
           orgSlug,
           ...(template ? { id: template.id } : {}),
           ...value,
+          includedOutings: Number(value.includedOutings),
           code: template?.code ?? codeFrom(value.name, takenCodes),
           variants: value.variants.map((variant, index) => {
             if (!variant.code) variantCodes[index] = codeFrom(variant.name, variantCodes);
@@ -95,6 +98,17 @@ export function TemplateForm({
         <form.AppField name="defaultPriceCode">
           {(field) => (
             <field.SelectField label={m.crs_default_price()}>{priceOptions(field.state.value)}</field.SelectField>
+          )}
+        </form.AppField>
+        <form.AppField name="includedOutings">
+          {(field) => (
+            <field.TextField
+              label={m.crs_included_outings()}
+              description={m.crs_included_outings_hint()}
+              type="number"
+              min={0}
+              max={100}
+            />
           )}
         </form.AppField>
         <form.AppField name="variants" mode="array">

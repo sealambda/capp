@@ -244,6 +244,8 @@ export const directoryRouter = {
             sourceOperationId: z.string().nullable(),
           }),
         ),
+        /** Outings a course already paid for, and not used yet. */
+        outingsLeft: z.number().int(),
         access,
         /** Who else acts for them in the personal area. */
         grants: z.array(

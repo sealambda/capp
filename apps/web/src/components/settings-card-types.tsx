@@ -14,14 +14,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { showError } from "~/components/bookkeeping.tsx";
-import { submit, useAppForm } from "~/components/form.tsx";
+import { submit, useAppForm, wholeNumber } from "~/components/form.tsx";
 import { codeFrom } from "~/lib/codes.ts";
 import { client, orpc } from "~/lib/orpc.ts";
 
-const wholeNumber = (min: number, max: number) =>
-  z.string().refine((text) => /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max, {
-    error: () => m.validation_range({ min, max }),
-  });
 const cardTypeSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(300),
@@ -31,6 +27,7 @@ const cardTypeSchema = z.object({
   graceDays: wholeNumber(0, 90),
   isBase: z.boolean(),
   requiresMedicalCert: z.boolean(),
+  requestable: z.boolean(),
 });
 
 export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
@@ -57,6 +54,7 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
       graceDays: "0",
       isBase: false,
       requiresMedicalCert: false,
+      requestable: true,
     },
     validators: { onChange: cardTypeSchema },
     onSubmit: async ({ value, formApi }) => {
@@ -159,6 +157,16 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
                     />
                     <span>{m.settings_card_requires_cert()}</span>
                   </label>
+                  {!card.isBase && (
+                    <label htmlFor={`ct-requestable-${card.code}`} className="flex items-center gap-1.5">
+                      <Checkbox
+                        id={`ct-requestable-${card.code}`}
+                        checked={card.requestable}
+                        onCheckedChange={(v) => updateMut.mutate({ orgSlug, code: card.code, requestable: Boolean(v) })}
+                      />
+                      <span>{m.settings_card_requestable()}</span>
+                    </label>
+                  )}
                   <label htmlFor={`ct-active-${card.code}`} className="flex items-center gap-1.5">
                     <Checkbox
                       id={`ct-active-${card.code}`}
@@ -237,6 +245,18 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
                   <label htmlFor="ct-new-cert" className="flex items-center gap-2">
                     <Checkbox id="ct-new-cert" checked={field.state.value} onCheckedChange={field.handleChange} />
                     <span>{m.settings_card_requires_cert()}</span>
+                  </label>
+                )}
+              </form.AppField>
+              <form.AppField name="requestable">
+                {(field) => (
+                  <label htmlFor="ct-new-requestable" className="flex items-center gap-2">
+                    <Checkbox
+                      id="ct-new-requestable"
+                      checked={field.state.value}
+                      onCheckedChange={field.handleChange}
+                    />
+                    <span>{m.settings_card_requestable()}</span>
                   </label>
                 )}
               </form.AppField>
