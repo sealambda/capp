@@ -4,6 +4,7 @@ import type { SeedPrice } from "./types.ts";
 
 const outing = { tags: ["uscita"], defaultAccountCode: "4030", commercialAccountCode: "4110" };
 const rental = { tags: ["noleggio"], defaultAccountCode: "4040", commercialAccountCode: "4110" };
+// The outing form asks "what kind of outing" with these names: they say that, not whose money it is.
 const instructorRefund = { tags: ["rimborso-uscita"], defaultAccountCode: "5010", payableAccountCode: "2010" };
 const people = (count: number) => ({
   code: `USCITA-2026-${count}`,
@@ -19,13 +20,13 @@ export const sailingPrices2026: SeedPrice[] = [
   {
     ...instructorRefund,
     code: "RIMBORSO-USCITA-2026-SCUOLA",
-    name: "Rimborso istruttore 2026, uscita scuola",
+    name: "Uscita scuola",
     grossAmountCents: 4000,
   },
   {
     ...instructorRefund,
     code: "RIMBORSO-USCITA-2026-CROCIERA",
-    name: "Rimborso istruttore 2026, uscita in crociera",
+    name: "Uscita in crociera",
     grossAmountCents: 6000,
   },
   {

@@ -3,24 +3,18 @@ import { Badge } from "@capp/ui/components/badge";
 import { Input } from "@capp/ui/components/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@capp/ui/components/tabs";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageHeader, RouteError } from "~/components/bookkeeping.tsx";
 import { CertPreviewDialog } from "~/components/membership.tsx";
 import { FederationCardsTab, PendingPaymentTab } from "~/components/membership-cards.tsx";
 import { MedicalCertsTab } from "~/components/membership-certs.tsx";
 import { RequestsTab } from "~/components/membership-requests.tsx";
+import { officersOnly } from "~/lib/areas.ts";
 import { orpc } from "~/lib/orpc.ts";
 
 export const Route = createFileRoute("/org/$orgSlug/memberships")({
-  beforeLoad: ({ context: { organization }, params: { orgSlug } }) => {
-    if (organization.role !== "owner" && organization.role !== "admin") {
-      throw redirect({
-        to: "/org/$orgSlug",
-        params: { orgSlug },
-      });
-    }
-  },
+  beforeLoad: officersOnly,
   head: () => ({
     meta: [{ title: `${m.mem_title()} · capp` }],
   }),

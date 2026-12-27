@@ -154,7 +154,7 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
       "chiara.vela@example.com",
     );
     expect(dashboard.addresses).toHaveLength(2);
-    expect(dashboard.identifiers.some((i) => i.kind === "licence")).toBe(true);
+    expect(dashboard.identifiers.some((i) => i.kind === "nautical_licence")).toBe(true);
     expect(dashboard.consents.filter((c) => c.granted)).toHaveLength(3);
 
     // Seeded CRM segments target the right subset with preferred contact emails.

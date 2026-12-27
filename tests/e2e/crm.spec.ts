@@ -5,19 +5,17 @@ test("CRM: custom consent purpose on join form, decoupled preferred email in por
   suffix,
 }) => {
   const main = page.getByRole("main");
-  const purposeCode = `clinic_${suffix.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
   const purposeName = `Clinic alerts ${suffix}`;
   const preferredEmail = `marco.crm.${suffix.toLowerCase()}@example.com`;
   const segmentName = `CRM Base Offer ${suffix}`;
 
   await test.step("officer adds a configurable consent purpose in Settings", async () => {
     await signInAs(page, alice, "/org/acme/settings");
-    const consentsCard = main.locator('[data-slot="card"]', {
-      has: page.getByRole("button", { name: "Add consent purpose" }),
-    });
-    await consentsCard.getByLabel("Code").fill(purposeCode);
-    await consentsCard.getByLabel("Label").fill(purposeName);
-    await consentsCard.getByRole("button", { name: "Add consent purpose" }).click();
+    await page.getByRole("tab", { name: "Sign-ups" }).click();
+    await main.getByRole("button", { name: "Add consent purpose" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Label").fill(purposeName);
+    await dialog.getByRole("button", { name: "Add consent purpose" }).click();
     await expect(main.getByText(purposeName)).toBeVisible();
   });
 
@@ -52,7 +50,7 @@ test("CRM: custom consent purpose on join form, decoupled preferred email in por
     await page.getByLabel("Segment name").fill(segmentName);
     await page.getByRole("button", { name: "Add rule" }).click();
     await page.getByLabel("Rule type 1").selectOption("consent");
-    await page.getByLabel("Consent purpose 1").selectOption(purposeCode);
+    await page.getByLabel("Consent purpose 1").selectOption({ label: purposeName });
     await expect(main.getByText(preferredEmail)).toBeVisible();
     await expect(main.getByText("≠ login")).toBeVisible();
     await page.getByRole("button", { name: "Save segment" }).click();

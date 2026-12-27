@@ -58,7 +58,7 @@ bucket, stop the server and delete `apps/web/.wrangler`.
    | Role                | In Bookkeeping and the Directory                                                                                                                      |
    | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
    | Owner (treasurer)   | Records and cancels anything, pays instructors and suppliers, the books and exports, reconciles, sets prices, closes a year, deletes the organization |
-   | Admin (secretary)   | Records member operations and outings, keeps the directory, boats and courses, invites members and auditors; treasury waits for the treasurer         |
+   | Admin (secretary)   | Records member operations and outings, keeps the directory, boats, courses and prices, invites members and auditors; treasury waits for the treasurer |
    | Member (instructor) | Records their own outings and sees their own balance; anything about members waits for confirmation                                                   |
    | Auditor             | Reads everything, the books and exports included; changes nothing                                                                                     |
 

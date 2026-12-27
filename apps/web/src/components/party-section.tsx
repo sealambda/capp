@@ -23,7 +23,7 @@ export function Line({ title, note, children }: { title: ReactNode; note?: React
           <ItemTitle className={row}>{title}</ItemTitle>
           {note && <ItemDescription>{note}</ItemDescription>}
         </ItemContent>
-        {children && <ItemActions className="text-sm">{children}</ItemActions>}
+        {children && <ItemActions className="flex-wrap text-sm">{children}</ItemActions>}
       </Item>
     </li>
   );
@@ -31,10 +31,13 @@ export function Line({ title, note, children }: { title: ReactNode; note?: React
 
 export const lines = "grid gap-2";
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="grid gap-3">
-      <h2 className="font-medium">{title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );

@@ -1,4 +1,4 @@
-import { formatCents } from "@capp/i18n/bookkeeping";
+import { formatCents, formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
 import { Card, CardContent } from "@capp/ui/components/card";
@@ -13,12 +13,12 @@ import { z } from "zod";
 import { MoneyField, showError, showWarnings, today, useRefreshBooks } from "~/components/bookkeeping.tsx";
 import { newParticipant, ParticipantFields, participantSchema } from "~/components/course-participant.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
+import { codeFrom } from "~/lib/codes.ts";
 import { courseCents, type Price, type Template } from "~/lib/courses.ts";
 import { client } from "~/lib/orpc.ts";
 
 const instantiateSchema = z.object({
   templateId: z.string(),
-  code: z.string().trim().min(1).max(32),
   name: z.string().trim().min(1).max(120),
   startDate: z.string(),
   defaultPriceCents: z.number().optional(),
@@ -26,22 +26,22 @@ const instantiateSchema = z.object({
   chargeNow: z.boolean(),
 });
 
-/** The code and the name an edition of `template` starts with. */
-const suggested = (template: Template | undefined, date: string) => ({
-  code: template ? `${template.code}-${date.slice(0, 7)}` : "",
-  name: template ? `${template.name} ${date.slice(0, 7)}` : "",
-});
+/** The name an edition of `template` starts with. */
+const suggestedName = (template: Template | undefined, date: string) =>
+  template ? `${template.name} ${formatDay(date, { month: "long", year: "numeric" })}` : "";
 
 export function InstantiateCourseForm({
   orgSlug,
   templates,
   initialTemplate,
+  takenCodes,
   prices,
   onDone,
 }: {
   orgSlug: string;
   templates: Template[];
   initialTemplate: Template | undefined;
+  takenCodes: string[];
   prices: Price[];
   onDone: () => void;
 }) {
@@ -50,7 +50,7 @@ export function InstantiateCourseForm({
   const form = useAppForm({
     defaultValues: {
       templateId: initialTemplate?.id ?? "",
-      ...suggested(initialTemplate, today()),
+      name: suggestedName(initialTemplate, today()),
       startDate: today(),
       participants: [],
       chargeNow: false,
@@ -61,7 +61,7 @@ export function InstantiateCourseForm({
         const { course: created, participants: enrolled } = await client.courses.instantiateCourse({
           orgSlug,
           templateId: value.templateId,
-          code: value.code,
+          code: codeFrom(value.name, takenCodes),
           name: value.name,
           startDate: value.startDate || null,
           defaultPriceCents: course.defaultPriceCents,
@@ -116,9 +116,7 @@ export function InstantiateCourseForm({
                 participants.map((row) => ({ ...row, variant: "" })),
               );
               if (!next) return;
-              const { code, name } = suggested(next, date || today());
-              form.setFieldValue("code", code);
-              form.setFieldValue("name", name);
+              form.setFieldValue("name", suggestedName(next, date || today()));
             },
           }}
         >
@@ -128,18 +126,14 @@ export function InstantiateCourseForm({
               {templates.map((row) => (
                 <NativeSelectOption key={row.id} value={row.id}>
                   {row.name}
-                  {row.variants.length > 0 ? ` (${m.crs_variants_count({ count: String(row.variants.length) })})` : ""}
                 </NativeSelectOption>
               ))}
             </field.SelectField>
           )}
         </form.AppField>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <form.AppField name="startDate">
-            {(field) => <field.TextField label={m.crs_start()} type="date" />}
-          </form.AppField>
-          <form.AppField name="code">{(field) => <field.TextField label={m.dir_code()} />}</form.AppField>
-        </div>
+        <form.AppField name="startDate">
+          {(field) => <field.TextField label={m.crs_start()} type="date" />}
+        </form.AppField>
         <form.AppField name="name">{(field) => <field.TextField label={m.name_label()} />}</form.AppField>
         {variants.length === 0 && (
           <form.AppField name="defaultPriceCents">

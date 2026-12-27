@@ -50,8 +50,8 @@ This specification extends Documents 1–4 (`01-architecture-and-boundaries.md` 
       fiscal.tsx               # Cash Rendiconto + Registro IVA minori (L. 398/1991)
   directory/
     index.tsx                  # Tabs: Soci | Staff | Clienti | Fornitori & Enti | Barche & Corsi
-    $partyId.tsx               # Unified profile: Anagrafica, Tessere & Corsi, Situazione Contabile, Accesso Dashboard
-  settings/                    # Org fiscal profile/tags, fiscal period close (prices have their own tab: `/org/$orgSlug/prices`)
+    $partyId.tsx               # Unified profile: Situazione contabile, Anagrafica, Documenti e corsi, Accesso dashboard
+  settings/                    # Org fiscal profile/tags, fiscal period close, card types, prices (`/org/$orgSlug/settings/prices`), sign-ups, access
 
 ```
 

@@ -25,8 +25,7 @@ import { Route as OrgOrgSlugCoursesRouteImport } from './routes/org/$orgSlug/cou
 import { Route as OrgOrgSlugFleetRouteImport } from './routes/org/$orgSlug/fleet'
 import { Route as OrgOrgSlugMeRouteRouteImport } from './routes/org/$orgSlug/me/route'
 import { Route as OrgOrgSlugMembershipsRouteImport } from './routes/org/$orgSlug/memberships'
-import { Route as OrgOrgSlugPricesRouteImport } from './routes/org/$orgSlug/prices'
-import { Route as OrgOrgSlugSettingsRouteImport } from './routes/org/$orgSlug/settings'
+import { Route as OrgOrgSlugSettingsRouteRouteImport } from './routes/org/$orgSlug/settings/route'
 import { Route as OrgOrgSlugBookkeepingIndexRouteImport } from './routes/org/$orgSlug/bookkeeping/index'
 import { Route as OrgOrgSlugBookkeepingBooksRouteRouteImport } from './routes/org/$orgSlug/bookkeeping/books/route'
 import { Route as OrgOrgSlugBookkeepingInboxRouteImport } from './routes/org/$orgSlug/bookkeeping/inbox'
@@ -38,6 +37,11 @@ import { Route as OrgOrgSlugMeCertificatesRouteImport } from './routes/org/$orgS
 import { Route as OrgOrgSlugMeCoursesRouteImport } from './routes/org/$orgSlug/me/courses'
 import { Route as OrgOrgSlugMePaymentsRouteImport } from './routes/org/$orgSlug/me/payments'
 import { Route as OrgOrgSlugMeProfileRouteImport } from './routes/org/$orgSlug/me/profile'
+import { Route as OrgOrgSlugSettingsIndexRouteImport } from './routes/org/$orgSlug/settings/index'
+import { Route as OrgOrgSlugSettingsAccessRouteImport } from './routes/org/$orgSlug/settings/access'
+import { Route as OrgOrgSlugSettingsCardsRouteImport } from './routes/org/$orgSlug/settings/cards'
+import { Route as OrgOrgSlugSettingsJoinRouteImport } from './routes/org/$orgSlug/settings/join'
+import { Route as OrgOrgSlugSettingsPricesRouteImport } from './routes/org/$orgSlug/settings/prices'
 import { Route as OrgOrgSlugBookkeepingBooksIndexRouteImport } from './routes/org/$orgSlug/bookkeeping/books/index'
 import { Route as OrgOrgSlugBookkeepingBooksBalanceSheetRouteImport } from './routes/org/$orgSlug/bookkeeping/books/balance-sheet'
 import { Route as OrgOrgSlugBookkeepingBooksFiscalRouteImport } from './routes/org/$orgSlug/bookkeeping/books/fiscal'
@@ -129,12 +133,7 @@ const OrgOrgSlugMembershipsRoute = OrgOrgSlugMembershipsRouteImport.update({
   path: '/memberships',
   getParentRoute: () => OrgOrgSlugRouteRoute,
 } as any)
-const OrgOrgSlugPricesRoute = OrgOrgSlugPricesRouteImport.update({
-  id: '/prices',
-  path: '/prices',
-  getParentRoute: () => OrgOrgSlugRouteRoute,
-} as any)
-const OrgOrgSlugSettingsRoute = OrgOrgSlugSettingsRouteImport.update({
+const OrgOrgSlugSettingsRouteRoute = OrgOrgSlugSettingsRouteRouteImport.update({
   id: '/settings',
   path: '/settings',
   getParentRoute: () => OrgOrgSlugRouteRoute,
@@ -201,6 +200,33 @@ const OrgOrgSlugMeProfileRoute = OrgOrgSlugMeProfileRouteImport.update({
   path: '/profile',
   getParentRoute: () => OrgOrgSlugMeRouteRoute,
 } as any)
+const OrgOrgSlugSettingsIndexRoute = OrgOrgSlugSettingsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => OrgOrgSlugSettingsRouteRoute,
+} as any)
+const OrgOrgSlugSettingsAccessRoute =
+  OrgOrgSlugSettingsAccessRouteImport.update({
+    id: '/access',
+    path: '/access',
+    getParentRoute: () => OrgOrgSlugSettingsRouteRoute,
+  } as any)
+const OrgOrgSlugSettingsCardsRoute = OrgOrgSlugSettingsCardsRouteImport.update({
+  id: '/cards',
+  path: '/cards',
+  getParentRoute: () => OrgOrgSlugSettingsRouteRoute,
+} as any)
+const OrgOrgSlugSettingsJoinRoute = OrgOrgSlugSettingsJoinRouteImport.update({
+  id: '/join',
+  path: '/join',
+  getParentRoute: () => OrgOrgSlugSettingsRouteRoute,
+} as any)
+const OrgOrgSlugSettingsPricesRoute =
+  OrgOrgSlugSettingsPricesRouteImport.update({
+    id: '/prices',
+    path: '/prices',
+    getParentRoute: () => OrgOrgSlugSettingsRouteRoute,
+  } as any)
 const OrgOrgSlugBookkeepingBooksIndexRoute =
   OrgOrgSlugBookkeepingBooksIndexRouteImport.update({
     id: '/',
@@ -272,14 +298,13 @@ export interface FileRoutesByFullPath {
   '/auth/verify-email': typeof AuthVerifyEmailRoute
   '/join/$orgSlug': typeof JoinOrgSlugRoute
   '/org/$orgSlug/me': typeof OrgOrgSlugMeRouteRouteWithChildren
+  '/org/$orgSlug/settings': typeof OrgOrgSlugSettingsRouteRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rest/$': typeof ApiRestSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/org/$orgSlug/courses': typeof OrgOrgSlugCoursesRoute
   '/org/$orgSlug/fleet': typeof OrgOrgSlugFleetRoute
   '/org/$orgSlug/memberships': typeof OrgOrgSlugMembershipsRoute
-  '/org/$orgSlug/prices': typeof OrgOrgSlugPricesRoute
-  '/org/$orgSlug/settings': typeof OrgOrgSlugSettingsRoute
   '/org/$orgSlug/': typeof OrgOrgSlugIndexRoute
   '/org/$orgSlug/bookkeeping/books': typeof OrgOrgSlugBookkeepingBooksRouteRouteWithChildren
   '/org/$orgSlug/bookkeeping/inbox': typeof OrgOrgSlugBookkeepingInboxRoute
@@ -289,9 +314,14 @@ export interface FileRoutesByFullPath {
   '/org/$orgSlug/me/courses': typeof OrgOrgSlugMeCoursesRoute
   '/org/$orgSlug/me/payments': typeof OrgOrgSlugMePaymentsRoute
   '/org/$orgSlug/me/profile': typeof OrgOrgSlugMeProfileRoute
+  '/org/$orgSlug/settings/access': typeof OrgOrgSlugSettingsAccessRoute
+  '/org/$orgSlug/settings/cards': typeof OrgOrgSlugSettingsCardsRoute
+  '/org/$orgSlug/settings/join': typeof OrgOrgSlugSettingsJoinRoute
+  '/org/$orgSlug/settings/prices': typeof OrgOrgSlugSettingsPricesRoute
   '/org/$orgSlug/bookkeeping/': typeof OrgOrgSlugBookkeepingIndexRoute
   '/org/$orgSlug/directory/': typeof OrgOrgSlugDirectoryIndexRoute
   '/org/$orgSlug/me/': typeof OrgOrgSlugMeIndexRoute
+  '/org/$orgSlug/settings/': typeof OrgOrgSlugSettingsIndexRoute
   '/org/$orgSlug/bookkeeping/books/balance-sheet': typeof OrgOrgSlugBookkeepingBooksBalanceSheetRoute
   '/org/$orgSlug/bookkeeping/books/fiscal': typeof OrgOrgSlugBookkeepingBooksFiscalRoute
   '/org/$orgSlug/bookkeeping/books/journal': typeof OrgOrgSlugBookkeepingBooksJournalRoute
@@ -317,8 +347,6 @@ export interface FileRoutesByTo {
   '/org/$orgSlug/courses': typeof OrgOrgSlugCoursesRoute
   '/org/$orgSlug/fleet': typeof OrgOrgSlugFleetRoute
   '/org/$orgSlug/memberships': typeof OrgOrgSlugMembershipsRoute
-  '/org/$orgSlug/prices': typeof OrgOrgSlugPricesRoute
-  '/org/$orgSlug/settings': typeof OrgOrgSlugSettingsRoute
   '/org/$orgSlug': typeof OrgOrgSlugIndexRoute
   '/org/$orgSlug/bookkeeping/inbox': typeof OrgOrgSlugBookkeepingInboxRoute
   '/org/$orgSlug/directory/$partyId': typeof OrgOrgSlugDirectoryPartyIdRoute
@@ -327,9 +355,14 @@ export interface FileRoutesByTo {
   '/org/$orgSlug/me/courses': typeof OrgOrgSlugMeCoursesRoute
   '/org/$orgSlug/me/payments': typeof OrgOrgSlugMePaymentsRoute
   '/org/$orgSlug/me/profile': typeof OrgOrgSlugMeProfileRoute
+  '/org/$orgSlug/settings/access': typeof OrgOrgSlugSettingsAccessRoute
+  '/org/$orgSlug/settings/cards': typeof OrgOrgSlugSettingsCardsRoute
+  '/org/$orgSlug/settings/join': typeof OrgOrgSlugSettingsJoinRoute
+  '/org/$orgSlug/settings/prices': typeof OrgOrgSlugSettingsPricesRoute
   '/org/$orgSlug/bookkeeping': typeof OrgOrgSlugBookkeepingIndexRoute
   '/org/$orgSlug/directory': typeof OrgOrgSlugDirectoryIndexRoute
   '/org/$orgSlug/me': typeof OrgOrgSlugMeIndexRoute
+  '/org/$orgSlug/settings': typeof OrgOrgSlugSettingsIndexRoute
   '/org/$orgSlug/bookkeeping/books/balance-sheet': typeof OrgOrgSlugBookkeepingBooksBalanceSheetRoute
   '/org/$orgSlug/bookkeeping/books/fiscal': typeof OrgOrgSlugBookkeepingBooksFiscalRoute
   '/org/$orgSlug/bookkeeping/books/journal': typeof OrgOrgSlugBookkeepingBooksJournalRoute
@@ -352,14 +385,13 @@ export interface FileRoutesById {
   '/auth/verify-email': typeof AuthVerifyEmailRoute
   '/join/$orgSlug': typeof JoinOrgSlugRoute
   '/org/$orgSlug/me': typeof OrgOrgSlugMeRouteRouteWithChildren
+  '/org/$orgSlug/settings': typeof OrgOrgSlugSettingsRouteRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rest/$': typeof ApiRestSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/org/$orgSlug/courses': typeof OrgOrgSlugCoursesRoute
   '/org/$orgSlug/fleet': typeof OrgOrgSlugFleetRoute
   '/org/$orgSlug/memberships': typeof OrgOrgSlugMembershipsRoute
-  '/org/$orgSlug/prices': typeof OrgOrgSlugPricesRoute
-  '/org/$orgSlug/settings': typeof OrgOrgSlugSettingsRoute
   '/org/$orgSlug/': typeof OrgOrgSlugIndexRoute
   '/org/$orgSlug/bookkeeping/books': typeof OrgOrgSlugBookkeepingBooksRouteRouteWithChildren
   '/org/$orgSlug/bookkeeping/inbox': typeof OrgOrgSlugBookkeepingInboxRoute
@@ -369,9 +401,14 @@ export interface FileRoutesById {
   '/org/$orgSlug/me/courses': typeof OrgOrgSlugMeCoursesRoute
   '/org/$orgSlug/me/payments': typeof OrgOrgSlugMePaymentsRoute
   '/org/$orgSlug/me/profile': typeof OrgOrgSlugMeProfileRoute
+  '/org/$orgSlug/settings/access': typeof OrgOrgSlugSettingsAccessRoute
+  '/org/$orgSlug/settings/cards': typeof OrgOrgSlugSettingsCardsRoute
+  '/org/$orgSlug/settings/join': typeof OrgOrgSlugSettingsJoinRoute
+  '/org/$orgSlug/settings/prices': typeof OrgOrgSlugSettingsPricesRoute
   '/org/$orgSlug/bookkeeping/': typeof OrgOrgSlugBookkeepingIndexRoute
   '/org/$orgSlug/directory/': typeof OrgOrgSlugDirectoryIndexRoute
   '/org/$orgSlug/me/': typeof OrgOrgSlugMeIndexRoute
+  '/org/$orgSlug/settings/': typeof OrgOrgSlugSettingsIndexRoute
   '/org/$orgSlug/bookkeeping/books/balance-sheet': typeof OrgOrgSlugBookkeepingBooksBalanceSheetRoute
   '/org/$orgSlug/bookkeeping/books/fiscal': typeof OrgOrgSlugBookkeepingBooksFiscalRoute
   '/org/$orgSlug/bookkeeping/books/journal': typeof OrgOrgSlugBookkeepingBooksJournalRoute
@@ -395,14 +432,13 @@ export interface FileRouteTypes {
     | '/auth/verify-email'
     | '/join/$orgSlug'
     | '/org/$orgSlug/me'
+    | '/org/$orgSlug/settings'
     | '/api/auth/$'
     | '/api/rest/$'
     | '/api/rpc/$'
     | '/org/$orgSlug/courses'
     | '/org/$orgSlug/fleet'
     | '/org/$orgSlug/memberships'
-    | '/org/$orgSlug/prices'
-    | '/org/$orgSlug/settings'
     | '/org/$orgSlug/'
     | '/org/$orgSlug/bookkeeping/books'
     | '/org/$orgSlug/bookkeeping/inbox'
@@ -412,9 +448,14 @@ export interface FileRouteTypes {
     | '/org/$orgSlug/me/courses'
     | '/org/$orgSlug/me/payments'
     | '/org/$orgSlug/me/profile'
+    | '/org/$orgSlug/settings/access'
+    | '/org/$orgSlug/settings/cards'
+    | '/org/$orgSlug/settings/join'
+    | '/org/$orgSlug/settings/prices'
     | '/org/$orgSlug/bookkeeping/'
     | '/org/$orgSlug/directory/'
     | '/org/$orgSlug/me/'
+    | '/org/$orgSlug/settings/'
     | '/org/$orgSlug/bookkeeping/books/balance-sheet'
     | '/org/$orgSlug/bookkeeping/books/fiscal'
     | '/org/$orgSlug/bookkeeping/books/journal'
@@ -440,8 +481,6 @@ export interface FileRouteTypes {
     | '/org/$orgSlug/courses'
     | '/org/$orgSlug/fleet'
     | '/org/$orgSlug/memberships'
-    | '/org/$orgSlug/prices'
-    | '/org/$orgSlug/settings'
     | '/org/$orgSlug'
     | '/org/$orgSlug/bookkeeping/inbox'
     | '/org/$orgSlug/directory/$partyId'
@@ -450,9 +489,14 @@ export interface FileRouteTypes {
     | '/org/$orgSlug/me/courses'
     | '/org/$orgSlug/me/payments'
     | '/org/$orgSlug/me/profile'
+    | '/org/$orgSlug/settings/access'
+    | '/org/$orgSlug/settings/cards'
+    | '/org/$orgSlug/settings/join'
+    | '/org/$orgSlug/settings/prices'
     | '/org/$orgSlug/bookkeeping'
     | '/org/$orgSlug/directory'
     | '/org/$orgSlug/me'
+    | '/org/$orgSlug/settings'
     | '/org/$orgSlug/bookkeeping/books/balance-sheet'
     | '/org/$orgSlug/bookkeeping/books/fiscal'
     | '/org/$orgSlug/bookkeeping/books/journal'
@@ -474,14 +518,13 @@ export interface FileRouteTypes {
     | '/auth/verify-email'
     | '/join/$orgSlug'
     | '/org/$orgSlug/me'
+    | '/org/$orgSlug/settings'
     | '/api/auth/$'
     | '/api/rest/$'
     | '/api/rpc/$'
     | '/org/$orgSlug/courses'
     | '/org/$orgSlug/fleet'
     | '/org/$orgSlug/memberships'
-    | '/org/$orgSlug/prices'
-    | '/org/$orgSlug/settings'
     | '/org/$orgSlug/'
     | '/org/$orgSlug/bookkeeping/books'
     | '/org/$orgSlug/bookkeeping/inbox'
@@ -491,9 +534,14 @@ export interface FileRouteTypes {
     | '/org/$orgSlug/me/courses'
     | '/org/$orgSlug/me/payments'
     | '/org/$orgSlug/me/profile'
+    | '/org/$orgSlug/settings/access'
+    | '/org/$orgSlug/settings/cards'
+    | '/org/$orgSlug/settings/join'
+    | '/org/$orgSlug/settings/prices'
     | '/org/$orgSlug/bookkeeping/'
     | '/org/$orgSlug/directory/'
     | '/org/$orgSlug/me/'
+    | '/org/$orgSlug/settings/'
     | '/org/$orgSlug/bookkeeping/books/balance-sheet'
     | '/org/$orgSlug/bookkeeping/books/fiscal'
     | '/org/$orgSlug/bookkeeping/books/journal'
@@ -634,18 +682,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgOrgSlugMembershipsRouteImport
       parentRoute: typeof OrgOrgSlugRouteRoute
     }
-    '/org/$orgSlug/prices': {
-      id: '/org/$orgSlug/prices'
-      path: '/prices'
-      fullPath: '/org/$orgSlug/prices'
-      preLoaderRoute: typeof OrgOrgSlugPricesRouteImport
-      parentRoute: typeof OrgOrgSlugRouteRoute
-    }
     '/org/$orgSlug/settings': {
       id: '/org/$orgSlug/settings'
       path: '/settings'
       fullPath: '/org/$orgSlug/settings'
-      preLoaderRoute: typeof OrgOrgSlugSettingsRouteImport
+      preLoaderRoute: typeof OrgOrgSlugSettingsRouteRouteImport
       parentRoute: typeof OrgOrgSlugRouteRoute
     }
     '/org/$orgSlug/bookkeeping/': {
@@ -724,6 +765,41 @@ declare module '@tanstack/react-router' {
       fullPath: '/org/$orgSlug/me/profile'
       preLoaderRoute: typeof OrgOrgSlugMeProfileRouteImport
       parentRoute: typeof OrgOrgSlugMeRouteRoute
+    }
+    '/org/$orgSlug/settings/': {
+      id: '/org/$orgSlug/settings/'
+      path: '/'
+      fullPath: '/org/$orgSlug/settings/'
+      preLoaderRoute: typeof OrgOrgSlugSettingsIndexRouteImport
+      parentRoute: typeof OrgOrgSlugSettingsRouteRoute
+    }
+    '/org/$orgSlug/settings/access': {
+      id: '/org/$orgSlug/settings/access'
+      path: '/access'
+      fullPath: '/org/$orgSlug/settings/access'
+      preLoaderRoute: typeof OrgOrgSlugSettingsAccessRouteImport
+      parentRoute: typeof OrgOrgSlugSettingsRouteRoute
+    }
+    '/org/$orgSlug/settings/cards': {
+      id: '/org/$orgSlug/settings/cards'
+      path: '/cards'
+      fullPath: '/org/$orgSlug/settings/cards'
+      preLoaderRoute: typeof OrgOrgSlugSettingsCardsRouteImport
+      parentRoute: typeof OrgOrgSlugSettingsRouteRoute
+    }
+    '/org/$orgSlug/settings/join': {
+      id: '/org/$orgSlug/settings/join'
+      path: '/join'
+      fullPath: '/org/$orgSlug/settings/join'
+      preLoaderRoute: typeof OrgOrgSlugSettingsJoinRouteImport
+      parentRoute: typeof OrgOrgSlugSettingsRouteRoute
+    }
+    '/org/$orgSlug/settings/prices': {
+      id: '/org/$orgSlug/settings/prices'
+      path: '/prices'
+      fullPath: '/org/$orgSlug/settings/prices'
+      preLoaderRoute: typeof OrgOrgSlugSettingsPricesRouteImport
+      parentRoute: typeof OrgOrgSlugSettingsRouteRoute
     }
     '/org/$orgSlug/bookkeeping/books/': {
       id: '/org/$orgSlug/bookkeeping/books/'
@@ -817,6 +893,28 @@ const OrgOrgSlugMeRouteRouteChildren: OrgOrgSlugMeRouteRouteChildren = {
 const OrgOrgSlugMeRouteRouteWithChildren =
   OrgOrgSlugMeRouteRoute._addFileChildren(OrgOrgSlugMeRouteRouteChildren)
 
+interface OrgOrgSlugSettingsRouteRouteChildren {
+  OrgOrgSlugSettingsAccessRoute: typeof OrgOrgSlugSettingsAccessRoute
+  OrgOrgSlugSettingsCardsRoute: typeof OrgOrgSlugSettingsCardsRoute
+  OrgOrgSlugSettingsJoinRoute: typeof OrgOrgSlugSettingsJoinRoute
+  OrgOrgSlugSettingsPricesRoute: typeof OrgOrgSlugSettingsPricesRoute
+  OrgOrgSlugSettingsIndexRoute: typeof OrgOrgSlugSettingsIndexRoute
+}
+
+const OrgOrgSlugSettingsRouteRouteChildren: OrgOrgSlugSettingsRouteRouteChildren =
+  {
+    OrgOrgSlugSettingsAccessRoute: OrgOrgSlugSettingsAccessRoute,
+    OrgOrgSlugSettingsCardsRoute: OrgOrgSlugSettingsCardsRoute,
+    OrgOrgSlugSettingsJoinRoute: OrgOrgSlugSettingsJoinRoute,
+    OrgOrgSlugSettingsPricesRoute: OrgOrgSlugSettingsPricesRoute,
+    OrgOrgSlugSettingsIndexRoute: OrgOrgSlugSettingsIndexRoute,
+  }
+
+const OrgOrgSlugSettingsRouteRouteWithChildren =
+  OrgOrgSlugSettingsRouteRoute._addFileChildren(
+    OrgOrgSlugSettingsRouteRouteChildren,
+  )
+
 interface OrgOrgSlugBookkeepingBooksRouteRouteChildren {
   OrgOrgSlugBookkeepingBooksBalanceSheetRoute: typeof OrgOrgSlugBookkeepingBooksBalanceSheetRoute
   OrgOrgSlugBookkeepingBooksFiscalRoute: typeof OrgOrgSlugBookkeepingBooksFiscalRoute
@@ -851,11 +949,10 @@ const OrgOrgSlugBookkeepingBooksRouteRouteWithChildren =
 
 interface OrgOrgSlugRouteRouteChildren {
   OrgOrgSlugMeRouteRoute: typeof OrgOrgSlugMeRouteRouteWithChildren
+  OrgOrgSlugSettingsRouteRoute: typeof OrgOrgSlugSettingsRouteRouteWithChildren
   OrgOrgSlugCoursesRoute: typeof OrgOrgSlugCoursesRoute
   OrgOrgSlugFleetRoute: typeof OrgOrgSlugFleetRoute
   OrgOrgSlugMembershipsRoute: typeof OrgOrgSlugMembershipsRoute
-  OrgOrgSlugPricesRoute: typeof OrgOrgSlugPricesRoute
-  OrgOrgSlugSettingsRoute: typeof OrgOrgSlugSettingsRoute
   OrgOrgSlugIndexRoute: typeof OrgOrgSlugIndexRoute
   OrgOrgSlugBookkeepingBooksRouteRoute: typeof OrgOrgSlugBookkeepingBooksRouteRouteWithChildren
   OrgOrgSlugBookkeepingInboxRoute: typeof OrgOrgSlugBookkeepingInboxRoute
@@ -870,11 +967,10 @@ interface OrgOrgSlugRouteRouteChildren {
 
 const OrgOrgSlugRouteRouteChildren: OrgOrgSlugRouteRouteChildren = {
   OrgOrgSlugMeRouteRoute: OrgOrgSlugMeRouteRouteWithChildren,
+  OrgOrgSlugSettingsRouteRoute: OrgOrgSlugSettingsRouteRouteWithChildren,
   OrgOrgSlugCoursesRoute: OrgOrgSlugCoursesRoute,
   OrgOrgSlugFleetRoute: OrgOrgSlugFleetRoute,
   OrgOrgSlugMembershipsRoute: OrgOrgSlugMembershipsRoute,
-  OrgOrgSlugPricesRoute: OrgOrgSlugPricesRoute,
-  OrgOrgSlugSettingsRoute: OrgOrgSlugSettingsRoute,
   OrgOrgSlugIndexRoute: OrgOrgSlugIndexRoute,
   OrgOrgSlugBookkeepingBooksRouteRoute:
     OrgOrgSlugBookkeepingBooksRouteRouteWithChildren,

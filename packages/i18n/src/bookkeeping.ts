@@ -135,6 +135,16 @@ export const optionLabel = lookup({
   "0": m.bk_option_vat_0,
 });
 
+/** What a price is for, by its use (`PRICE_USES` in core), or `other` for one only the club knows of. */
+export const priceUseLabel = lookup({
+  card: m.bk_price_use_card,
+  course: m.bk_price_use_course,
+  outing: m.bk_price_use_outing,
+  rental: m.bk_price_use_rental,
+  reimbursement: m.bk_price_use_reimbursement,
+  other: m.bk_price_use_other,
+});
+
 /** Whom or what a price applies to, from its conditions: the card, how many are on board, who rents. */
 export function priceLabel(conditions: Record<string, string>, options: Options = {}): string {
   const { headcount, ...others } = conditions;

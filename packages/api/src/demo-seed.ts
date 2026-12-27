@@ -1664,7 +1664,7 @@ export async function seedRealisticDemo({
   await h.tenantDb.crm.replacePartyIdentifiers(chiaraId, [
     { kind: "codice_fiscale", value: "CNTCHR93L58C933F", isPrimary: true },
     {
-      kind: "licence",
+      kind: "nautical_licence",
       value: "CO-OMV-2024-0412",
       issuer: "Capitaneria di Porto",
       issuedOn: "2024-07-15",

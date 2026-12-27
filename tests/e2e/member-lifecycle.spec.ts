@@ -91,7 +91,7 @@ test("join request, approval, combined €500 transfer, and federation card regi
     await openStatement(page, fullName);
     await expect(main.getByText("-€450.00").first()).toBeVisible();
 
-    await page.getByRole("tab", { name: "Cards & courses" }).click();
+    await page.getByRole("tab", { name: "Documents & courses" }).click();
     await expect(main.getByText("Active").first()).toBeVisible();
     await expect(main.getByText("To register")).toBeVisible();
   });
@@ -159,7 +159,7 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
   await test.step("instructor logs a 3-student outing (€50) and a 1-student outing (€150)", async () => {
     await signInAs(page, ivo, "/org/acme/bookkeeping/new/outing");
     await page.getByRole("button", { name: "Barca 1" }).click();
-    await page.getByRole("button", { name: /uscita scuola.*€40\.00/ }).click();
+    await page.getByRole("button", { name: /Uscita scuola.*€40\.00/ }).click();
     const extra1 = `MateA ${suffix}`;
     const extra2 = `MateB ${suffix}`;
     for (const [idx, name] of [memberName, extra1, extra2].entries()) {
@@ -175,7 +175,7 @@ test("undecided Patente enrollment, outings, €200 included-outings credit, and
     await page.goto("/org/acme/bookkeeping/new/outing");
     await hydrated(page);
     await page.getByRole("button", { name: "Barca 2" }).click();
-    await page.getByRole("button", { name: /uscita scuola.*€40\.00/ }).click();
+    await page.getByRole("button", { name: /Uscita scuola.*€40\.00/ }).click();
     await page.getByRole("button", { name: "Add a person" }).click();
     const solo = page.getByRole("group", { name: "On board 1" });
     await solo.getByLabel("Person").fill(memberName);
@@ -347,7 +347,7 @@ test("member becomes instructor, rents at €75 discount, and settles both ways"
       await hydrated(page);
       await page.getByRole("button", { name: boat }).click();
       await pickPerson(main, "Instructor", chiara);
-      await page.getByRole("button", { name: /uscita in crociera.*€60\.00/ }).click();
+      await page.getByRole("button", { name: /Uscita in crociera.*€60\.00/ }).click();
       await page.getByRole("button", { name: "Record" }).click();
       await expect(page).toHaveURL(/\/bookkeeping\/operations\//);
     }
@@ -376,7 +376,7 @@ test("member becomes instructor, rents at €75 discount, and settles both ways"
     await hydrated(page);
     await page.getByRole("button", { name: "Barca 1" }).click();
     await pickPerson(main, "Instructor", chiara);
-    await page.getByRole("button", { name: /uscita scuola.*€40\.00/ }).click();
+    await page.getByRole("button", { name: /Uscita scuola.*€40\.00/ }).click();
     await page.getByRole("button", { name: "Record" }).click();
     await expect(page).toHaveURL(/\/bookkeeping\/operations\//);
 

@@ -1,7 +1,15 @@
 import { PARTY_TAGS } from "@capp/api/schemas";
+import { formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
-import { FieldDescription, FieldGroup, FieldLabel, Field as FieldRow } from "@capp/ui/components/field";
+import {
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  Field as FieldRow,
+  FieldSet,
+} from "@capp/ui/components/field";
 import { ToggleGroup, ToggleGroupItem } from "@capp/ui/components/toggle-group";
 import { useStore } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,14 +20,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { Chips, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
 import { ConfirmByName } from "~/components/confirm-by-name.tsx";
-import {
-  AddressesEditor,
-  ConsentsEditor,
-  ContactsEditor,
-  type IdentifierDraft,
-  IdentifiersEditor,
-  LoginEmailNotice,
-} from "~/components/crm.tsx";
+import { AddressesEditor, ConsentsEditor, ContactsEditor, LoginEmailNotice } from "~/components/crm.tsx";
 import { tagLabel, toPartyCode } from "~/components/directory.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { type Profile, queries } from "~/components/party-section.tsx";
@@ -40,17 +41,11 @@ const valuesOf = (profile: Profile) => ({
   code: profile.code ?? "",
   crmTags: profile.crmTags.join(", "),
   notes: profile.notes ?? "",
-  identifiers: profile.identifiers.map(
-    (i): IdentifierDraft => ({
-      id: i.id,
-      kind: i.kind,
-      value: i.value,
-      issuer: i.issuer ?? "",
-      issuedOn: i.issuedOn ?? "",
-      expiresOn: i.expiresOn ?? "",
-      isPrimary: i.isPrimary,
-    }),
-  ),
+  memberRecord: {
+    guardianName: profile.memberRecord?.guardianName ?? "",
+    initiative: profile.memberRecord?.initiative ?? "",
+    privacyNoticeVersion: profile.memberRecord?.privacyNoticeVersion ?? "",
+  },
   ...contactValues(profile),
 });
 
@@ -73,9 +68,7 @@ const patchOf = (values: ReturnType<typeof valuesOf>) => ({
     .map((tag) => tag.trim())
     .filter(Boolean),
   notes: values.notes,
-  identifiers: values.identifiers
-    .filter((i) => i.value.trim() !== "")
-    .map((i) => ({ ...i, issuer: i.issuer || null, issuedOn: i.issuedOn || null, expiresOn: i.expiresOn || null })),
+  memberRecord: values.memberRecord,
   ...contactPatch(values),
 });
 
@@ -214,9 +207,6 @@ export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; pro
           </form.AppField>
         </FieldGroup>
 
-        <form.AppField name="identifiers">
-          {(field) => <IdentifiersEditor items={field.state.value} onChange={field.handleChange} disabled={!officer} />}
-        </form.AppField>
         <LoginEmailNotice email={profile.loginEmail} />
         <form.AppField name="emails">
           {(field) => (
@@ -259,6 +249,29 @@ export function DetailsTab({ orgSlug, profile, officer }: { orgSlug: string; pro
             />
           )}
         </form.AppField>
+
+        {person && (
+          <FieldSet>
+            <FieldLegend variant="label">{m.crm_member_record_title()}</FieldLegend>
+            {profile.memberRecord?.statuteAcceptedAt && (
+              <FieldDescription>
+                {m.crm_statute_accepted()}:{" "}
+                {formatDay(new Date(profile.memberRecord.statuteAcceptedAt).toISOString().slice(0, 10))}
+              </FieldDescription>
+            )}
+            <div className="grid gap-4 sm:grid-cols-3">
+              <form.AppField name="memberRecord.guardianName">
+                {(field) => <field.TextField label={m.crm_guardian_name()} disabled={!officer} />}
+              </form.AppField>
+              <form.AppField name="memberRecord.initiative">
+                {(field) => <field.TextField label={m.crm_initiative()} disabled={!officer} />}
+              </form.AppField>
+              <form.AppField name="memberRecord.privacyNoticeVersion">
+                {(field) => <field.TextField label={m.crm_privacy_version()} disabled={!officer} />}
+              </form.AppField>
+            </div>
+          </FieldSet>
+        )}
 
         {officer && (
           <div className="flex flex-wrap items-center gap-3">

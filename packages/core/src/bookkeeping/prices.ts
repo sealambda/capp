@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { ValidationError } from "../errors.ts";
+import type { Capability } from "../modules/types.ts";
+import { ACCOUNT } from "./primitives.ts";
 import { type MoneyCents, type PriceRow, type PriceShare, parseJson } from "./types.ts";
 
 // A price stands on its own and is known by its code. Admins can add (from scratch or from an
@@ -10,6 +12,46 @@ import { type MoneyCents, type PriceRow, type PriceShare, parseJson } from "./ty
 export const sharesOf = (price: PriceRow): PriceShare[] =>
   parseJson<PriceShare[]>(price.splitsJson ?? "[]").filter((share) => "partyId" in share || "partyCode" in share);
 const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
+
+/**
+ * What a price can be for: the tag the recipes look it up by, where its money goes unless someone
+ * says otherwise, and the one fact it may depend on. Any other tag or condition is the club's own.
+ */
+export const PRICE_USES = {
+  card: { tag: "tessera", condition: "cardType", defaultAccountCode: "4010" },
+  course: { tag: "corso", defaultAccountCode: "4030", capability: "courses" },
+  // Sold to non-members too, who are commercial customers: that income has an account of its own.
+  outing: {
+    tag: "uscita",
+    condition: "headcount",
+    defaultAccountCode: "4030",
+    commercialAccountCode: "4110",
+    capability: "fleet",
+  },
+  rental: {
+    tag: "noleggio",
+    condition: "role",
+    defaultAccountCode: "4040",
+    commercialAccountCode: "4110",
+    capability: "fleet",
+  },
+  reimbursement: {
+    tag: "rimborso-uscita",
+    defaultAccountCode: "5010",
+    payableAccountCode: ACCOUNT.payablesInstructors,
+    capability: "fleet",
+  },
+} as const satisfies Record<
+  string,
+  {
+    tag: string;
+    condition?: "cardType" | "headcount" | "role";
+    defaultAccountCode: string;
+    payableAccountCode?: string;
+    commercialAccountCode?: string;
+    capability?: Capability;
+  }
+>;
 
 /** In force on `date`: started, and not retired yet (`retiredOn` is the first day it no longer is). */
 export const inForce = (price: { validFrom: string; retiredOn: string | null }, date: string) =>

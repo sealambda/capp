@@ -1,11 +1,10 @@
 import { formatCents } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
-import { buttonVariants } from "@capp/ui/components/button";
 import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@capp/ui/components/item";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { BookOpen, ChevronRight, Download, Inbox } from "lucide-react";
-import { Figure, PageHeader, RouteError, thisYear } from "~/components/bookkeeping.tsx";
+import { ChevronRight, Inbox } from "lucide-react";
+import { Figure, PageHeader, RouteError } from "~/components/bookkeeping.tsx";
 import { Dock, hubQueries, Recent } from "~/components/hub.tsx";
 import { hasOffice } from "~/lib/areas.ts";
 import { orpc } from "~/lib/orpc.ts";
@@ -13,7 +12,7 @@ import { orpc } from "~/lib/orpc.ts";
 // The officers' daily hub: the forms of every day, the health of the books, and what happened last.
 // Statements live in the directory, reports in the books, an instructor's outings in their home.
 
-const OFFICER_DOCK = ["outing", "member_payment", "membership", "expense", "course_enrollment"];
+const OFFICER_DOCK = ["outing", "member_payment", "membership", "course_enrollment", "boat_rental"];
 
 const officerQueries = (orgSlug: string, role: string) => ({
   ...hubQueries(orgSlug, role),
@@ -68,28 +67,7 @@ function OfficerHub() {
   return (
     <>
       <div data-wide hidden />
-      <PageHeader title={m.bk_title()} description={m.bk_description()}>
-        <div className="flex flex-wrap gap-2">
-          {books && (
-            <Link
-              to="/org/$orgSlug/bookkeeping/books"
-              params={params}
-              className={buttonVariants({ variant: "outline" })}
-            >
-              <BookOpen aria-hidden /> {m.books_title()}
-            </Link>
-          )}
-          {books && (
-            <a
-              href={`/api/rest/orgs/${orgSlug}/bookkeeping/exports/xlsx?year=${thisYear()}`}
-              download
-              className={buttonVariants({ variant: "outline" })}
-            >
-              <Download aria-hidden /> {m.books_export_xlsx()}
-            </a>
-          )}
-        </div>
-      </PageHeader>
+      <PageHeader title={m.bk_title()} description={m.bk_description()} />
 
       {/* Recording is why the page is opened: it comes before the figures. */}
       <Dock orgSlug={orgSlug} catalog={catalog} defaultDock={OFFICER_DOCK} customizable />

@@ -5,7 +5,17 @@ export type ContactChannel = (typeof CONTACT_CHANNELS)[number];
 
 export const CONTACT_LABELS = ["personal", "work", "mobile", "home", "emergency", "billing", "other"] as const;
 export const ADDRESS_LABELS = ["residence", "domicile", "billing", "other"] as const;
-export const IDENTIFIER_KINDS = ["codice_fiscale", "vat_number", "id_card", "passport", "licence", "other"] as const;
+/** Whatever names a person or gives them a right, each with its number and its expiry. A stored kind is any text. */
+export const IDENTIFIER_KINDS = [
+  "codice_fiscale",
+  "vat_number",
+  "id_card",
+  "passport",
+  "nautical_licence",
+  "gmdss",
+  "licence",
+  "other",
+] as const;
 export const CONSENT_CHANNELS = ["email", "phone", "media", "other"] as const;
 export const CONSENT_SOURCES = ["join_form", "portal", "staff", "import"] as const;
 

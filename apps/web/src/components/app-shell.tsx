@@ -51,7 +51,6 @@ import {
   Plus,
   Sailboat,
   Settings,
-  Tags,
   UserCheck,
   UserRound,
 } from "lucide-react";
@@ -94,7 +93,6 @@ const SECTIONS = [
   { to: "/org/$orgSlug/directory", icon: Contact, title: m.dir_title },
   { to: "/org/$orgSlug/fleet", icon: Sailboat, title: m.flt_title, capability: "fleet" as const },
   { to: "/org/$orgSlug/courses", icon: GraduationCap, title: m.crs_title, capability: "courses" as const },
-  { to: "/org/$orgSlug/prices", icon: Tags, title: m.bk_prices },
   { to: "/org/$orgSlug/settings", icon: Settings, title: m.settings_title },
 ] as const;
 

@@ -34,7 +34,7 @@ test("an instructor logs an outing at the dock; the secretary collects what is s
 
     await page.getByRole("button", { name: "Barca 1" }).click();
     // What the instructor is reimbursed is said on the outing, not read off the boat.
-    await page.getByRole("button", { name: /uscita scuola.*€40\.00/ }).click();
+    await page.getByRole("button", { name: /Uscita scuola.*€40\.00/ }).click();
     // The instructor is the person logging it.
     await expect(main.getByText("Ivo Istruttore")).toBeVisible();
     for (const [index, name] of [anna, bruno, carla].entries()) {
@@ -121,7 +121,7 @@ test("what an instructor may not record waits in the inbox for the secretary, an
 
   await test.step("Sara confirms it", async () => {
     await signInAs(page, sara);
-    // The hub's own link: the sidebar has one too.
+    // The home's own line: the sidebar has a link too.
     await main.getByRole("link", { name: /^To confirm/ }).click();
     const draft = page.getByRole("listitem").filter({ hasText: dora });
     await draft.getByRole("button", { name: "Confirm and record" }).click();
@@ -229,21 +229,20 @@ test("the treasurer reads the year in Italian, and downloads it for the accounta
     await expect(page.getByRole("button", { name: "Registra" })).toBeVisible();
   });
 
-  await test.step("prices are the treasurer's: a new one is made from another, under a code of its own", async () => {
+  await test.step("prices are the treasurer's: a new one is made from another", async () => {
     await page.goto("/org/acme/bookkeeping");
     await hydrated(page);
-    await page.getByRole("link", { name: "Prezzi" }).click();
-    await expect(page.getByRole("heading", { name: "Prezzi" })).toBeVisible();
+    await page.getByRole("link", { name: "Impostazioni" }).click();
+    await page.getByRole("tab", { name: "Prezzi" }).click();
     await hydrated(page);
     await expect(main.getByRole("rowheader", { name: /Tessera UISP 2026/ })).toBeVisible();
-    await page.getByRole("button", { name: "vela", exact: true }).click();
+    await page.getByRole("button", { name: "Corso", exact: true }).click();
     await expect(main.getByRole("rowheader", { name: /Tessera UISP 2026/ })).toHaveCount(0);
 
     // Far in the future and replacing nothing: the prices every other test uses stay in force.
     await page.getByRole("button", { name: "Azioni per Corso vela base 2026" }).click();
     await page.getByRole("menuitem", { name: "Duplica" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Codice").fill(`vela-base-${suffix}`);
     await dialog.getByLabel("Nome").fill(`Corso vela base ${suffix}`);
     await dialog.getByLabel("Importo (€)").fill("260");
     await dialog.getByLabel("In vigore dal").fill("2099-01-01");
@@ -260,14 +259,14 @@ test("the treasurer reads the year in Italian, and downloads it for the accounta
     await expect(dialog.getByText(/All'associazione restano: 160,00/)).toBeVisible();
     await dialog.getByRole("button", { name: "Nuovo prezzo" }).click();
     await expect(page.getByText(`Prezzo Corso vela base ${suffix} aggiunto`)).toBeVisible();
-    await expect(main.getByRole("rowheader", { name: new RegExp(`VELA-BASE-${suffix}`, "i") })).toBeVisible();
+    await expect(main.getByRole("rowheader", { name: `Corso vela base ${suffix}` })).toBeVisible();
     await expect(main.getByText(new RegExp(`Scuola ${suffix} 100,00`))).toBeVisible();
   });
 
   await test.step("the books balance, and the cash report matches the money actually held", async () => {
     await page.goto("/org/acme/bookkeeping");
     await hydrated(page);
-    await main.getByRole("link", { name: "Libri contabili" }).click();
+    await page.getByRole("link", { name: "Libri contabili" }).click();
     await expect(page.getByRole("heading", { name: "Libri contabili" })).toBeVisible();
     await page.getByRole("tab", { name: "Bilancio di verifica" }).click();
     await expect(main.getByText("Quadra", { exact: true })).toBeVisible();

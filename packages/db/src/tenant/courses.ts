@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { Db } from "../index.ts";
 import { crsCourses, crsCourseTemplates, crsEnrollments, dirParties } from "../schema.ts";
 
@@ -172,8 +172,11 @@ export function createCoursesRepo(db: Db, organizationId: string) {
 
     getCourse,
 
-    /** Every course instance by code, past ones included. */
-    listCourses: async () => (await selectJoinedCourse().where(inCourses).orderBy(crsCourses.code)).map(toCourseView),
+    /** Every course instance, the latest to start first and those without a date last. */
+    listCourses: async () =>
+      (await selectJoinedCourse().where(inCourses).orderBy(desc(crsCourses.startDate), crsCourses.code)).map(
+        toCourseView,
+      ),
 
     /** Adds a course instance, or changes the one with `id` (`null`: no such id). */
     async saveCourse({ id, ...values }: CourseValues & { id?: string | undefined }) {

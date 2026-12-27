@@ -99,7 +99,6 @@ export function CourseRosterDialog({
       <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground text-sm">
         <span>
           {[
-            course.code,
             course.startDate ? formatDay(course.startDate) : null,
             course.defaultPriceCents ? formatCents(course.defaultPriceCents) : null,
           ]
@@ -282,7 +281,6 @@ function AddParticipantForm({
 }
 
 const courseEditSchema = z.object({
-  code: z.string().trim().min(1).max(32),
   name: z.string().trim().min(1).max(120),
   startDate: z.string(),
   templateId: z.string(),
@@ -306,7 +304,6 @@ function CourseInstanceEditForm({
   const refresh = useRefreshBooks();
   const form = useAppForm({
     defaultValues: {
-      code: course.code,
       name: course.name,
       startDate: course.startDate ?? "",
       templateId: course.templateId ?? "",
@@ -319,6 +316,7 @@ function CourseInstanceEditForm({
         const saved = await client.courses.saveCourse({
           orgSlug,
           id: course.id,
+          code: course.code,
           ...value,
           startDate: value.startDate || null,
           defaultPriceCode: course.instancePriceCode,
@@ -346,7 +344,6 @@ function CourseInstanceEditForm({
             </field.SelectField>
           )}
         </form.AppField>
-        <form.AppField name="code">{(field) => <field.TextField label={m.dir_code()} />}</form.AppField>
         <form.AppField name="name">{(field) => <field.TextField label={m.name_label()} />}</form.AppField>
         <form.AppField name="startDate">
           {(field) => <field.TextField label={m.crs_start()} type="date" />}

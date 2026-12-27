@@ -80,13 +80,15 @@ const ID_KIND_TEXT: Record<string, () => string> = {
   vat_number: m.crm_id_vat_number,
   id_card: m.crm_id_id_card,
   passport: m.crm_id_passport,
+  nautical_licence: m.crm_id_nautical_licence,
+  gmdss: m.crm_id_gmdss,
   licence: m.crm_id_licence,
   other: m.crm_id_other,
 };
 
 const crmLabelText = (label: string) => CONTACT_LABEL_TEXT[label]?.() ?? ADDRESS_LABEL_TEXT[label]?.() ?? label;
 
-const identifierKindLabel = (kind: string) => ID_KIND_TEXT[kind]?.() ?? kind;
+export const identifierKindLabel = (kind: string) => ID_KIND_TEXT[kind]?.() ?? kind;
 
 export function LoginEmailNotice({ email }: { email: string | null }) {
   if (!email) return null;
@@ -359,11 +361,9 @@ export function AddressesEditor({
 export function IdentifiersEditor({
   items,
   onChange,
-  disabled,
 }: {
   items: IdentifierDraft[];
   onChange: (next: IdentifierDraft[]) => void;
-  disabled?: boolean;
 }) {
   const update = (index: number, patch: Partial<IdentifierDraft>) =>
     onChange(items.map((item, idx) => (idx === index ? { ...item, ...patch } : item)));
@@ -384,20 +384,17 @@ export function IdentifiersEditor({
   return (
     <div className="grid gap-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-medium text-sm">{m.crm_identifiers_title()}</span>
-        {!disabled && (
-          <Button type="button" variant="outline" size="sm" onClick={add}>
-            <Plus aria-hidden /> {m.crm_add_identifier()}
-          </Button>
-        )}
+        <p className="text-muted-foreground text-sm">{m.doc_edit_hint()}</p>
+        <Button type="button" variant="outline" size="sm" onClick={add}>
+          <Plus aria-hidden /> {m.crm_add_identifier()}
+        </Button>
       </div>
       {items.length === 0 && <p className="text-muted-foreground text-sm">{m.dir_none()}</p>}
       {items.map((item, idx) => (
         <div key={item.id ?? `id-${idx}`} className="grid gap-2 rounded-lg border p-3">
           <div className="grid gap-2 sm:grid-cols-[11rem_1fr_auto] sm:items-center">
             <NativeSelect
-              aria-label="Identifier kind"
-              disabled={disabled}
+              aria-label={m.crm_id_kind()}
               value={item.kind}
               onChange={(e) => update(idx, { kind: e.target.value })}
             >
@@ -410,48 +407,31 @@ export function IdentifiersEditor({
             <Input
               aria-label={m.crm_id_value()}
               placeholder={m.crm_id_value()}
-              disabled={disabled}
               value={item.value}
               onChange={(e) => update(idx, { value: e.target.value })}
             />
-            {!disabled && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={m.bk_remove_row()}
-                onClick={() => remove(idx)}
-              >
-                <Trash2 aria-hidden />
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={m.bk_remove_row()}
+              onClick={() => remove(idx)}
+            >
+              <Trash2 aria-hidden />
+            </Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <Field>
               <FieldLabel>{m.crm_id_issuer()}</FieldLabel>
-              <Input
-                disabled={disabled}
-                value={item.issuer}
-                onChange={(e) => update(idx, { issuer: e.target.value })}
-              />
+              <Input value={item.issuer} onChange={(e) => update(idx, { issuer: e.target.value })} />
             </Field>
             <Field>
               <FieldLabel>{m.crm_id_issued_on()}</FieldLabel>
-              <Input
-                type="date"
-                disabled={disabled}
-                value={item.issuedOn}
-                onChange={(e) => update(idx, { issuedOn: e.target.value })}
-              />
+              <Input type="date" value={item.issuedOn} onChange={(e) => update(idx, { issuedOn: e.target.value })} />
             </Field>
             <Field>
               <FieldLabel>{m.crm_id_expires_on()}</FieldLabel>
-              <Input
-                type="date"
-                disabled={disabled}
-                value={item.expiresOn}
-                onChange={(e) => update(idx, { expiresOn: e.target.value })}
-              />
+              <Input type="date" value={item.expiresOn} onChange={(e) => update(idx, { expiresOn: e.target.value })} />
             </Field>
           </div>
         </div>

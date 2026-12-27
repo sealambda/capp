@@ -73,7 +73,7 @@ test("outing: price by headcount, cash at the dock, non-members as commercial, i
     },
     {
       code: "RIMBORSO-USCITA-2026-SCUOLA",
-      name: "Rimborso istruttore 2026, uscita scuola",
+      name: "Uscita scuola",
       facts: {},
       grossAmountCents: 4000,
     },

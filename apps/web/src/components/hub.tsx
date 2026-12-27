@@ -234,7 +234,7 @@ export function Dock({
 /** What happened last, a page at a time. An instructor's own are few: no filter. */
 export function Recent({ orgSlug, viewer }: { orgSlug: string; viewer: string }) {
   const limit = recentLimit(viewer);
-  const [status, setStatus] = useState<"all" | "posted" | "draft" | "voided">("all");
+  const [status, setStatus] = useState<"all" | "posted" | "voided">("all");
   const [extra, setExtra] = useState<Awaited<ReturnType<typeof client.bookkeeping.listOperations>>>([]);
   const [ended, setEnded] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -285,7 +285,7 @@ export function Recent({ orgSlug, viewer }: { orgSlug: string; viewer: string })
           options={[
             { value: "all", label: m.bk_recent_all() },
             { value: "posted", label: m.bk_recent_posted() },
-            { value: "draft", label: m.bk_status_draft() },
+            // No drafts here: they wait in the inbox, one line above and in the sidebar.
             { value: "voided", label: m.bk_recent_voided() },
           ]}
           onChange={(value) => changeStatus(value as typeof status)}

@@ -386,10 +386,11 @@ describe("directory", () => {
     const pickers = await ivoClient.bookkeeping.getPickers(acme);
     expect(pickers.self).toMatchObject({ id: ivo, displayName: "Ivo Istruttore" });
     expect(pickers.boats).toHaveLength(5);
+    // The latest to start first: who enrols today most likely enrols in that one.
     expect(pickers.courses.map((course) => course.code)).toEqual([
       "PAT-2026-10",
-      "VELA-BASE-2026-05",
       "VELA-PERF-2026-06",
+      "VELA-BASE-2026-05",
     ]);
     expect(pickers.expenseAccounts).toContainEqual({
       code: "5040",

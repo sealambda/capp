@@ -19,6 +19,7 @@ export {
   inForce,
   instantiateCourseInput,
   PARTY_TAGS,
+  PRICE_USES,
   priceInput,
   pricePatch,
   segmentInput,

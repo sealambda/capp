@@ -24,7 +24,7 @@ import {
 import { cell } from "~/components/books.tsx";
 import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
 import { accessLabel, LinkTabs, PartyForm, tagLabel } from "~/components/directory.tsx";
-import { useCardName } from "~/components/membership.tsx";
+import { medStatusLabel, useCardName } from "~/components/membership.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
 
 // The address book: everyone the club deals with, what they owe and are owed. No account codes
@@ -199,7 +199,7 @@ function PartyTable({ orgSlug, search, showAccess }: { orgSlug: string; search: 
             <Link
               to="/org/$orgSlug/directory/$partyId"
               params={{ orgSlug, partyId: row.original.id }}
-              className="flex min-h-10 items-center px-2 py-1 font-medium"
+              className="flex min-h-10 items-center whitespace-normal px-2 py-1 font-medium"
             >
               {row.original.displayName}
             </Link>
@@ -266,15 +266,7 @@ function Roles({ orgSlug, party }: { orgSlug: string; party: Party }) {
       {party.membership?.pendingPayment && <Badge variant="outline">{m.mem_status_pending_payment()}</Badge>}
       {party.membership && party.medicalCert.status !== "valid" && (
         <Badge variant="outline">
-          {party.medicalCert.status === "expiring_soon"
-            ? m.med_status_expiring_soon()
-            : party.medicalCert.status === "pending_review"
-              ? m.med_status_pending_review()
-              : party.medicalCert.status === "expired"
-                ? m.med_status_expired()
-                : party.medicalCert.status === "rejected"
-                  ? m.med_status_rejected()
-                  : m.med_status_missing()}
+          {m.med_cert_status({ status: medStatusLabel(party.medicalCert.status).toLowerCase() })}
         </Badge>
       )}
       {party.tags

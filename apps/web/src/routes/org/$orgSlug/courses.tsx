@@ -57,22 +57,19 @@ function CoursesPage() {
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [activeTab, setActiveTab] = useState<"instances" | "templates">(tab);
 
-  const accountNameOf = (code: string | null) =>
-    code ? (pickers.incomeAccounts.find((account) => account.code === code)?.name ?? null) : null;
-
   return (
     <>
       <PageHeader title={m.crs_title()} description={m.crs_description()}>
-        {canManage && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setEditingTemplate({})}>
+        {canManage &&
+          (activeTab === "templates" ? (
+            <Button onClick={() => setEditingTemplate({})}>
               <Plus aria-hidden /> {m.crs_add_template()}
             </Button>
+          ) : (
             <Button onClick={() => setInstantiating({})}>
               <Plus aria-hidden /> {m.crs_instantiate()}
             </Button>
-          </div>
-        )}
+          ))}
       </PageHeader>
 
       <Tabs
@@ -98,11 +95,6 @@ function CoursesPage() {
                       <ItemContent className={cn(!course.active && "text-muted-foreground line-through")}>
                         <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
                           <span>{course.name}</span>
-                          {course.variants.length > 0 && (
-                            <Badge variant="secondary">
-                              {m.crs_variants_count({ count: String(course.variants.length) })}
-                            </Badge>
-                          )}
                           {course.participantCount > 0 && (
                             <Badge variant="outline">
                               {m.crs_participants_count({ count: String(course.participantCount) })}
@@ -111,7 +103,6 @@ function CoursesPage() {
                         </ItemTitle>
                         <ItemDescription>
                           {[
-                            course.code,
                             course.startDate ? formatDay(course.startDate) : null,
                             effectivePrice !== undefined ? formatCents(effectivePrice) : null,
                           ]
@@ -145,21 +136,8 @@ function CoursesPage() {
                       <ItemContent className={cn(!template.active && "text-muted-foreground line-through")}>
                         <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
                           <span>{template.name}</span>
-                          {template.variants.length > 0 && (
-                            <Badge variant="secondary">
-                              {m.crs_variants_count({ count: String(template.variants.length) })}
-                            </Badge>
-                          )}
                         </ItemTitle>
-                        <ItemDescription>
-                          {[
-                            template.code,
-                            priceCents !== undefined ? formatCents(priceCents) : null,
-                            accountNameOf(template.defaultAccountCode),
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </ItemDescription>
+                        {priceCents !== undefined && <ItemDescription>{formatCents(priceCents)}</ItemDescription>}
                       </ItemContent>
                       {canManage && (
                         <ItemActions>
@@ -194,6 +172,7 @@ function CoursesPage() {
             <InstantiateCourseForm
               orgSlug={orgSlug}
               templates={templates.filter((t) => t.active)}
+              takenCodes={courses.map((course) => course.code)}
               initialTemplate={instantiating.template}
               prices={prices}
               onDone={() => setInstantiating(null)}
@@ -211,6 +190,7 @@ function CoursesPage() {
             <TemplateForm
               orgSlug={orgSlug}
               template={editingTemplate.template}
+              takenCodes={templates.map((template) => template.code)}
               prices={prices}
               incomeAccounts={pickers.incomeAccounts}
               onDone={() => setEditingTemplate(null)}

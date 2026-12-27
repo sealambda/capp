@@ -29,6 +29,7 @@ test("sign up, create an organization, invite, switch organization, sign out", a
     await page.getByRole("button", { name: "Send invitation" }).click();
     await expect(page.getByText("Invited", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Access" }).click();
     await expect(page.getByLabel("Pending invitations")).toContainText(`invitee-${suffix}@example.com`);
   });
 

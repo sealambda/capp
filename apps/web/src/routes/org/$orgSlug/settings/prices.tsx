@@ -1,3 +1,4 @@
+import { priceUseLabel } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Button } from "@capp/ui/components/button";
 import { Checkbox } from "@capp/ui/components/checkbox";
@@ -17,26 +18,24 @@ import { Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { Chips, Nothing, PageHeader, RouteError, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
+import { Chips, Nothing, RouteError, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
 import { PriceForm } from "~/components/price-form.tsx";
-import { isRetired, type Price, PriceTable } from "~/components/price-table.tsx";
-import { client, orpc } from "~/lib/orpc.ts";
+import { PriceTable } from "~/components/price-table.tsx";
+import { isOfficer } from "~/lib/areas.ts";
+import { type Price, pickersQuery, pricesQuery } from "~/lib/courses.ts";
+import { client } from "~/lib/orpc.ts";
+import { isRetired, useOf, usesOf } from "~/lib/prices.ts";
 
-// Every price, each under its own code. Owners and admins can add (from scratch or from an
-// existing price), edit (amount, shares, dates, tags, conditions), and
-// delete prices. Recorded operations carry their own price snapshot so history never shifts.
+// Every price and what it is for. Owners and admins can add (from scratch or from an existing price),
+// edit and delete prices. Recorded operations carry their own price snapshot so history never shifts.
 
 const searchSchema = z.object({
   q: z.string().max(120).optional(),
-  tag: z.string().max(40).optional(),
+  use: z.string().max(40).optional(),
   retired: z.boolean().optional(),
 });
 
-const pricesQuery = (orgSlug: string) => orpc.bookkeeping.listPrices.queryOptions({ input: { orgSlug } });
-
-const pickersQuery = (orgSlug: string) => orpc.bookkeeping.getPickers.queryOptions({ input: { orgSlug } });
-
-export const Route = createFileRoute("/org/$orgSlug/prices")({
+export const Route = createFileRoute("/org/$orgSlug/settings/prices")({
   validateSearch: searchSchema,
   loader: ({ context: { queryClient }, params: { orgSlug } }) =>
     Promise.all([
@@ -53,8 +52,8 @@ function PricesPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const refresh = useRefreshBooks();
   // Mirrors the server policy (`bk:prices:manage`); the server still enforces it.
-  const { role } = Route.useRouteContext().organization;
-  const canManage = role === "owner" || role === "admin";
+  const { role, modules } = Route.useRouteContext().organization;
+  const canManage = isOfficer(role);
   const { data: prices } = useSuspenseQuery(pricesQuery(orgSlug));
   const { data: pickers } = useSuspenseQuery(pickersQuery(orgSlug));
   const [editing, setEditing] = useState<
@@ -63,14 +62,21 @@ function PricesPage() {
   const [deleting, setDeleting] = useState<Price | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const tags = [...new Set(prices.flatMap((price) => price.tags))].sort();
+  const uses = usesOf(modules.capabilities);
   const query = search.q?.trim().toLowerCase();
-  const shown = prices.filter(
-    (price) =>
-      (search.retired || !isRetired(price)) &&
-      (!search.tag || price.tags.includes(search.tag)) &&
-      (!query || `${price.code} ${price.name}`.toLowerCase().includes(query)),
-  );
+  // Those for the same thing together, in the order of the filter; what only the club knows the use of, last.
+  const rank = (price: Price) => {
+    const use = useOf(price);
+    return use ? uses.indexOf(use) : uses.length;
+  };
+  const shown = prices
+    .filter(
+      (price) =>
+        (search.retired || !isRetired(price)) &&
+        (!search.use || useOf(price) === search.use) &&
+        (!query || `${price.code} ${price.name}`.toLowerCase().includes(query)),
+    )
+    .sort((a, b) => rank(a) - rank(b));
   const retiredId = useId();
 
   async function confirmDelete() {
@@ -90,14 +96,14 @@ function PricesPage() {
 
   return (
     <>
-      <div data-wide hidden />
-      <PageHeader title={m.bk_prices()} description={m.bk_prices_description()}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-prose text-muted-foreground text-sm">{m.bk_prices_description()}</p>
         {canManage && (
           <Button onClick={() => setEditing({ mode: "create" })}>
             <Plus aria-hidden /> {m.bk_prices_new()}
           </Button>
         )}
-      </PageHeader>
+      </div>
       <div className="grid gap-4">
         <Input
           type="search"
@@ -110,10 +116,15 @@ function PricesPage() {
         />
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <Chips
-            label={m.bk_prices_tag()}
-            value={search.tag ?? ""}
-            options={[{ value: "", label: m.dir_filter_any() }, ...tags.map((tag) => ({ value: tag, label: tag }))]}
-            onChange={(tag) => void navigate({ search: (current) => ({ ...current, tag: tag || undefined }) })}
+            label={m.bk_prices_use()}
+            value={search.use ?? "any"}
+            options={[
+              { value: "any", label: m.dir_filter_any() },
+              ...uses.map((use) => ({ value: use, label: priceUseLabel(use) })),
+            ]}
+            onChange={(use) =>
+              void navigate({ search: (current) => ({ ...current, use: use === "any" ? undefined : use }) })
+            }
           />
           <Field orientation="horizontal" className="w-auto">
             <Checkbox
@@ -154,8 +165,9 @@ function PricesPage() {
               orgSlug={orgSlug}
               price={editing.mode === "create" ? undefined : editing.price}
               editing={editing.mode === "edit"}
+              uses={uses}
+              takenCodes={prices.map((price) => price.code)}
               pickers={pickers}
-              knownTags={tags}
               onDone={() => setEditing(null)}
             />
           )}
@@ -173,7 +185,7 @@ function PricesPage() {
               {m.cancel()}
             </Button>
             <Button variant="destructive" disabled={isDeleting} onClick={() => void confirmDelete()}>
-              {m.bk_prices_delete({ name: deleting?.code ?? "" })}
+              {m.bk_prices_remove()}
             </Button>
           </DialogFooter>
         </DialogContent>

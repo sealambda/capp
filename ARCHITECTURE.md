@@ -245,10 +245,11 @@ Rules that are easy to break by accident:
   screens alike, takes the price linked to the chosen variant, else the course's own amount, else
   its linked price, whatever their tags. A linked price that is not in force or whose conditions do
   not hold is refused, never swapped for another; anything else is an amount typed for that person,
-  with its reason. When an amount changes, the treasurer (`bk:prices:manage`)
-  creates a new price from scratch (against any active income/expense account) or cloned from an old
+  with its reason. The screens ask what a price is for (`PRICE_USES` in `prices.ts`) and set its tag, its
+  one condition and its accounts from that; the code is made from the name. When an amount changes, an
+  owner or admin (`bk:prices:manage`) creates a new price from scratch (against any active income/expense account) or cloned from an old
   one (optionally retiring it the day the new price starts); mistakes are corrected in place, or the
-  price deleted. Everyone reads prices (`bk:prices:read`, the Prices tab); operations carry the
+  price deleted. Staff and auditors read prices (`bk:prices:read`, Settings → Prices); operations carry the
   prices they were recorded at, so nothing already in the books moves.
 - Who may post, who may only draft and who may approve is decided by the recipe's `category` and
   the `bk:*` rows of the policy. An agent (`channel: "mcp_agent"`) always drafts.

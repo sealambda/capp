@@ -1,19 +1,21 @@
+import { formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
 import { Button } from "@capp/ui/components/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@capp/ui/components/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@capp/ui/components/card";
 import { Checkbox } from "@capp/ui/components/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@capp/ui/components/dialog";
 import { Field, FieldLabel } from "@capp/ui/components/field";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@capp/ui/components/item";
 import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
-import { Separator } from "@capp/ui/components/separator";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { showError } from "~/components/bookkeeping.tsx";
-import { toPartyCode } from "~/components/directory.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
+import { codeFrom } from "~/lib/codes.ts";
 import { client, orpc } from "~/lib/orpc.ts";
 
 const wholeNumber = (min: number, max: number) =>
@@ -21,7 +23,6 @@ const wholeNumber = (min: number, max: number) =>
     error: () => m.validation_range({ min, max }),
   });
 const cardTypeSchema = z.object({
-  code: z.string().min(1),
   name: z.string().trim().min(1).max(120),
   description: z.string().max(300),
   federationPartyCode: z.string(),
@@ -33,6 +34,7 @@ const cardTypeSchema = z.object({
 });
 
 export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
+  const [adding, setAdding] = useState(false);
   const queryClient = useQueryClient();
   const options = orpc.memberships.listCardTypes.queryOptions({ input: { orgSlug } });
   const { data: cardTypes } = useQuery(options);
@@ -47,7 +49,6 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
 
   const form = useAppForm({
     defaultValues: {
-      code: "",
       name: "",
       description: "",
       federationPartyCode: "",
@@ -63,6 +64,10 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
         await client.memberships.createCardType({
           orgSlug,
           ...value,
+          code: codeFrom(
+            value.name,
+            cardTypes?.map((card) => card.code),
+          ),
           description: value.description || null,
           federationPartyCode: value.federationPartyCode || null,
           periodEndMonth: Number(value.periodEndMonth),
@@ -72,6 +77,7 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
           active: true,
         });
         formApi.reset();
+        setAdding(false);
         await invalidate();
         toast.success(m.dir_saved());
       } catch (error) {
@@ -106,6 +112,11 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
           <h2>{m.settings_cards_title()}</h2>
         </CardTitle>
         <CardDescription>{m.settings_cards_description()}</CardDescription>
+        <CardAction>
+          <Button variant="outline" onClick={() => setAdding(true)}>
+            <Plus aria-hidden /> {m.settings_card_add()}
+          </Button>
+        </CardAction>
       </CardHeader>
       <CardContent className="grid gap-4">
         <ul className="grid gap-2">
@@ -115,16 +126,23 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
                 <ItemContent>
                   <ItemTitle className="flex flex-wrap items-center gap-2">
                     <span>{card.name}</span>
-                    <code className="text-muted-foreground text-xs">{card.code}</code>
                     {card.isBase && <Badge variant="secondary">{m.settings_card_is_base()}</Badge>}
-                    {card.federationPartyCode && <Badge variant="outline">{card.federationPartyCode}</Badge>}
+                    {card.federationPartyCode && card.federationPartyCode !== card.name && (
+                      <Badge variant="outline">{card.federationPartyCode}</Badge>
+                    )}
                     {!card.active && <Badge variant="outline">{m.settings_inactive()}</Badge>}
                   </ItemTitle>
                   <ItemDescription>
                     {[
                       card.description,
-                      `${String(card.periodEndDay).padStart(2, "0")}/${String(card.periodEndMonth).padStart(2, "0")}`,
-                      card.graceDays > 0 ? `+${card.graceDays}d` : null,
+                      m.settings_card_expires({
+                        // Any year will do: only its day and month are shown.
+                        date: formatDay(
+                          `2000-${String(card.periodEndMonth).padStart(2, "0")}-${String(card.periodEndDay).padStart(2, "0")}`,
+                          { day: "numeric", month: "long" },
+                        ),
+                      }),
+                      card.graceDays > 0 ? m.settings_card_grace({ count: card.graceDays }) : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -163,72 +181,72 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
             </li>
           ))}
         </ul>
-
-        <Separator />
-        <form className="grid gap-3 sm:max-w-xl" onSubmit={submit(form)} noValidate>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <form.AppField name="code">
-              {(field) => <field.TextField label={m.settings_card_code()} placeholder="CSEN" transform={toPartyCode} />}
-            </form.AppField>
-            <form.AppField name="name">{(field) => <field.TextField label={m.settings_card_name()} />}</form.AppField>
-          </div>
-          <form.AppField name="description">
-            {(field) => <field.TextField label={m.settings_card_description()} />}
-          </form.AppField>
-          <form.AppField name="federationPartyCode">
-            {(field) => (
-              <Field>
-                <FieldLabel htmlFor="ct-fed">{m.settings_card_federation()}</FieldLabel>
-                <NativeSelect
-                  id="ct-fed"
-                  className="w-full"
-                  value={field.state.value}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                >
-                  <NativeSelectOption value="">{m.settings_card_federation_none()}</NativeSelectOption>
-                  {federations.map((fed) => (
-                    <NativeSelectOption key={fed.id} value={fed.code ?? ""}>
-                      {fed.displayName}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-            )}
-          </form.AppField>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <form.AppField name="periodEndMonth">
-              {(field) => <field.TextField label={m.settings_card_end_month()} type="number" min={1} max={12} />}
-            </form.AppField>
-            <form.AppField name="periodEndDay">
-              {(field) => <field.TextField label={m.settings_card_end_day()} type="number" min={1} max={31} />}
-            </form.AppField>
-            <form.AppField name="graceDays">
-              {(field) => <field.TextField label={m.settings_card_grace_days()} type="number" min={0} max={90} />}
-            </form.AppField>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 text-sm">
-            <form.AppField name="isBase">
-              {(field) => (
-                <label htmlFor="ct-new-base" className="flex items-center gap-2">
-                  <Checkbox id="ct-new-base" checked={field.state.value} onCheckedChange={field.handleChange} />
-                  <span>{m.settings_card_is_base()}</span>
-                </label>
-              )}
-            </form.AppField>
-            <form.AppField name="requiresMedicalCert">
-              {(field) => (
-                <label htmlFor="ct-new-cert" className="flex items-center gap-2">
-                  <Checkbox id="ct-new-cert" checked={field.state.value} onCheckedChange={field.handleChange} />
-                  <span>{m.settings_card_requires_cert()}</span>
-                </label>
-              )}
-            </form.AppField>
-          </div>
-          <form.AppForm>
-            <form.SubmitButton className="justify-self-start">{m.settings_card_add()}</form.SubmitButton>
-          </form.AppForm>
-        </form>
       </CardContent>
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{m.settings_card_add()}</DialogTitle>
+          </DialogHeader>
+          <form className="grid gap-3" onSubmit={submit(form)} noValidate>
+            <form.AppField name="name">{(field) => <field.TextField label={m.settings_card_name()} />}</form.AppField>
+            <form.AppField name="description">
+              {(field) => <field.TextField label={m.settings_card_description()} />}
+            </form.AppField>
+            <form.AppField name="federationPartyCode">
+              {(field) => (
+                <Field>
+                  <FieldLabel htmlFor="ct-fed">{m.settings_card_federation()}</FieldLabel>
+                  <NativeSelect
+                    id="ct-fed"
+                    className="w-full"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                  >
+                    <NativeSelectOption value="">{m.settings_card_federation_none()}</NativeSelectOption>
+                    {federations.map((fed) => (
+                      <NativeSelectOption key={fed.id} value={fed.code ?? ""}>
+                        {fed.displayName}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              )}
+            </form.AppField>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <form.AppField name="periodEndMonth">
+                {(field) => <field.TextField label={m.settings_card_end_month()} type="number" min={1} max={12} />}
+              </form.AppField>
+              <form.AppField name="periodEndDay">
+                {(field) => <field.TextField label={m.settings_card_end_day()} type="number" min={1} max={31} />}
+              </form.AppField>
+              <form.AppField name="graceDays">
+                {(field) => <field.TextField label={m.settings_card_grace_days()} type="number" min={0} max={90} />}
+              </form.AppField>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <form.AppField name="isBase">
+                {(field) => (
+                  <label htmlFor="ct-new-base" className="flex items-center gap-2">
+                    <Checkbox id="ct-new-base" checked={field.state.value} onCheckedChange={field.handleChange} />
+                    <span>{m.settings_card_is_base()}</span>
+                  </label>
+                )}
+              </form.AppField>
+              <form.AppField name="requiresMedicalCert">
+                {(field) => (
+                  <label htmlFor="ct-new-cert" className="flex items-center gap-2">
+                    <Checkbox id="ct-new-cert" checked={field.state.value} onCheckedChange={field.handleChange} />
+                    <span>{m.settings_card_requires_cert()}</span>
+                  </label>
+                )}
+              </form.AppField>
+            </div>
+            <form.AppForm>
+              <form.SubmitButton className="justify-self-start">{m.settings_card_add()}</form.SubmitButton>
+            </form.AppForm>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
