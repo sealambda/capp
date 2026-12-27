@@ -85,10 +85,11 @@ First E2E run on a machine: `pnpm --filter @capp/e2e exec playwright install chr
   an exception: a constant with a name (`figure`, `row` in `components/bookkeeping.tsx`) or a
   comment saying why. The app shell follows shadcn's `dashboard-01` and `sidebar-07` blocks, the
   auth pages `login-03`; charts are shadcn's, on Recharts. Something missing is added with the
-  CLI (below) before anything is written by hand. One departure is in: on a touch screen
+  CLI (below) before anything is written by hand. Two departures are in, both in the components'
+  own base styles in `packages/ui`, so no screen resizes anything: on a touch screen
   (`pointer: coarse`) controls grow to 44px targets and fields to 16px text, through
-  `pointer-coarse:` classes in the components' own base styles in `packages/ui`, so no screen
-  resizes anything. Any other design of our own comes later, once the flows have settled.
+  `pointer-coarse:` classes; and a dialog taller than the screen scrolls inside itself. Any other
+  design of our own comes later, once the flows have settled.
 - **Forms** are TanStack Form, every one of them: `useAppForm`
   (`apps/web/src/components/form.tsx`) holds the values, validates them (a zod schema, or a
   function where the fields are only known at run time, as in a recipe's form) and submits, with

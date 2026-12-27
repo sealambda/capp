@@ -916,7 +916,7 @@ describe("golden scenarios", () => {
       ["4110", -100_000],
       ["2030", -22_000],
     ]);
-    expect(sale.summaryIt).toBe("Vendita di 1220,00\u00a0€ a Velatech S.r.l.: Team building.");
+    expect(sale.summaryIt).toBe("Vendita di 1.220,00\u00a0€ a Velatech S.r.l.: Team building.");
     const customers = await alice.directory.listParties({ ...acme, tab: "customers" });
     expect(customers.find((row) => row.id === company)?.balances).toMatchObject({
       receivableDueCents: 122_000,

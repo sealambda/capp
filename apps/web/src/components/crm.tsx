@@ -86,6 +86,13 @@ const ID_KIND_TEXT: Record<string, () => string> = {
   other: m.crm_id_other,
 };
 
+const CONSENT_SOURCE_TEXT: Record<string, () => string> = {
+  join_form: m.crm_source_join_form,
+  portal: m.crm_source_portal,
+  staff: m.crm_source_staff,
+  import: m.crm_source_import,
+};
+
 const crmLabelText = (label: string) => CONTACT_LABEL_TEXT[label]?.() ?? ADDRESS_LABEL_TEXT[label]?.() ?? label;
 
 export const identifierKindLabel = (kind: string) => ID_KIND_TEXT[kind]?.() ?? kind;
@@ -157,18 +164,20 @@ export function ContactsEditor({
       {items.map((item, idx) => (
         <div
           key={item.id ?? `${channel}-${idx}`}
-          className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_9rem_auto_auto] sm:items-center"
+          className="grid grid-cols-[1fr_auto] items-center gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_9rem_auto_auto]"
         >
           <Input
             type={channel === "email" ? "email" : "tel"}
             aria-label={`${title} ${idx + 1}`}
+            className="col-span-2 sm:col-span-1"
             placeholder={channel === "email" ? "name@example.com" : "+39 333 1234567"}
             disabled={disabled}
             value={item.value}
             onChange={(e) => update(idx, { value: e.target.value })}
           />
           <NativeSelect
-            aria-label="Label"
+            aria-label={m.crm_label()}
+            className="col-span-2 sm:col-span-1"
             disabled={disabled}
             value={item.label}
             onChange={(e) => update(idx, { label: e.target.value })}
@@ -270,7 +279,7 @@ export function AddressesEditor({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-3">
                 <NativeSelect
-                  aria-label="Address label"
+                  aria-label={m.crm_label()}
                   disabled={disabled}
                   value={item.label}
                   onChange={(e) => update(idx, { label: e.target.value })}
@@ -316,8 +325,9 @@ export function AddressesEditor({
             </Field>
             <div className="grid gap-2 sm:grid-cols-4">
               <Field>
-                <FieldLabel>{m.crm_postal_code()}</FieldLabel>
+                <FieldLabel htmlFor={`addr-postal-${idx}`}>{m.crm_postal_code()}</FieldLabel>
                 <Input
+                  id={`addr-postal-${idx}`}
                   disabled={disabled}
                   value={item.postalCode}
                   onChange={(e) => update(idx, { postalCode: e.target.value })}
@@ -335,16 +345,18 @@ export function AddressesEditor({
                 <FieldError>{city.error}</FieldError>
               </Field>
               <Field>
-                <FieldLabel>{m.crm_province()}</FieldLabel>
+                <FieldLabel htmlFor={`addr-province-${idx}`}>{m.crm_province()}</FieldLabel>
                 <Input
+                  id={`addr-province-${idx}`}
                   disabled={disabled}
                   value={item.province}
                   onChange={(e) => update(idx, { province: e.target.value })}
                 />
               </Field>
               <Field>
-                <FieldLabel>{m.crm_country()}</FieldLabel>
+                <FieldLabel htmlFor={`addr-country-${idx}`}>{m.crm_country()}</FieldLabel>
                 <Input
+                  id={`addr-country-${idx}`}
                   disabled={disabled}
                   value={item.country}
                   onChange={(e) => update(idx, { country: e.target.value })}
@@ -383,7 +395,7 @@ export function IdentifiersEditor({
 
   return (
     <div className="grid gap-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 max-sm:flex-col max-sm:items-start">
         <p className="text-muted-foreground text-sm">{m.doc_edit_hint()}</p>
         <Button type="button" variant="outline" size="sm" onClick={add}>
           <Plus aria-hidden /> {m.crm_add_identifier()}
@@ -392,7 +404,7 @@ export function IdentifiersEditor({
       {items.length === 0 && <p className="text-muted-foreground text-sm">{m.dir_none()}</p>}
       {items.map((item, idx) => (
         <div key={item.id ?? `id-${idx}`} className="grid gap-2 rounded-lg border p-3">
-          <div className="grid gap-2 sm:grid-cols-[11rem_1fr_auto] sm:items-center">
+          <div className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[11rem_1fr_auto]">
             <NativeSelect
               aria-label={m.crm_id_kind()}
               value={item.kind}
@@ -407,6 +419,7 @@ export function IdentifiersEditor({
             <Input
               aria-label={m.crm_id_value()}
               placeholder={m.crm_id_value()}
+              className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto"
               value={item.value}
               onChange={(e) => update(idx, { value: e.target.value })}
             />
@@ -422,16 +435,30 @@ export function IdentifiersEditor({
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <Field>
-              <FieldLabel>{m.crm_id_issuer()}</FieldLabel>
-              <Input value={item.issuer} onChange={(e) => update(idx, { issuer: e.target.value })} />
+              <FieldLabel htmlFor={`id-issuer-${idx}`}>{m.crm_id_issuer()}</FieldLabel>
+              <Input
+                id={`id-issuer-${idx}`}
+                value={item.issuer}
+                onChange={(e) => update(idx, { issuer: e.target.value })}
+              />
             </Field>
             <Field>
-              <FieldLabel>{m.crm_id_issued_on()}</FieldLabel>
-              <Input type="date" value={item.issuedOn} onChange={(e) => update(idx, { issuedOn: e.target.value })} />
+              <FieldLabel htmlFor={`id-issued-${idx}`}>{m.crm_id_issued_on()}</FieldLabel>
+              <Input
+                id={`id-issued-${idx}`}
+                type="date"
+                value={item.issuedOn}
+                onChange={(e) => update(idx, { issuedOn: e.target.value })}
+              />
             </Field>
             <Field>
-              <FieldLabel>{m.crm_id_expires_on()}</FieldLabel>
-              <Input type="date" value={item.expiresOn} onChange={(e) => update(idx, { expiresOn: e.target.value })} />
+              <FieldLabel htmlFor={`id-expires-${idx}`}>{m.crm_id_expires_on()}</FieldLabel>
+              <Input
+                id={`id-expires-${idx}`}
+                type="date"
+                value={item.expiresOn}
+                onChange={(e) => update(idx, { expiresOn: e.target.value })}
+              />
             </Field>
           </div>
         </div>
@@ -476,7 +503,7 @@ export function ConsentsEditor({
               {purpose.description && <span className="text-muted-foreground text-xs">{purpose.description}</span>}
               {info?.source && (
                 <span className="text-muted-foreground text-xs">
-                  {m.crm_consent_source({ source: info.source })}
+                  {m.crm_consent_source({ source: CONSENT_SOURCE_TEXT[info.source]?.() ?? info.source })}
                   {info.updatedAt ? ` · ${formatDay(new Date(info.updatedAt).toISOString().slice(0, 10))}` : ""}
                 </span>
               )}

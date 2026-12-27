@@ -5,19 +5,21 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@cap
 import { cn } from "@capp/ui/lib/utils";
 import { Pencil, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Chips, Nothing, row } from "./bookkeeping.tsx";
+import { Chips, Nothing, PageHeader, row } from "./bookkeeping.tsx";
 
 type Entry = { id: string; code: string; name: string; active: boolean };
 
-/** A short list of records known by a code and a name (boats, courses), each edited in a dialog. */
+/** A page listing records known by a code and a name (the boats), each edited in a dialog. */
 export function Catalog<T extends Entry>({
   title,
+  description,
   items,
   hint,
   canManage,
   children,
 }: {
   title: string;
+  description: string;
   items: T[];
   /** What the second line says after the code. */
   hint: (item: T) => string;
@@ -28,14 +30,14 @@ export function Catalog<T extends Entry>({
   const [editing, setEditing] = useState<{ item?: T } | null>(null);
   const close = () => setEditing(null);
   return (
-    <div className="grid gap-3">
-      {canManage && (
-        <div>
-          <Button variant="outline" onClick={() => setEditing({})}>
+    <>
+      <PageHeader title={title} description={description}>
+        {canManage && (
+          <Button onClick={() => setEditing({})}>
             <Plus aria-hidden /> {m.dir_catalog_add()}
           </Button>
-        </div>
-      )}
+        )}
+      </PageHeader>
       {items.length === 0 && <Nothing>{m.dir_none()}</Nothing>}
       <ul className="grid gap-2">
         {items.map((item) => (
@@ -50,7 +52,7 @@ export function Catalog<T extends Entry>({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={m.bk_draft_edit()}
+                    aria-label={`${m.bk_draft_edit()} ${item.name}`}
                     onClick={() => setEditing({ item })}
                   >
                     <Pencil aria-hidden />
@@ -64,12 +66,12 @@ export function Catalog<T extends Entry>({
       <Dialog open={editing !== null} onOpenChange={(open) => !open && close()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle>{editing?.item?.name ?? m.dir_catalog_add()}</DialogTitle>
           </DialogHeader>
           {editing && children(editing.item, close)}
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }
 

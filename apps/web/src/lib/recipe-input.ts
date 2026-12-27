@@ -1,7 +1,7 @@
 import type { AppRouterClient } from "@capp/api";
 import { type Field, holds } from "@capp/api/schemas";
 import { m } from "@capp/i18n/messages";
-import { thisYear, today } from "~/components/bookkeeping.tsx";
+import { today } from "~/components/bookkeeping.tsx";
 import { allocateInOrder } from "~/lib/money.ts";
 
 export type Values = Record<string, unknown>;
@@ -43,8 +43,6 @@ export function defaults(fields: Fields): Values {
     if (field.type === "date" && !field.optional) values[name] = today();
     // An optional one stays unanswered: the form may know the answer to propose.
     else if (field.type === "boolean" && !field.optional) values[name] = false;
-    // The only whole number a recipe asks for is a season year.
-    else if (field.type === "int" && !field.optional) values[name] = thisYear();
     else if (field.type === "money" && field.allowZero) values[name] = 0;
     else if (field.type === "list") values[name] = Array.from({ length: field.min }, () => defaults(field.fields));
   }

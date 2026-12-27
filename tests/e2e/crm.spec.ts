@@ -49,8 +49,8 @@ test("CRM: custom consent purpose on join form, decoupled preferred email in por
     await signInAs(page, alice, "/org/acme/directory/audiences");
     await page.getByLabel("Segment name").fill(segmentName);
     await page.getByRole("button", { name: "Add rule" }).click();
-    await page.getByLabel("Rule type 1").selectOption("consent");
-    await page.getByLabel("Consent purpose 1").selectOption({ label: purposeName });
+    await page.getByLabel("Rule 1").selectOption("consent");
+    await page.getByLabel("Consent permission", { exact: true }).selectOption({ label: purposeName });
     await expect(main.getByText(preferredEmail)).toBeVisible();
     await expect(main.getByText("≠ login")).toBeVisible();
     await page.getByRole("button", { name: "Save segment" }).click();

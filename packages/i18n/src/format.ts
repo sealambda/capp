@@ -13,8 +13,9 @@ export const formatDate = (
 export const formatNumber = (value: number, options?: Intl.NumberFormatOptions, locale: string = getLocale()) =>
   new Intl.NumberFormat(locale, options).format(value);
 
+/** Always grouped: Italian leaves 4850,00 bare beside 11.007,65, and a column of figures reads as two styles. */
 export const formatCurrency = (value: number, currency: string, locale: string = getLocale()) =>
-  formatNumber(value, { style: "currency", currency }, locale);
+  formatNumber(value, { style: "currency", currency, useGrouping: "always" }, locale);
 
 /** `formatRelativeTime(-1, "day")` → "yesterday" / "ieri". */
 export const formatRelativeTime = (value: number, unit: Intl.RelativeTimeFormatUnit, locale: string = getLocale()) =>

@@ -7,9 +7,11 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { AuthCard } from "~/components/auth-card.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // Without a token: request a reset link. With the token from that link: choose a new password.
 export const Route = createFileRoute("/auth/reset-password")({
+  head: () => pageTitle(m.reset_title()),
   validateSearch: z.object({ token: z.string().optional() }),
   component: ResetPassword,
 });

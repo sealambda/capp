@@ -28,6 +28,7 @@ import {
 } from "~/components/bookkeeping.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 const queries = (orgSlug: string, id: string) => ({
   catalog: orpc.bookkeeping.listRecipes.queryOptions({ input: { orgSlug } }),
@@ -35,6 +36,7 @@ const queries = (orgSlug: string, id: string) => ({
 });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/operations/$opId")({
+  head: () => pageTitle(m.bk_title()),
   loader: ({ context: { queryClient }, params: { orgSlug, opId } }) =>
     Promise.all(Object.values(queries(orgSlug, opId)).map((options) => queryClient.ensureQueryData(options as never))),
   errorComponent: RouteError,

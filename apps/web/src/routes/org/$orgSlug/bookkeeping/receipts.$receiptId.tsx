@@ -8,6 +8,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Printer } from "lucide-react";
 import { PageHeader, RouteError } from "~/components/bookkeeping.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 const receiptOptions = (orgSlug: string, receiptId: string) =>
   orpc.bookkeeping.getReceipt.queryOptions({ input: { orgSlug, receiptId } });
@@ -15,6 +16,7 @@ const receiptOptions = (orgSlug: string, receiptId: string) =>
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/receipts/$receiptId")({
   loader: ({ context: { queryClient }, params: { orgSlug, receiptId } }) =>
     queryClient.ensureQueryData(receiptOptions(orgSlug, receiptId)),
+  head: ({ loaderData }) => pageTitle(loaderData ? m.bk_receipt_title({ number: loaderData.number }) : m.bk_title()),
   errorComponent: RouteError,
   component: ReceiptPage,
 });

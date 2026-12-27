@@ -10,6 +10,7 @@ import { RouteError, today } from "~/components/bookkeeping.tsx";
 import { BooksTable, num, rowHead } from "~/components/books.tsx";
 import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // Partite aperte as they stood on the period's last day (today by default), by how late they are
 // (as of today, while that day is yet to come).
@@ -20,6 +21,7 @@ const asOfOf = (search: { year?: number | undefined; to?: string | undefined }) 
   search.to ?? (search.year ? `${search.year}-12-31` : today());
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books/open-items")({
+  head: () => pageTitle(m.books_open_items()),
   loaderDeps: ({ search }) => ({ asOf: asOfOf(search) }),
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>
     queryClient.ensureQueryData(query(orgSlug, deps.asOf)),
@@ -64,13 +66,13 @@ function OpenItemsPage() {
           id: "item",
           header: () => m.books_item(),
           cell: ({ row: { original } }) => (
-            <>
+            <div className="min-w-40">
               {original.description}
               <span className="block text-muted-foreground text-xs">
                 {original.direction === "receivable" ? m.dir_col_owes_us() : m.dir_col_we_owe()} ·{" "}
                 {original.controlAccountCode} · {formatDay(original.itemDate)}
               </span>
-            </>
+            </div>
           ),
         }),
         // ISO dates: their text order is their date order.

@@ -21,8 +21,8 @@ _(owner)_.
 - **Secretary** (role `admin`): enrolments, membership cards, recording payments.
 - **Treasurer** (role `owner`): confirms drafts, reconciles the bank, reads the books, exports.
 - **Auditor** (role `auditor`): reads everything, changes nothing.
-- **Member or parent** (role `member`): on their own phone. Joins, renews, uploads a medical
-  certificate, sees their own card. Has the personal area only, never the staff screens; a parent
+- **Member or parent** (role `member`): on their own phone. Joins, renews, sends the dates of a
+  medical certificate, sees their own card. Has the personal area only, never the staff screens; a parent
   opens it for each of their children.
 - **Outside accountant**: checks the books _(owner)_. Works from the exports, not from the app.
 

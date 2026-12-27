@@ -4,8 +4,10 @@ import { Item, ItemContent, ItemDescription, ItemTitle } from "@capp/ui/componen
 import { createFileRoute } from "@tanstack/react-router";
 import { Nothing, PageHeader } from "~/components/bookkeeping.tsx";
 import { requirePerson, usePersonal } from "~/components/personal.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 
 export const Route = createFileRoute("/org/$orgSlug/me/courses")({
+  head: () => pageTitle(m.portal_tab_courses()),
   beforeLoad: requirePerson,
   component: CoursesPage,
 });

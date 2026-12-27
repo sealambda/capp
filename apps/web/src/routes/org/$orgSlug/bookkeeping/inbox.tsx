@@ -35,6 +35,7 @@ import {
   useRefreshBooks,
 } from "~/components/bookkeeping.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 const queries = (orgSlug: string) => ({
   catalog: orpc.bookkeeping.listRecipes.queryOptions({ input: { orgSlug } }),
@@ -42,6 +43,7 @@ const queries = (orgSlug: string) => ({
 });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/inbox")({
+  head: () => pageTitle(m.bk_inbox()),
   loader: ({ context: { queryClient }, params: { orgSlug } }) =>
     Promise.all(Object.values(queries(orgSlug)).map((options) => queryClient.ensureQueryData(options as never))),
   errorComponent: RouteError,

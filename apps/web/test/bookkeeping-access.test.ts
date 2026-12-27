@@ -358,11 +358,10 @@ test("a card of the club's own is sold at its own price and dates, until it is r
     validFrom: "2026-01-01",
     conditions: { cardType: "OPEN" },
   });
-  expect((await alice.bookkeeping.getPickers(acme)).cardTypes).toContainEqual({
-    code: "OPEN",
-    name: "Palestra Open",
-    active: true,
-  });
+  const pickers = await alice.bookkeeping.getPickers(acme);
+  expect(pickers.cardTypes).toContainEqual({ code: "OPEN", name: "Palestra Open", active: true });
+  // Whoever sells the card, the staff or the join form, proposes the same season.
+  expect(pickers.defaultSeasonYear).toBe((await alice.publicJoin.getOfferings(acme)).defaultSeasonYear);
   const args = async (cards: string[]) => ({
     member: await actors.person(`Tessera ${key().slice(0, 8)}`),
     date: "2026-03-01",

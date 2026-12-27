@@ -40,11 +40,12 @@ export const cell = (cents: number) => (cents ? formatCents(cents) : "");
 /** A cell of figures: set against the end, digits aligned. */
 export const num = "text-end tabular-nums";
 
-/** A row's own heading (its account, its item): a heading to a screen reader, set like the cells beside it. */
-export const rowHead = "font-normal";
+/** A row's own heading (its account, its item): a heading to a screen reader, set like the cells beside it, and wrapped so
+ * that on a phone the figures stay in view. */
+export const rowHead = "font-normal whitespace-normal";
 
 /** The same, around a link that fills the cell, so that all of it can be tapped. */
-export const rowLink = "h-auto p-0 font-normal";
+export const rowLink = "h-auto p-0 font-normal whitespace-normal";
 
 /** A titled card holding a table, which the title names. */
 export function TableCard({
@@ -88,7 +89,12 @@ export function BooksTable({
           <TableHeader>
             <TableRow>
               {columns.map(([label, numeric]) => (
-                <TableHead key={label} scope="col" className={cn(numeric && num)}>
+                // A set width, so that figures line up between tables on one page; twelve months have no room for it.
+                <TableHead
+                  key={label}
+                  scope="col"
+                  className={cn(numeric && num, numeric && columns.length < 6 && "lg:w-36")}
+                >
                   {label}
                 </TableHead>
               ))}

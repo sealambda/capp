@@ -24,11 +24,13 @@ import {
 import { type BooksSearch, booksOnly } from "~/components/books.tsx";
 import { LinkTabs } from "~/components/directory.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // The books, for the owner and the auditor: every view shares the filters in the URL, so a view
 // can be bookmarked and switching views keeps the slice being looked at.
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books")({
+  head: () => pageTitle(m.books_title()),
   validateSearch: booksFilter,
   loader: ({ context: { queryClient }, params: { orgSlug } }) =>
     queryClient.ensureQueryData(orpc.bookkeeping.getPickers.queryOptions({ input: { orgSlug } })),

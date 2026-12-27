@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors.ts";
-import type { CardTypeRule } from "../membership/cards.ts";
+import { type CardTypeRule, defaultSeasonYear } from "../membership/cards.ts";
 import { isRecipeModuleEnabled, orgModulesSchema, resolveModules } from "../modules/index.ts";
 import { type Actor, authorize, can } from "../rbac.ts";
 import {
@@ -518,6 +518,11 @@ export function createBookkeepingService(deps: {
         courses: coursesInUse,
         /** The retired ones too: cards of theirs are still around, and need a name. */
         cardTypes: cardTypes.map(({ code, name, active }) => ({ code, name, active })),
+        /** The season a card sold today is for, the same one the join form and the member area propose. */
+        defaultSeasonYear: defaultSeasonYear(
+          cardTypes.filter((card) => card.active),
+          today(profile),
+        ),
         expenseAccounts: accountsOf("expense"),
         incomeAccounts: accountsOf("income"),
         payableAccounts,

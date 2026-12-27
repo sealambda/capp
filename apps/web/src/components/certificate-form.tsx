@@ -143,7 +143,7 @@ export function CertificatesDialog({
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{m.portal_tab_certs()}</DialogTitle>
           <DialogDescription>{m.med_dates_only_hint()}</DialogDescription>

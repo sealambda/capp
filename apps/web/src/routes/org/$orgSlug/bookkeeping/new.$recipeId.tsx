@@ -7,6 +7,7 @@ import { PageHeader, RouteError } from "~/components/bookkeeping.tsx";
 import { ManualJournalForm } from "~/components/manual-journal-form.tsx";
 import { RecordForm } from "~/components/recipe-form.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 import { defaults } from "~/lib/recipe-input.ts";
 
 // One form for every recipe: it is built from the same field metadata the server validates with,
@@ -29,6 +30,7 @@ export const Route = createFileRoute("/org/$orgSlug/bookkeeping/new/$recipeId")(
         queryClient.ensureQueryData(orpc.bookkeeping.getOperation.queryOptions({ input: { orgSlug, id: deps.draft } })),
     ]);
   },
+  head: ({ params }) => pageTitle(recipeTitle(params.recipeId)),
   errorComponent: RouteError,
   component: RecordPage,
 });
@@ -70,6 +72,7 @@ function RecordPage() {
   // Who the form starts with: the instructor logging their own outing, or the person whose
   // statement the form was opened from.
   const initial = defaults(recipe.fields);
+  if ("seasonYear" in recipe.fields) initial.seasonYear = pickers.defaultSeasonYear;
   for (const [name, field] of Object.entries(recipe.fields)) {
     if (field.type === "party" && field.tag && pickers.self?.tags.includes(field.tag)) initial[name] = pickers.self.id;
   }

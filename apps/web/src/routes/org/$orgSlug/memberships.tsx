@@ -12,12 +12,11 @@ import { MedicalCertsTab } from "~/components/membership-certs.tsx";
 import { RequestsTab } from "~/components/membership-requests.tsx";
 import { officersOnly } from "~/lib/areas.ts";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 export const Route = createFileRoute("/org/$orgSlug/memberships")({
   beforeLoad: officersOnly,
-  head: () => ({
-    meta: [{ title: `${m.mem_title()} · capp` }],
-  }),
+  head: () => pageTitle(m.mem_title()),
   errorComponent: RouteError,
   component: MembershipsWorkbench,
 });

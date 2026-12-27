@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { AuthCard } from "~/components/auth-card.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -15,7 +16,7 @@ const schema = z.object({
   password: z.string().min(8).max(128),
 });
 
-export const Route = createFileRoute("/auth/sign-up")({ component: SignUp });
+export const Route = createFileRoute("/auth/sign-up")({ head: () => pageTitle(m.sign_up_title()), component: SignUp });
 
 function SignUp() {
   const queryClient = useQueryClient();

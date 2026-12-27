@@ -7,6 +7,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { RouteError } from "~/components/bookkeeping.tsx";
 import { BalancedBadge, BooksTable, num, rowHead, rowLink } from "~/components/books.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // Stato patrimoniale on the period's last day: always of the whole books, so only the period applies.
 
@@ -14,6 +15,7 @@ const query = (orgSlug: string, search: { year?: number | undefined; to?: string
   orpc.bookkeeping.books.balanceSheet.queryOptions({ input: { orgSlug, year: search.year, to: search.to } });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books/balance-sheet")({
+  head: () => pageTitle(m.books_balance_sheet()),
   loaderDeps: ({ search: { year, to } }) => ({ year, to }),
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>
     queryClient.ensureQueryData(query(orgSlug, deps)),

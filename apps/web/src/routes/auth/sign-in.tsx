@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { AuthCard } from "~/components/auth-card.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 import { safeRedirect } from "~/lib/safe-redirect.ts";
 
 const passwordSchema = z.object({
@@ -24,6 +25,7 @@ const magicLinkSchema = z.object({
 });
 
 export const Route = createFileRoute("/auth/sign-in")({
+  head: () => pageTitle(m.sign_in()),
   validateSearch: z.object({ redirect: z.string().optional() }),
   component: SignIn,
 });

@@ -88,10 +88,18 @@ describe("bookkeeping", () => {
     expect(summarizeOperation({ recipeId: "membership", values: { ...card, paidNow: false } }, it)).toContain(
       "da incassare",
     );
+    // Nothing offset, nothing said about it.
+    const reimbursed = { instructor: "Ivo", paidCents: 20000 };
+    expect(summarizeOperation({ recipeId: "instructor_payment", values: { ...reimbursed, movedCents: 0 } }, it)).toBe(
+      "Rimborso a Ivo: 200,00\u00a0€ pagati.",
+    );
+    expect(
+      summarizeOperation({ recipeId: "instructor_payment", values: { ...reimbursed, movedCents: 7500 } }, it),
+    ).toContain("75,00\u00a0€ compensati");
   });
 
   test("money and business dates are formatted without a time zone shifting them", () => {
-    expect(formatCents(123456, "it")).toBe("1234,56\u00a0€");
+    expect(formatCents(123456, "it")).toBe("1.234,56\u00a0€");
     expect(formatCents(-50, "en")).toBe("-€0.50");
     expect(formatDay("2026-01-01", undefined, "it")).toBe("1 gen 2026");
   });

@@ -4,10 +4,11 @@ import { FieldDescription, FieldGroup } from "@capp/ui/components/field";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { Chips, PageHeader, RouteError, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
+import { Chips, RouteError, showError, useRefreshBooks } from "~/components/bookkeeping.tsx";
 import { Catalog, InUse } from "~/components/catalog.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // The boats. What an outing was (a lesson, a cruise) is said on the outing, never here: the one
 // thing kept about a boat beyond its name is whether the school charters it.
@@ -17,6 +18,7 @@ type Boat = Awaited<ReturnType<AppRouterClient["fleet"]["listBoats"]>>[number];
 const boatsQuery = (orgSlug: string) => orpc.fleet.listBoats.queryOptions({ input: { orgSlug } });
 
 export const Route = createFileRoute("/org/$orgSlug/fleet")({
+  head: () => pageTitle(m.flt_title()),
   loader: ({ context: { queryClient }, params: { orgSlug } }) => queryClient.ensureQueryData(boatsQuery(orgSlug)),
   errorComponent: RouteError,
   component: FleetPage,
@@ -27,18 +29,16 @@ function FleetPage() {
   const { role } = Route.useRouteContext().organization;
   const { data: boats } = useSuspenseQuery(boatsQuery(orgSlug));
   return (
-    <>
-      <PageHeader title={m.flt_title()} description={m.flt_description()} />
-      <Catalog
-        title={m.flt_title()}
-        items={boats}
-        hint={(boat) => [...(boat.chartered ? [m.flt_chartered()] : []), ...boat.tags].join(" · ")}
-        // Mirrors the server policy (packages/core/src/rbac.ts); the server still enforces it.
-        canManage={role === "owner" || role === "admin"}
-      >
-        {(boat, close) => <BoatForm orgSlug={orgSlug} boat={boat} onDone={close} />}
-      </Catalog>
-    </>
+    <Catalog
+      title={m.flt_title()}
+      description={m.flt_description()}
+      items={boats}
+      hint={(boat) => [...(boat.chartered ? [m.flt_chartered()] : []), ...boat.tags].join(" · ")}
+      // Mirrors the server policy (packages/core/src/rbac.ts); the server still enforces it.
+      canManage={role === "owner" || role === "admin"}
+    >
+      {(boat, close) => <BoatForm orgSlug={orgSlug} boat={boat} onDone={close} />}
+    </Catalog>
   );
 }
 

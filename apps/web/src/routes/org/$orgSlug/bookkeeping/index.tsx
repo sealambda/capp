@@ -8,6 +8,7 @@ import { Figure, PageHeader, RouteError } from "~/components/bookkeeping.tsx";
 import { Dock, hubQueries, Recent } from "~/components/hub.tsx";
 import { hasOffice } from "~/lib/areas.ts";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // The officers' daily hub: the forms of every day, the health of the books, and what happened last.
 // Statements live in the directory, reports in the books, an instructor's outings in their home.
@@ -21,6 +22,7 @@ const officerQueries = (orgSlug: string, role: string) => ({
 });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/")({
+  head: () => pageTitle(m.bk_title()),
   beforeLoad: ({ context: { organization }, params }) => {
     if (!hasOffice(organization.role)) throw redirect({ to: "/org/$orgSlug/me", params });
   },

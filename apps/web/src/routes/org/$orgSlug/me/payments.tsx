@@ -21,8 +21,10 @@ import { Nothing, PageHeader, showError } from "~/components/bookkeeping.tsx";
 import { PaymentInstructionsPanel } from "~/components/membership.tsx";
 import { requirePerson, usePersonal } from "~/components/personal.tsx";
 import { client } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 export const Route = createFileRoute("/org/$orgSlug/me/payments")({
+  head: () => pageTitle(m.portal_tab_payments()),
   beforeLoad: requirePerson,
   component: PaymentsPage,
 });
@@ -133,9 +135,7 @@ function PaymentsPage() {
                     <ItemDescription className="tabular-nums">{formatCents(row.totalCents)}</ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <Badge variant={row.status === "issued" ? "secondary" : "outline"}>
-                      {row.status === "issued" ? m.portal_receipt_status_issued() : m.portal_receipt_status_voided()}
-                    </Badge>
+                    {row.status !== "issued" && <Badge variant="outline">{m.portal_receipt_status_voided()}</Badge>}
                     <Button variant="outline" size="sm" onClick={() => void openReceipt(row.id)}>
                       {m.portal_receipt_view()}
                     </Button>

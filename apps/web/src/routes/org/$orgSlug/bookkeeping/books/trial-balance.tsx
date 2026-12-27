@@ -6,6 +6,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { RouteError } from "~/components/bookkeeping.tsx";
 import { BalancedBadge, BooksTable, booksInput, booksOnly, cell, num, rowHead, rowLink } from "~/components/books.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // Bilancio di verifica: every account's opening, debits, credits and closing for the period.
 
@@ -13,6 +14,7 @@ const query = (orgSlug: string, search: Parameters<typeof booksInput>[1]) =>
   orpc.bookkeeping.books.trialBalance.queryOptions({ input: booksInput(orgSlug, search) });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books/trial-balance")({
+  head: () => pageTitle(m.books_trial_balance()),
   loaderDeps: ({ search }) => booksOnly(search),
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>
     queryClient.ensureQueryData(query(orgSlug, deps)),

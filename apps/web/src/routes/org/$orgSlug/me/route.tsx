@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { z } from "zod";
 import { RouteError } from "~/components/bookkeeping.tsx";
 import { personOptions, useOpenPerson } from "~/components/personal.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // The personal area: a member's own, a parent's for their children, an instructor's with their
 // outings. `person` in the URL says whose; without it, the login's own.
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/org/$orgSlug/me")({
   loaderDeps: ({ search }) => ({ person: search.person }),
   loader: ({ context: { queryClient, organization }, params: { orgSlug }, deps }) =>
     queryClient.ensureQueryData(personOptions(orgSlug, deps.person ?? organization.people[0]?.id)),
-  head: () => ({ meta: [{ title: `${m.nav_personal()} · capp` }] }),
+  head: () => pageTitle(m.nav_personal()),
   errorComponent: RouteError,
   component: PersonalLayout,
 });

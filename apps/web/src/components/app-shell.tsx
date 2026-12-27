@@ -365,7 +365,7 @@ export function AppShell({ children, ...props }: ShellProps & { children: ReactN
           </div>
         </header>
         <div className="@container/main flex flex-1 flex-col">
-          {/* A page with wide tables (the books) marks itself `data-wide` and gets the room. */}
+          {/* A page with wide tables (the books, the audiences) marks itself `data-wide` and gets the room. */}
           <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-4 px-4 py-4 has-[[data-wide]]:max-w-6xl md:gap-6 md:py-6 lg:px-6">
             {children}
           </div>

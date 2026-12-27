@@ -26,6 +26,13 @@ const purposeSchema = z.object({
   showInPortal: z.boolean(),
 });
 
+const CHANNEL_TEXT = {
+  email: m.email_label,
+  phone: m.dir_phone,
+  media: m.crm_channel_media,
+  other: m.crm_label_other,
+};
+
 /** These codes are written `like_this`. */
 const purposeCode = (name: string, taken: string[]) =>
   codeFrom(
@@ -78,7 +85,7 @@ export function ConsentPurposesCard({ orgSlug }: { orgSlug: string }) {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="max-sm:flex max-sm:flex-col">
         <CardTitle>
           <h2>{m.crm_consent_settings_title()}</h2>
         </CardTitle>
@@ -97,7 +104,7 @@ export function ConsentPurposesCard({ orgSlug }: { orgSlug: string }) {
                 <ItemContent>
                   <ItemTitle className="flex flex-wrap items-center gap-2">
                     <span>{p.name}</span>
-                    <Badge variant="outline">{p.channel}</Badge>
+                    <Badge variant="outline">{CHANNEL_TEXT[p.channel]()}</Badge>
                     {!p.active && <Badge variant="secondary">{m.settings_inactive()}</Badge>}
                   </ItemTitle>
                   {p.description && <ItemDescription>{p.description}</ItemDescription>}
@@ -152,7 +159,7 @@ export function ConsentPurposesCard({ orgSlug }: { orgSlug: string }) {
         </ul>
       </CardContent>
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{m.crm_purpose_add()}</DialogTitle>
           </DialogHeader>
@@ -168,10 +175,11 @@ export function ConsentPurposesCard({ orgSlug }: { orgSlug: string }) {
                       value={field.state.value}
                       onChange={(e) => field.handleChange(e.target.value as typeof field.state.value)}
                     >
-                      <NativeSelectOption value="email">Email</NativeSelectOption>
-                      <NativeSelectOption value="phone">Phone</NativeSelectOption>
-                      <NativeSelectOption value="media">Media</NativeSelectOption>
-                      <NativeSelectOption value="other">Other</NativeSelectOption>
+                      {CONSENT_CHANNELS.map((channel) => (
+                        <NativeSelectOption key={channel} value={channel}>
+                          {CHANNEL_TEXT[channel]()}
+                        </NativeSelectOption>
+                      ))}
                     </NativeSelect>
                   </Field>
                 )}

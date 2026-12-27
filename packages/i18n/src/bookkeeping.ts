@@ -228,10 +228,12 @@ const summaries = new Map<string, (values: Helpers) => string>(
             { instructor: text("instructor"), received: money("receivedCents"), netted: money("movedCents") },
             options,
           )
-        : m.bk_summary_instructor_payment(
-            { instructor: text("instructor"), paid: money("paidCents"), netted: money("movedCents") },
-            options,
-          ),
+        : Number(text("movedCents") || 0) > 0
+          ? m.bk_summary_instructor_payment(
+              { instructor: text("instructor"), paid: money("paidCents"), netted: money("movedCents") },
+              options,
+            )
+          : m.bk_summary_instructor_payment_paid({ instructor: text("instructor"), paid: money("paidCents") }, options),
     commercial_sale: ({ text, money, options }: Helpers) =>
       m.bk_summary_commercial_sale(
         { amount: money("totalCents"), customer: text("customer"), description: text("description") },

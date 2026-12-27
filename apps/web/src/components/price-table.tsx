@@ -62,7 +62,7 @@ export function PriceTable({
             <div className="flex flex-col items-end">
               <span className="whitespace-nowrap tabular-nums">{formatCents(row.original.grossAmountCents)}</span>
               {row.original.shares.length > 0 && (
-                <span className="text-muted-foreground text-xs tabular-nums">
+                <span className="whitespace-normal text-muted-foreground text-xs tabular-nums">
                   {row.original.shares.map((share) => `${share.name} ${formatCents(share.amountCents)}`).join(" · ")}
                 </span>
               )}

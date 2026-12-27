@@ -105,7 +105,7 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="max-sm:flex max-sm:flex-col">
         <CardTitle>
           <h2>{m.settings_cards_title()}</h2>
         </CardTitle>
@@ -191,7 +191,7 @@ export function CardTypesCard({ orgSlug }: { orgSlug: string }) {
         </ul>
       </CardContent>
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{m.settings_card_add()}</DialogTitle>
           </DialogHeader>

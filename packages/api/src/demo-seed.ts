@@ -1693,7 +1693,7 @@ export async function seedRealisticDemo({
   const perfTpl = templates.find((t) => t.code === "VELA-PERF")?.id ?? "VELA-PERF";
   await h.tenantDb.crm.saveSegment({
     name: "Corso Base 2026 → Offerta Perfezionamento",
-    description: "2026 Base course alumni who have not taken Perfezionamento and opted into course offers",
+    description: "Chi ha fatto il corso base nel 2026, non il perfezionamento, e accetta le offerte sui corsi",
     matchMode: "all",
     rules: [
       { type: "course_template", operator: "attended", templateId: baseTpl, year: 2026 },
@@ -1705,7 +1705,7 @@ export async function seedRealisticDemo({
   });
   await h.tenantDb.crm.saveSegment({
     name: "Newsletter soci attivi",
-    description: "Active members subscribed to the club newsletter with an email address",
+    description: "Soci attivi iscritti alla newsletter, con un indirizzo email",
     matchMode: "all",
     rules: [
       { type: "membership_card", operator: "has_active" },

@@ -24,11 +24,13 @@ import {
   type Template,
   templatesQuery,
 } from "~/lib/courses.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // Course templates (what the school offers) and course instances/editions (specific runs with a
 // start date, optional price override, and enrolled participants).
 
 export const Route = createFileRoute("/org/$orgSlug/courses")({
+  head: () => pageTitle(m.crs_title()),
   validateSearch: z.object({ tab: z.enum(["instances", "templates"]).optional() }),
   loader: ({ context: { queryClient }, params: { orgSlug } }) =>
     Promise.all([
@@ -92,7 +94,9 @@ function CoursesPage() {
                 return (
                   <li key={course.id}>
                     <Item variant="outline">
-                      <ItemContent className={cn(!course.active && "text-muted-foreground line-through")}>
+                      <ItemContent
+                        className={cn("basis-full sm:basis-0", !course.active && "text-muted-foreground line-through")}
+                      >
                         <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
                           <span>{course.name}</span>
                           {course.participantCount > 0 && (
@@ -133,7 +137,12 @@ function CoursesPage() {
                 return (
                   <li key={template.id}>
                     <Item variant="outline">
-                      <ItemContent className={cn(!template.active && "text-muted-foreground line-through")}>
+                      <ItemContent
+                        className={cn(
+                          "basis-full sm:basis-0",
+                          !template.active && "text-muted-foreground line-through",
+                        )}
+                      >
                         <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
                           <span>{template.name}</span>
                         </ItemTitle>
@@ -147,7 +156,7 @@ function CoursesPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            aria-label={m.bk_draft_edit()}
+                            aria-label={`${m.bk_draft_edit()} ${template.name}`}
                             onClick={() => setEditingTemplate({ template })}
                           >
                             <Pencil aria-hidden />
@@ -164,7 +173,7 @@ function CoursesPage() {
       </Tabs>
 
       <Dialog open={instantiating !== null} onOpenChange={(open) => !open && setInstantiating(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{m.crs_instantiate()}</DialogTitle>
           </DialogHeader>
@@ -182,7 +191,7 @@ function CoursesPage() {
       </Dialog>
 
       <Dialog open={editingTemplate !== null} onOpenChange={(open) => !open && setEditingTemplate(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{m.crs_template()}</DialogTitle>
           </DialogHeader>
@@ -200,7 +209,7 @@ function CoursesPage() {
       </Dialog>
 
       <Dialog open={selectedCourse !== null} onOpenChange={(open) => !open && setSelectedCourse(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{selectedCourse?.name ?? ""}</DialogTitle>
           </DialogHeader>

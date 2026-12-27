@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Nothing, RouteError, showError, thisYear } from "~/components/bookkeeping.tsx";
 import { BooksTable, cell, num, rowHead } from "~/components/books.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 type Rendiconto = Awaited<ReturnType<AppRouterClient["bookkeeping"]["rendiconto"]>>;
 type Row = Rendiconto["inflows"][number];
@@ -34,6 +35,7 @@ const queries = (orgSlug: string, year = thisYear()) => ({
 });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books/fiscal")({
+  head: () => pageTitle(m.books_fiscal()),
   loaderDeps: ({ search: { year } }) => ({ year }),
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>
     Promise.all(

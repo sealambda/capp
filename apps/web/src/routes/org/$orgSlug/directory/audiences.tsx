@@ -10,14 +10,16 @@ import { useStore } from "@tanstack/react-form";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { ArrowLeft, Download, Plus, Save, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { z } from "zod";
-import { PageHeader, RouteError, showError } from "~/components/bookkeeping.tsx";
+import { Nothing, PageHeader, RouteError, showError } from "~/components/bookkeeping.tsx";
+import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
 import { tagLabel } from "~/components/directory.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { triggerFileDownload } from "~/lib/files.ts";
 import { client, orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 type Rule = z.infer<typeof segmentRuleSchema>;
 type SegmentValues = {
@@ -30,8 +32,20 @@ type SegmentValues = {
 };
 const NEW_SEGMENT: SegmentValues = { id: null, name: "", description: "", matchMode: "all", rules: [] };
 type AudienceRow = Awaited<ReturnType<AppRouterClient["crm"]["previewSegment"]>>["rows"][number];
+const column = columnsOf<AudienceRow>();
+
+const Badges = ({ variant, labels }: { variant: "secondary" | "outline"; labels: string[] }) => (
+  <span className="flex flex-wrap gap-1">
+    {labels.map((label) => (
+      <Badge key={label} variant={variant}>
+        {label}
+      </Badge>
+    ))}
+  </span>
+);
 
 export const Route = createFileRoute("/org/$orgSlug/directory/audiences")({
+  head: () => pageTitle(m.crm_audiences_title()),
   beforeLoad: ({ context: { organization }, params: { orgSlug } }) => {
     if (organization.role === "instructor" || organization.role === "member") {
       throw redirect({
@@ -161,9 +175,68 @@ function AudiencesPage() {
   const removeRule = (index: number) => setRules((cur) => cur.filter((_, i) => i !== index));
 
   const matchedRows: AudienceRow[] = previewQuery.data?.rows ?? [];
+  const columns = useMemo(
+    () =>
+      column.columns([
+        column.accessor("displayName", {
+          header: () => m.dir_col_name(),
+          sortFn: byText,
+          cell: ({ row }) => (
+            <Link
+              to="/org/$orgSlug/directory/$partyId"
+              params={{ orgSlug, partyId: row.original.id }}
+              className="flex min-h-10 items-center px-2 py-1 font-medium"
+            >
+              {row.original.displayName}
+            </Link>
+          ),
+        }),
+        column.accessor("preferredEmail", {
+          header: () => m.crm_col_preferred_email(),
+          sortFn: byText,
+          cell: ({ row: { original } }) => (
+            <span className="flex flex-wrap items-center gap-1.5">
+              {original.preferredEmail ?? "—"}
+              {original.loginEmail && original.preferredEmail && original.loginEmail !== original.preferredEmail && (
+                <Badge variant="outline">{m.crm_diff_from_login()}</Badge>
+              )}
+            </span>
+          ),
+        }),
+        column.accessor("preferredPhone", {
+          header: () => m.crm_col_phone(),
+          enableSorting: false,
+          cell: (context) => <span className="whitespace-nowrap">{context.getValue() ?? "—"}</span>,
+        }),
+        column.display({
+          id: "cards",
+          header: () => m.crm_col_cards(),
+          cell: ({ row }) => <Badges variant="secondary" labels={row.original.activeCards} />,
+        }),
+        column.display({
+          id: "courses",
+          header: () => m.crm_col_courses(),
+          cell: ({ row }) => row.original.courses.join(", ") || "—",
+        }),
+        column.display({
+          id: "consents",
+          header: () => m.crm_col_consents(),
+          cell: ({ row }) => (
+            <Badges
+              variant="outline"
+              labels={row.original.grantedConsents.map(
+                (code) => purposesQuery.data?.find((purpose) => purpose.code === code)?.name ?? code,
+              )}
+            />
+          ),
+        }),
+      ]),
+    [orgSlug, purposesQuery.data],
+  );
 
   return (
     <>
+      <div data-wide hidden />
       <PageHeader title={m.crm_audiences_title()} description={m.crm_audiences_description()}>
         <div className="flex flex-wrap gap-2">
           <Link to="/org/$orgSlug/directory" params={{ orgSlug }} className={buttonVariants({ variant: "outline" })}>
@@ -244,7 +317,7 @@ function AudiencesPage() {
                   <form.AppField name="matchMode">
                     {(field) => (
                       <NativeSelect
-                        aria-label="Match mode"
+                        aria-label={m.crm_match_mode()}
                         value={field.state.value}
                         onChange={(e) => field.handleChange(e.target.value as "all" | "any")}
                         className="w-60"
@@ -266,7 +339,7 @@ function AudiencesPage() {
                       className="flex flex-wrap items-center gap-2 rounded-lg border p-3"
                     >
                       <NativeSelect
-                        aria-label={`Rule type ${idx + 1}`}
+                        aria-label={m.crm_rule_type({ number: idx + 1 })}
                         value={rule.type}
                         onChange={(e) => updateRule(idx, defaultRule(e.target.value as Rule["type"]))}
                         className="w-44"
@@ -285,6 +358,7 @@ function AudiencesPage() {
                       {rule.type === "course_template" && (
                         <>
                           <NativeSelect
+                            aria-label={m.crm_rule_operator()}
                             value={rule.operator}
                             onChange={(e) =>
                               updateRule(idx, { ...rule, operator: e.target.value as "attended" | "not_attended" })
@@ -295,6 +369,7 @@ function AudiencesPage() {
                             <NativeSelectOption value="not_attended">{m.crm_op_not_attended()}</NativeSelectOption>
                           </NativeSelect>
                           <NativeSelect
+                            aria-label={m.crm_rule_course_template()}
                             value={rule.templateId}
                             onChange={(e) => updateRule(idx, { ...rule, templateId: e.target.value })}
                             className="w-48"
@@ -324,6 +399,7 @@ function AudiencesPage() {
                       {rule.type === "course_instance" && (
                         <>
                           <NativeSelect
+                            aria-label={m.crm_rule_operator()}
                             value={rule.operator}
                             onChange={(e) =>
                               updateRule(idx, { ...rule, operator: e.target.value as "attended" | "not_attended" })
@@ -334,6 +410,7 @@ function AudiencesPage() {
                             <NativeSelectOption value="not_attended">{m.crm_op_not_attended()}</NativeSelectOption>
                           </NativeSelect>
                           <NativeSelect
+                            aria-label={m.crm_rule_course_instance()}
                             value={rule.courseId}
                             onChange={(e) => updateRule(idx, { ...rule, courseId: e.target.value })}
                             className="w-56"
@@ -351,6 +428,7 @@ function AudiencesPage() {
                       {rule.type === "membership_card" && (
                         <>
                           <NativeSelect
+                            aria-label={m.crm_rule_operator()}
                             value={rule.operator}
                             onChange={(e) =>
                               updateRule(idx, {
@@ -365,6 +443,7 @@ function AudiencesPage() {
                             <NativeSelectOption value="missing">{m.crm_op_missing()}</NativeSelectOption>
                           </NativeSelect>
                           <NativeSelect
+                            aria-label={m.crm_rule_membership_card()}
                             value={rule.cardType ?? ""}
                             onChange={(e) => updateRule(idx, { ...rule, cardType: e.target.value || undefined })}
                             className="w-40"
@@ -394,7 +473,7 @@ function AudiencesPage() {
                       {rule.type === "consent" && (
                         <>
                           <NativeSelect
-                            aria-label={`Consent purpose ${idx + 1}`}
+                            aria-label={m.crm_rule_consent()}
                             value={rule.purposeCode}
                             onChange={(e) => updateRule(idx, { ...rule, purposeCode: e.target.value })}
                             className="w-56"
@@ -406,6 +485,7 @@ function AudiencesPage() {
                             ))}
                           </NativeSelect>
                           <NativeSelect
+                            aria-label={m.crm_rule_operator()}
                             value={rule.granted ? "true" : "false"}
                             onChange={(e) => updateRule(idx, { ...rule, granted: e.target.value === "true" })}
                             className="w-36"
@@ -419,6 +499,7 @@ function AudiencesPage() {
                       {rule.type === "tag" && (
                         <>
                           <NativeSelect
+                            aria-label={m.crm_rule_operator()}
                             value={rule.operator}
                             onChange={(e) =>
                               updateRule(idx, { ...rule, operator: e.target.value as "has" | "not_has" })
@@ -429,6 +510,7 @@ function AudiencesPage() {
                             <NativeSelectOption value="not_has">{m.crm_op_not_has()}</NativeSelectOption>
                           </NativeSelect>
                           <NativeSelect
+                            aria-label={m.crm_rule_tag()}
                             value={rule.tag}
                             onChange={(e) => updateRule(idx, { ...rule, tag: e.target.value })}
                             className="w-40"
@@ -445,6 +527,7 @@ function AudiencesPage() {
                       {rule.type === "crm_tag" && (
                         <>
                           <NativeSelect
+                            aria-label={m.crm_rule_operator()}
                             value={rule.operator}
                             onChange={(e) =>
                               updateRule(idx, { ...rule, operator: e.target.value as "has" | "not_has" })
@@ -455,6 +538,7 @@ function AudiencesPage() {
                             <NativeSelectOption value="not_has">{m.crm_op_not_has()}</NativeSelectOption>
                           </NativeSelect>
                           <Input
+                            aria-label={m.crm_rule_crm_tag()}
                             value={rule.tag}
                             placeholder="regata"
                             onChange={(e) => updateRule(idx, { ...rule, tag: e.target.value })}
@@ -466,6 +550,7 @@ function AudiencesPage() {
                       {rule.type === "contact" && (
                         <>
                           <NativeSelect
+                            aria-label={m.crm_rule_contact()}
                             value={rule.channel}
                             onChange={(e) => updateRule(idx, { ...rule, channel: e.target.value as "email" | "phone" })}
                             className="w-32"
@@ -474,6 +559,7 @@ function AudiencesPage() {
                             <NativeSelectOption value="phone">{m.dir_phone()}</NativeSelectOption>
                           </NativeSelect>
                           <NativeSelect
+                            aria-label={m.crm_rule_operator()}
                             value={rule.present ? "true" : "false"}
                             onChange={(e) => updateRule(idx, { ...rule, present: e.target.value === "true" })}
                             className="w-36"
@@ -486,6 +572,7 @@ function AudiencesPage() {
 
                       {rule.type === "kind" && (
                         <NativeSelect
+                          aria-label={m.crm_rule_kind()}
                           value={rule.kind}
                           onChange={(e) =>
                             updateRule(idx, { ...rule, kind: e.target.value as "person" | "organization" })
@@ -499,6 +586,7 @@ function AudiencesPage() {
 
                       {rule.type === "initiative" && (
                         <Input
+                          aria-label={m.crm_rule_initiative()}
                           value={rule.contains}
                           placeholder="Patente"
                           onChange={(e) => updateRule(idx, { ...rule, contains: e.target.value })}
@@ -541,79 +629,19 @@ function AudiencesPage() {
               </form>
             </CardContent>
           </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                <h2>{m.crm_matched_count({ count: String(matchedRows.length) })}</h2>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              {matchedRows.length === 0 ? (
-                <p className="text-muted-foreground text-sm">{m.bk_people_none()}</p>
-              ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th className="py-2 pr-3 font-medium">{m.dir_col_name()}</th>
-                      <th className="py-2 pr-3 font-medium">{m.crm_col_preferred_email()}</th>
-                      <th className="py-2 pr-3 font-medium">{m.crm_col_phone()}</th>
-                      <th className="py-2 pr-3 font-medium">{m.crm_col_cards()}</th>
-                      <th className="py-2 pr-3 font-medium">{m.crm_col_courses()}</th>
-                      <th className="py-2 font-medium">{m.crm_col_consents()}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {matchedRows.map((row) => (
-                      <tr key={row.id} className="border-b last:border-0">
-                        <td className="py-2 pr-3 font-medium">
-                          <Link
-                            to="/org/$orgSlug/directory/$partyId"
-                            params={{ orgSlug, partyId: row.id }}
-                            className="hover:underline"
-                          >
-                            {row.displayName}
-                          </Link>
-                        </td>
-                        <td className="py-2 pr-3">
-                          <span className="flex flex-wrap items-center gap-1.5">
-                            <span>{row.preferredEmail ?? "—"}</span>
-                            {row.loginEmail && row.preferredEmail && row.loginEmail !== row.preferredEmail && (
-                              <Badge variant="outline" className="text-xs">
-                                {m.crm_diff_from_login()}
-                              </Badge>
-                            )}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3">{row.preferredPhone ?? "—"}</td>
-                        <td className="py-2 pr-3">
-                          <span className="flex flex-wrap gap-1">
-                            {row.activeCards.map((card) => (
-                              <Badge key={card} variant="secondary">
-                                {card}
-                              </Badge>
-                            ))}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3 text-muted-foreground">{row.courses.join(", ") || "—"}</td>
-                        <td className="py-2">
-                          <span className="flex flex-wrap gap-1">
-                            {row.grantedConsents.map((code) => (
-                              <Badge key={code} variant="outline">
-                                {code}
-                              </Badge>
-                            ))}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </CardContent>
-          </Card>
         </div>
       </div>
+
+      {matchedRows.length === 0 ? (
+        <Nothing>{m.bk_people_none()}</Nothing>
+      ) : (
+        <DataTable
+          caption={m.crm_matched_count({ count: String(matchedRows.length) })}
+          columns={columns}
+          data={matchedRows}
+          rowId={(row) => row.id}
+        />
+      )}
     </>
   );
 }

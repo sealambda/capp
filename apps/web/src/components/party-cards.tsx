@@ -193,7 +193,7 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
       </Dialog>
       <CertificatesDialog orgSlug={orgSlug} partyId={profile.id} open={certificates} onOpenChange={setCertificates} />
       <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{m.doc_edit()}</DialogTitle>
           </DialogHeader>

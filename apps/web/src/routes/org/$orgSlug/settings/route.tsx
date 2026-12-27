@@ -3,11 +3,13 @@ import { createFileRoute, Link, Outlet, useLocation } from "@tanstack/react-rout
 import { PageHeader, RouteError } from "~/components/bookkeeping.tsx";
 import { LinkTabs } from "~/components/directory.tsx";
 import { isOfficer } from "~/lib/areas.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // What is set once and rarely changes, a tab per subject. Prices are among them: they are changed
 // once a year, and every form that needs one offers it by itself.
 
 export const Route = createFileRoute("/org/$orgSlug/settings")({
+  head: () => pageTitle(m.settings_title()),
   errorComponent: RouteError,
   component: SettingsLayout,
 });

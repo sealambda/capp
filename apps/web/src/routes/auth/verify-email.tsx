@@ -6,8 +6,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AuthCard } from "~/components/auth-card.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 
 export const Route = createFileRoute("/auth/verify-email")({
+  head: () => pageTitle(m.verify_title()),
   validateSearch: z.object({ email: z.string().optional() }),
   component: VerifyEmail,
 });

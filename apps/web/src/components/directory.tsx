@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@capp/ui/components/ta
 import { ToggleGroup, ToggleGroupItem } from "@capp/ui/components/toggle-group";
 import { cn } from "@capp/ui/lib/utils";
 import { useStore } from "@tanstack/react-form";
-import { type ReactElement, type ReactNode, useId } from "react";
+import { type ReactElement, type ReactNode, useEffect, useId, useRef } from "react";
 import { z } from "zod";
 import { Chips, figure, row, TextInput } from "./bookkeeping.tsx";
 import { submit, useAppForm } from "./form.tsx";
@@ -32,9 +32,17 @@ export function LinkTabs({
   tabs: (readonly [string, string, ReactElement])[];
   children: ReactNode;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  // On a phone the strip is wider than the screen: show the open tab. Not `scrollIntoView`, which moves the page too.
+  useEffect(() => {
+    const open = strip.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+    if (!strip.current || !open) return;
+    const box = strip.current.getBoundingClientRect();
+    strip.current.scrollLeft += open.left + open.width / 2 - (box.left + box.width / 2);
+  }, [value]);
   return (
     <Tabs value={value} className="gap-4 md:gap-6">
-      <div className="overflow-x-auto print:hidden">
+      <div ref={strip} className="overflow-x-auto print:hidden">
         <TabsList aria-label={label}>
           {tabs.map(([tab, text, link]) => (
             <TabsTrigger key={tab} value={tab} nativeButton={false} render={link}>

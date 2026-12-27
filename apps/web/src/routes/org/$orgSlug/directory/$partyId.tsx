@@ -12,16 +12,23 @@ import { CardsTab } from "~/components/party-cards.tsx";
 import { DetailsTab } from "~/components/party-details.tsx";
 import { type Profile, queries, type Statement } from "~/components/party-section.tsx";
 import { StatementTab } from "~/components/party-statement.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // One person or company: what they owe and are owed, their details, cards and courses, and
 // whether they can sign in to the dashboard.
 
 export const Route = createFileRoute("/org/$orgSlug/directory/$partyId")({
   validateSearch: z.object({ tab: z.enum(["statement", "details", "cards", "access"]).optional() }),
-  loader: ({ context: { queryClient }, params: { orgSlug, partyId } }) =>
-    Promise.all(
-      Object.values(queries(orgSlug, partyId)).map((options) => queryClient.ensureQueryData(options as never)),
-    ),
+  loader: async ({ context: { queryClient }, params: { orgSlug, partyId } }) => {
+    const { profile, statement, history } = queries(orgSlug, partyId);
+    const [person] = await Promise.all([
+      queryClient.ensureQueryData(profile),
+      queryClient.ensureQueryData(statement),
+      queryClient.ensureQueryData(history),
+    ]);
+    return { name: person.displayName };
+  },
+  head: ({ loaderData }) => pageTitle(loaderData?.name ?? m.dir_title()),
   errorComponent: RouteError,
   component: PartyPage,
 });

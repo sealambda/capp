@@ -14,8 +14,10 @@ import { Line, lines } from "~/components/party-section.tsx";
 import { requirePerson, usePersonal } from "~/components/personal.tsx";
 import { triggerFileDownload } from "~/lib/files.ts";
 import { client } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 export const Route = createFileRoute("/org/$orgSlug/me/certificates")({
+  head: () => pageTitle(m.portal_tab_certs()),
   beforeLoad: requirePerson,
   component: CertificatesPage,
 });

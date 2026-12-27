@@ -170,8 +170,8 @@ export const itSailingCardTypes = [
 export const defaultConsentPurposes = [
   {
     code: "newsletter",
-    name: "Newsletter & club updates",
-    description: "Seasonal news, events and club notices by email",
+    name: "Newsletter e novità del club",
+    description: "Novità della stagione, eventi e avvisi del club via email",
     channel: "email" as const,
     showOnJoinForm: true,
     showInPortal: true,
@@ -179,8 +179,8 @@ export const defaultConsentPurposes = [
   },
   {
     code: "course_offers",
-    name: "Course offers & promotions",
-    description: "Invitations to upcoming courses, clinics and club activities",
+    name: "Offerte e promozioni sui corsi",
+    description: "Inviti ai prossimi corsi, stage e attività del club",
     channel: "email" as const,
     showOnJoinForm: true,
     showInPortal: true,
@@ -188,8 +188,8 @@ export const defaultConsentPurposes = [
   },
   {
     code: "photo_video",
-    name: "Photos & videos",
-    description: "Use of photos/videos from club activities and courses on club channels",
+    name: "Foto e video",
+    description: "Uso di foto e video di corsi e attività sui canali del club",
     channel: "media" as const,
     showOnJoinForm: true,
     showInPortal: true,

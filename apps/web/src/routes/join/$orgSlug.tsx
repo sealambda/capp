@@ -65,15 +65,17 @@ function PublicJoinPage() {
         <LanguageSwitcher />
       </header>
 
-      {!offerings ? (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden />
-          <AlertTitle>{m.join_not_found_title()}</AlertTitle>
-          <AlertDescription>{m.join_not_found_description()}</AlertDescription>
-        </Alert>
-      ) : (
-        <JoinFormContainer orgSlug={orgSlug} offerings={offerings} />
-      )}
+      <main className="grid gap-6">
+        {!offerings ? (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden />
+            <AlertTitle>{m.join_not_found_title()}</AlertTitle>
+            <AlertDescription>{m.join_not_found_description()}</AlertDescription>
+          </Alert>
+        ) : (
+          <JoinFormContainer orgSlug={orgSlug} offerings={offerings} />
+        )}
+      </main>
 
       <footer className="flex justify-center">
         <SourceLink />
@@ -565,7 +567,8 @@ function JoinFormContainer({ orgSlug, offerings }: { orgSlug: string; offerings:
                             ) : (
                               m.join_statute_link_label()
                             )}{" "}
-                            {m.join_statute_consent_and()}{" "}
+                            {/* Its own space, or none after an apostrophe. */}
+                            {m.join_statute_consent_and()}
                             {privacyUrl ? (
                               <a
                                 href={privacyUrl}

@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Chips, RouteError } from "~/components/bookkeeping.tsx";
 import { BooksTable, booksInput, booksOnly, cell, num, rowLink } from "~/components/books.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // Conto economico: income and expenses of the period, sub-accounts under their parent, by fiscal
 // nature or month by month.
@@ -17,6 +18,7 @@ const query = (orgSlug: string, search: Parameters<typeof booksInput>[1]) =>
   orpc.bookkeeping.books.incomeStatement.queryOptions({ input: booksInput(orgSlug, search) });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books/")({
+  head: () => pageTitle(m.books_income_statement()),
   loaderDeps: ({ search }) => booksOnly(search),
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>
     queryClient.ensureQueryData(query(orgSlug, deps)),
@@ -66,7 +68,7 @@ function IncomeStatementPage() {
               to="/org/$orgSlug/bookkeeping/books/accounts/$code"
               params={{ orgSlug, code: line.code }}
               search={booksOnly(search)}
-              className="flex min-h-10 items-center gap-2 px-2 py-1 font-medium hover:underline"
+              className="flex min-h-10 items-center gap-2 px-2 py-1 hover:underline"
             >
               <span className="text-muted-foreground tabular-nums">{line.code}</span> {line.name}
             </Link>

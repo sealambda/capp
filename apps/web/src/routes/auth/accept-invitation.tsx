@@ -7,10 +7,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AuthCard } from "~/components/auth-card.tsx";
+import { pageTitle } from "~/lib/page-title.ts";
 import { fetchMe, requireMe } from "~/lib/session.ts";
 
 // Target of the link in invitation emails. Signed-out visitors sign in first, then come back.
 export const Route = createFileRoute("/auth/accept-invitation")({
+  head: () => pageTitle(m.invitation_title()),
   validateSearch: z.object({ id: z.string().min(1) }),
   beforeLoad: ({ context, location }) => requireMe(context.queryClient, location.href),
   component: AcceptInvitation,

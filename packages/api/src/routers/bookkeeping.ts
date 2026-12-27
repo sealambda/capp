@@ -157,6 +157,7 @@ export const bookkeepingRouter = {
           }),
         ),
         cardTypes: z.array(named.extend({ active: z.boolean() })),
+        defaultSeasonYear: z.number().int(),
         expenseAccounts: z.array(named.extend({ fiscalNature: z.string() })),
         incomeAccounts: z.array(named.extend({ fiscalNature: z.string() })),
         payableAccounts: z.array(named),

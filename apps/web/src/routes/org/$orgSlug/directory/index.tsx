@@ -26,6 +26,7 @@ import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
 import { accessLabel, LinkTabs, PartyForm, tagLabel } from "~/components/directory.tsx";
 import { medStatusLabel, useCardName } from "~/components/membership.tsx";
 import { client, orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // The address book: everyone the club deals with, what they owe and are owed. No account codes
 // here: those stay in the books.
@@ -47,6 +48,7 @@ const filterOf = ({ tab = "all", balance, membership, q }: Search) => ({
 });
 
 export const Route = createFileRoute("/org/$orgSlug/directory/")({
+  head: () => pageTitle(m.dir_title()),
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => search,
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>

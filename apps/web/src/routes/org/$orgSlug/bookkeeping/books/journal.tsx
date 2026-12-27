@@ -13,6 +13,7 @@ import { z } from "zod";
 import { Nothing, RouteError, row } from "~/components/bookkeeping.tsx";
 import { booksInput, booksOnly, cell, num } from "~/components/books.tsx";
 import { orpc } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 
 // Libro giornale: every entry of the period with its postings, newest first, 50 at a time.
 
@@ -27,6 +28,7 @@ const query = (orgSlug: string, search: Search) =>
   });
 
 export const Route = createFileRoute("/org/$orgSlug/bookkeeping/books/journal")({
+  head: () => pageTitle(m.books_journal()),
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => ({ ...booksOnly(search), q: search.q }),
   loader: ({ context: { queryClient }, params: { orgSlug }, deps }) =>
@@ -77,7 +79,14 @@ function JournalPage() {
                 )}
               </Item>
               <div className="border-t">
-                <Table>
+                {/* Fixed widths, so that debits and credits line up from one entry to the next. */}
+                <Table className="sm:table-fixed">
+                  <colgroup>
+                    <col />
+                    <col />
+                    <col className="sm:w-28" />
+                    <col className="sm:w-28" />
+                  </colgroup>
                   <TableHeader className="sr-only">
                     <TableRow>
                       <TableHead scope="col">{m.books_account()}</TableHead>
@@ -89,7 +98,7 @@ function JournalPage() {
                   <TableBody>
                     {entry.postings.map((posting) => (
                       <TableRow key={posting.id}>
-                        <TableCell>
+                        <TableCell className="whitespace-normal">
                           <Link
                             to="/org/$orgSlug/bookkeeping/books/accounts/$code"
                             params={{ orgSlug, code: posting.accountCode }}

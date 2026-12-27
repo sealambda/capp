@@ -5,7 +5,7 @@ All procedures mount under `orgProcedure` (`/api/rest/orgs/{orgSlug}/...` and `/
 | Method & REST Path | Procedure | Purpose |
 | --- | --- | --- |
 | `GET /orgs/{orgSlug}/directory/parties/resolve` | `directory.resolveParty` | Ranked party lookup (`displayName`, `birthYear`, `isActiveMember`, `lastActivityDate`). Returns `status: "exact" | "ambiguous" | "not_found"` for UI & AI voice disambiguation. |
-| `GET /orgs/{orgSlug}/bookkeeping/pickers` | `bookkeeping.getPickers` | Active boats, open courses, expense accounts, federations. |
+| `GET /orgs/{orgSlug}/bookkeeping/pickers` | `bookkeeping.getPickers` | Active boats, open courses, expense accounts, federations, the season a card sold today is for. |
 | `GET /orgs/{orgSlug}/bookkeeping/recipes` | `bookkeeping.listRecipes` | Returns active recipe metadata for dynamic form rendering; the forms read prices from `GET /orgs/{orgSlug}/bookkeeping/prices` (`bookkeeping.listPrices`). |
 | `POST /orgs/{orgSlug}/bookkeeping/operations` | `bookkeeping.submitOperation` | Validates recipe input, runs compiler, either saves `draft` (AI/unprivileged) or posts atomically via `db.batch()`. Returns operation + plain-Italian 1-sentence confirmation `summaryIt`. |
 | `POST /orgs/{orgSlug}/bookkeeping/operations/preview` | `bookkeeping.previewOperation` | Validates and compiles the same input as `submitOperation` under the same permissions, and returns the sentence and warnings it would produce. Writes nothing; the forms show it above their button. |

@@ -9,9 +9,11 @@ import { AddressesEditor, ConsentsEditor, ContactsEditor, LoginEmailNotice } fro
 import { submit, useAppForm } from "~/components/form.tsx";
 import { requirePerson, usePersonal } from "~/components/personal.tsx";
 import { client } from "~/lib/orpc.ts";
+import { pageTitle } from "~/lib/page-title.ts";
 import { checkAddresses, contactPatch, contactValues, editsOf } from "~/lib/person-values.ts";
 
 export const Route = createFileRoute("/org/$orgSlug/me/profile")({
+  head: () => pageTitle(m.portal_tab_profile()),
   beforeLoad: requirePerson,
   component: ProfilePage,
 });
