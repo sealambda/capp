@@ -217,6 +217,70 @@ test("cash-basis rendiconto ties out in every sub-period, across year ends too",
   expect(lines(cashRendiconto(ledger, "2027-01-01", "2027-12-31").inflows)).toEqual([["account", "4030", 15_000]]);
 });
 
+test("opening balances are settled like any others, and reported under what they were for", () => {
+  const ledger = createLedger();
+  ledger.post("opening_balances", {
+    date: "2025-12-31",
+    lines: [
+      { party: "pty_anna", balance: "owes_us", amountCents: 25_000, accountCode: "4020", description: "Patente 2025" },
+      {
+        party: "pty_carla",
+        balance: "owes_us",
+        amountCents: 12_200,
+        accountCode: "4120",
+        vatRateBps: "2200",
+        description: "Fattura 12/2025",
+      },
+      { party: "pty_bruno", balance: "paid_ahead", amountCents: 5000, description: "Acconto" },
+      { party: "pty_ivo", balance: "we_owe", amountCents: 8000, accountCode: "5010", description: "Uscite 2025" },
+      { party: "pty_cantiere", balance: "we_owe", amountCents: 3500, accountCode: "5040", description: "Rimessa" },
+      { party: "pty_uisp", balance: "we_owe", amountCents: 1200, accountCode: "2040", description: "Tessere 2025" },
+    ],
+  });
+  expect(memberStatement(ledger, "pty_anna")).toMatchObject({ openTotalCents: 25_000, unallocatedCreditCents: 0 });
+  expect(memberStatement(ledger, "pty_bruno")).toMatchObject({ openTotalCents: 0, unallocatedCreditCents: 5000 });
+  expect(partyStatement(ledger, "pty_ivo").payables.openItems).toMatchObject([
+    { controlAccountCode: "2010", openCents: 8000, description: "Uscite 2025" },
+  ]);
+
+  const date = "2026-01-15";
+  const all = (partyId: string) =>
+    ledger.itemsOf(partyId).map((item) => ({ openItemId: item.id, amountCents: item.originalAmountCents }));
+  const method = "bank_transfer";
+  const paid = ledger.post("member_payment", { party: "pty_anna", date, amountCents: 25_000, method });
+  expect(paid.receipt?.lines).toEqual([{ description: "Patente 2025", amountCents: 25_000 }]);
+  ledger.post("member_payment", { party: "pty_carla", date, amountCents: 12_200, method });
+  ledger.post("instructor_payment", { instructor: "pty_ivo", date, apAllocations: all("pty_ivo"), method });
+  ledger.post("supplier_payment", { supplier: "pty_cantiere", date, apAllocations: all("pty_cantiere"), method });
+  ledger.post("federation_remittance", { federation: "pty_uisp", date, amountCents: 1200, notes: "Tessere 2025" });
+
+  expect(ledger.openItems.every((item) => item.allocatedCents === item.originalAmountCents)).toBe(true);
+  for (const [partyId, code] of [
+    ["pty_anna", "1200"],
+    ["pty_carla", "1210"],
+    ["pty_ivo", "2010"],
+    ["pty_cantiere", "2020"],
+    ["pty_uisp", "2040"],
+  ] as const) {
+    expect(balanceOn(ledger, partyId, code), partyId).toBe(0);
+  }
+  const report = cashRendiconto(ledger, "2026-01-01", "2026-12-31");
+  expect(report.tieOut.ok).toBe(true);
+  expect(lines(report.inflows)).toEqual([
+    ["account", "2030", 2200],
+    ["account", "4020", 25_000],
+    ["account", "4120", 10_000],
+  ]);
+  expect(lines(report.outflows)).toEqual([
+    ["payables", "2040", 1200],
+    ["account", "5010", 8000],
+    ["account", "5040", 3500],
+  ]);
+  // Neither year earned, spent or owes VAT on any of it here: that is in the books kept before.
+  const earned = accounts.filter(({ type, code }) => type === "income" || type === "expense" || code === "2030");
+  expect(ledger.postings.filter((row) => earned.some(({ id }) => id === row.accountId))).toEqual([]);
+});
+
 test("member statement: what is open, what is credit, and it always equals the ledger", () => {
   const ledger = season();
 

@@ -103,7 +103,9 @@ type RuleSpec =
   /** Whoever comes along on an outing a course paid for must have one left. */
   | { rule: "outings_left"; participants: string }
   | { rule: "held_deposit"; party: string; boat: string; amounts: string[] }
-  | { rule: "instructor_monthly_cap"; party: string };
+  | { rule: "instructor_monthly_cap"; party: string }
+  /** Nobody's opening balances are recorded twice. */
+  | { rule: "opened_once"; lines: string };
 
 export type RecipeCategory = "outing" | "member_ops" | "treasury_ops";
 

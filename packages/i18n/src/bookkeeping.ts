@@ -34,6 +34,7 @@ export const recipeTitle = lookup({
   federation_remittance: m.bk_recipe_federation_remittance,
   write_off: m.bk_recipe_write_off,
   commercial_sale: m.bk_recipe_commercial_sale,
+  opening_balances: m.bk_recipe_opening_balances,
   manual_entry: m.bk_recipe_manual_entry,
 });
 
@@ -110,6 +111,7 @@ export const fieldLabel = lookup({
   lines: m.bk_field_lines,
   accountCode: m.bk_field_account_code,
   side: m.bk_field_side,
+  balance: m.bk_field_balance,
 });
 
 /** The label of a choice (payment method, fiscal nature, …), by its stored value. */
@@ -125,6 +127,9 @@ export const optionLabel = lookup({
   none: m.bk_option_none,
   debit: m.bk_option_debit,
   credit: m.bk_option_credit,
+  owes_us: m.bk_option_owes_us,
+  we_owe: m.bk_option_we_owe,
+  paid_ahead: m.bk_option_paid_ahead,
   member: m.bk_option_member,
   instructor: m.bk_option_instructor,
   non_member: m.bk_option_non_member,
@@ -264,6 +269,11 @@ const summaries = new Map<string, (values: Helpers) => string>(
       m.bk_summary_federation_remittance({ federation: text("federation"), amount: money("paidCents") }, options),
     write_off: ({ text, money, options }: Helpers) =>
       m.bk_summary_write_off({ party: text("party"), amount: money("movedCents") }, options),
+    opening_balances: ({ text, money, date, options }: Helpers) =>
+      m.bk_summary_opening_balances(
+        { date, count: text("lines"), receivable: money("chargedCents"), payable: money("movedCents") },
+        options,
+      ),
     manual_entry: ({ text, money, options }: Helpers) =>
       m.bk_summary_manual_entry({ narration: text("narration"), amount: money("movedCents") }, options),
   }),

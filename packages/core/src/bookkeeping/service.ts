@@ -330,6 +330,20 @@ export function createBookkeepingService(deps: {
         if (included.some((id) => (left[id] ?? 0) < 1)) throw new NoOutingsLeftError();
         continue;
       }
+      if (rule.rule === "opened_once") {
+        // The same list sent again, corrected or not, would double what everyone on it owes.
+        const earlier = await repo.listOperations({ recipeId: recipe.recipeId, status: "posted" });
+        const opened = new Set(
+          earlier.flatMap((operation) =>
+            (parseJson<RecipeInput>(operation.inputPayloadJson)[rule.lines] as RecipeInput[]).map((line) => line.party),
+          ),
+        );
+        const again = context.parties.flatMap(({ party }) => (opened.has(party.id) ? party.displayName : []));
+        if (again.length > 0) {
+          throw new ConflictError(`Opening balances are already recorded for ${again.join(", ")}`);
+        }
+        continue;
+      }
       const partyId = String(input[rule.party]);
       if (rule.rule === "unique_membership") {
         const seasonYear = Number(input[rule.seasonYear]);

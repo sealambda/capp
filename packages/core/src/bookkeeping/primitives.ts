@@ -12,7 +12,7 @@ import type {
   PostingRow,
 } from "./types.ts";
 
-// The five primitives. This is the only file that writes debits and credits: recipes reach them
+// The primitives. This is the only file that writes debits and credits: recipes reach them
 // through the book (`recipes/book.ts`), and each call emits one balanced group of postings (a "step").
 
 /** The accounts the primitives post to by convention (Italian ASD chart of accounts). */
@@ -28,7 +28,9 @@ export const ACCOUNT = {
   outputVat: "2030",
   payablesFederations: "2040",
   deposits: "2050",
+  equity: "3000",
   otherIncome: "4220",
+  reimbursements: "5010",
   fees: "5060",
   partnerServices: "5070",
   badDebts: "5090",
@@ -74,6 +76,13 @@ function feeOn(total: MoneyCents, feeCents: MoneyCents | undefined) {
   return fee;
 }
 
+/** What is left of an amount once its VAT is taken out. */
+const netOf = (gross: MoneyCents, vatRateBps: number) =>
+  vatRateBps > 0 ? Math.round((gross * 10000) / (10000 + vatRateBps)) : gross;
+
+const natureOf = ({ defaultFiscalNature }: Account): FiscalNature =>
+  defaultFiscalNature === "mixed" ? "none" : defaultFiscalNature;
+
 export function createPrimitives(env: {
   accounts: Account[];
   /** The business date of the operation: every item and allocation it creates carries it. */
@@ -104,14 +113,14 @@ export function createPrimitives(env: {
   /** Zero amounts emit nothing (a fee of 0, a VAT of 0): the ledger refuses zero postings. */
   function post(stepIndex: number, code: string, amountCents: MoneyCents, dimensions: Dimensions = {}) {
     if (amountCents === 0) return null;
-    const { id: accountId, defaultFiscalNature } = account(code);
+    const posted = account(code);
     const posting: PostingRow = {
       id: env.newId("pst"),
-      accountId,
+      accountId: posted.id,
       amountCents,
       stepIndex,
       partyId: dimensions.partyId ?? null,
-      fiscalNature: dimensions.nature ?? (defaultFiscalNature === "mixed" ? "none" : defaultFiscalNature),
+      fiscalNature: dimensions.nature ?? natureOf(posted),
       boatId: dimensions.boatId ?? null,
       courseId: dimensions.courseId ?? null,
       externalRef: dimensions.externalRef ?? null,
@@ -222,7 +231,7 @@ export function createPrimitives(env: {
       if (input.commercial) {
         // shortcut: how VAT applies to a part collected for others is undecided; split it here once it is.
         if (input.shares?.length) throw new CommercialSharesError();
-        const net = input.vatRateBps > 0 ? Math.round((gross * 10000) / (10000 + input.vatRateBps)) : gross;
+        const net = netOf(gross, input.vatRateBps);
         legs = [
           { accountCode: input.incomeAccountCode, amountCents: net, nature },
           { accountCode: ACCOUNT.outputVat, amountCents: gross - net, nature },
@@ -401,6 +410,46 @@ export function createPrimitives(env: {
         post(stepIndex, input.fromAccountCode, -total, { ...dimensions, nature: input.nature });
       }
       allocate(input.settlementsTo ?? [], debit, input.kind);
+    },
+
+    /**
+     * A balance from before the books begin: `cents` on the control account (positive: owed to the
+     * organization), the rest on equity, because its income or cost is in the books kept until then.
+     * With an `item` it can be settled like any other, and paying it is reported under what it was for.
+     */
+    opening(input: {
+      partyId: string;
+      controlAccountCode: string;
+      cents: MoneyCents;
+      item?: { description: string; accountCode: string; vatRateBps: number } | undefined;
+    }) {
+      const stepIndex = steps++;
+      const { partyId, cents, item } = input;
+      const control = account(input.controlAccountCode);
+      const posting = post(stepIndex, control.code, cents, { partyId });
+      post(stepIndex, ACCOUNT.equity, -cents, { partyId });
+      if (!item) return;
+      const total = amount(Math.abs(cents));
+      const net = netOf(total, item.vatRateBps);
+      const nature = natureOf(account(item.accountCode));
+      const splits: CategorySplit[] = [
+        { accountId: account(item.accountCode).id, fiscalNature: nature, amountCents: net },
+        ...(net < total
+          ? [{ accountId: account(ACCOUNT.outputVat).id, fiscalNature: nature, amountCents: total - net }]
+          : []),
+      ];
+      openItems.push({
+        id: env.newId("oit"),
+        direction: cents > 0 ? "receivable" : "payable",
+        partyId,
+        controlAccountId: control.id,
+        sourcePostingId: posting?.id ?? "",
+        itemDate: env.date,
+        dueDate: null,
+        description: item.description,
+        originalAmountCents: total,
+        categorySplitsJson: JSON.stringify(splits),
+      });
     },
 
     /** One raw double-entry posting (all lines share step 0; the entry balance check ensures zero-sum). */

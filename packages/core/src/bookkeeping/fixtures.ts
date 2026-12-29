@@ -44,8 +44,9 @@ const party = (
   displayName: string,
   pricingRole: PartyFiscalContext["pricingRole"],
   tags: string[] = [],
+  kind: "person" | "organization" = "person",
 ): PartyFiscalContext => ({
-  party: { id, userId: null, kind: "person", displayName, taxCode: null, birthYear: null, tags },
+  party: { id, userId: null, kind, displayName, taxCode: null, birthYear: null, tags },
   isActiveMember: pricingRole !== "non_member",
   isInstructor: pricingRole === "instructor",
   pricingRole,
@@ -57,8 +58,8 @@ const parties = [
   party("pty_bruno", "Bruno Neri", "member"),
   party("pty_carla", "Carla Blu", "non_member"),
   party("pty_ivo", "Ivo Istruttore", "instructor", ["instructor"]),
-  party("pty_cantiere", "Cantiere Nautico", "non_member", ["supplier"]),
-  party("pty_uisp", "UISP", "non_member", ["federation"]),
+  party("pty_cantiere", "Cantiere Nautico", "non_member", ["supplier"], "organization"),
+  party("pty_uisp", "UISP", "non_member", ["federation"], "organization"),
 ];
 
 /** The seeded cards, and GOLD, which the club no longer sells. */

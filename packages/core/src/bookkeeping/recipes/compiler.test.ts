@@ -504,6 +504,46 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
       ["1000", -1000],
     ],
   ],
+  [
+    "opening_balances",
+    {
+      date,
+      lines: [
+        { party: "pty_anna", balance: "owes_us", amountCents: 25_000, accountCode: "4020", description: "Patente" },
+        {
+          party: "pty_carla",
+          balance: "owes_us",
+          amountCents: 12_200,
+          accountCode: "4120",
+          vatRateBps: "2200",
+          description: "Fattura 12",
+        },
+        { party: "pty_anna", balance: "paid_ahead", amountCents: 5000, description: "Acconto" },
+        // A company's is beside its invoices, not among the members'.
+        { party: "pty_cantiere", balance: "paid_ahead", amountCents: 700, description: "Acconto" },
+        { party: "pty_ivo", balance: "we_owe", amountCents: 8000, accountCode: "5010", description: "Rimborso" },
+        { party: "pty_cantiere", balance: "we_owe", amountCents: 3500, accountCode: "5040", description: "Fattura 88" },
+        { party: "pty_uisp", balance: "we_owe", amountCents: 1200, accountCode: "2040", description: "Tessere" },
+      ],
+    },
+    // Equity on the other side of each: no income, no cost and no VAT a second time.
+    [
+      ["1200", 25_000],
+      ["3000", -25_000],
+      ["1210", 12_200],
+      ["3000", -12_200],
+      ["1200", -5000],
+      ["3000", 5000],
+      ["1210", -700],
+      ["3000", 700],
+      ["2010", -8000],
+      ["3000", 8000],
+      ["2020", -3500],
+      ["3000", 3500],
+      ["2040", -1200],
+      ["3000", 1200],
+    ],
+  ],
 ];
 
 test("every recipe compiles into the postings its definition promises, each step balanced", () => {
@@ -539,6 +579,16 @@ test("every recipe compiles into the postings its definition promises, each step
     }
   }
   expect(new Set(scenarios.map(([recipeId]) => recipeId))).toEqual(new Set(RECIPES.map((recipe) => recipe.recipeId)));
+});
+
+test.each([
+  ["no account", { balance: "owes_us" }, "income account"],
+  ["a cost as what is owed to the club", { balance: "owes_us", accountCode: "5040" }, "income account"],
+  ["a commercial debt that says nothing of VAT", { balance: "owes_us", accountCode: "4120" }, "VAT rate"],
+  ["income as what the club owes", { balance: "we_owe", accountCode: "4010" }, "expense account"],
+])("opening_balances refuses %s", (_, line, message) => {
+  const lines = [{ party: "pty_anna", amountCents: 1000, description: "Quota 2025", ...line }];
+  expect(() => createLedger().post("opening_balances", { date, lines })).toThrow(message);
 });
 
 test("input schemas are derived from the fields: conditions, lists and uniqueness", () => {

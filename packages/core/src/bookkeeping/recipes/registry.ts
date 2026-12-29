@@ -20,6 +20,11 @@ const instructor = { type: "party", tag: "instructor" } as const satisfies Field
 const supplier = { type: "party", tag: "supplier" } as const satisfies Field;
 const paymentMethod = { type: "enum", options: PAYMENT_METHODS } as const satisfies Field;
 const outgoingMethod = { type: "enum", options: OUTGOING_METHODS } as const satisfies Field;
+const vatRateBps = {
+  type: "enum",
+  options: ["2200", "1000", "500", "400", "0"],
+  optional: true,
+} as const satisfies Field;
 const override = {
   overrideAmount: { type: "money", override: true, optional: true },
   overrideReason: { type: "text", optional: true, when: { path: "overrideAmount" } },
@@ -268,7 +273,7 @@ export const RECIPES: readonly Recipe[] = [
       description: text,
       totalCents: money,
       incomeAccountCode: { type: "account", accountType: "income", fiscalNature: "commercial" },
-      vatRateBps: { type: "enum", options: ["2200", "1000", "500", "400", "0"], optional: true },
+      vatRateBps,
       dueDate: { type: "date", optional: true },
       paidNow: { type: "boolean" },
       paymentMethod: { ...paymentMethod, when: is("paidNow", true) },
@@ -475,6 +480,37 @@ export const RECIPES: readonly Recipe[] = [
         settles,
       });
     },
+  }),
+
+  // Who owed what on the last day before the club's books here begin. It comes from an import, and is
+  // one operation: approved as a whole, cancelled as a whole.
+  defineRecipe({
+    recipeId: "opening_balances",
+    version: 1,
+    category: "treasury_ops",
+    fields: {
+      date,
+      lines: {
+        type: "list",
+        min: 1,
+        // Each may name another person, and D1 takes 100 parameters a query.
+        max: 90,
+        fields: {
+          party,
+          balance: { type: "enum", options: ["owes_us", "we_owe", "paid_ahead"] },
+          amountCents: money,
+          accountCode: { type: "account", optional: true, prominent: true },
+          vatRateBps,
+          description: text,
+        },
+      },
+    },
+    post({ lines }, book) {
+      for (const { accountCode, vatRateBps, ...line } of lines) {
+        book.opening({ ...line, account: accountCode, vatRateBps: vatRateBps && Number(vatRateBps) });
+      }
+    },
+    rules: [{ rule: "opened_once", lines: "lines" }],
   }),
 
   defineRecipe({

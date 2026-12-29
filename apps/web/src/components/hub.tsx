@@ -45,7 +45,8 @@ export function Dock({
   const [customizing, setCustomizing] = useState(false);
   const [saving, setSaving] = useState(false);
   const refresh = useRefreshBooks();
-  const usable = catalog.recipes.filter((recipe) => recipe.access !== "none");
+  // Opening balances are recorded once, by an import: nothing to choose from here.
+  const usable = catalog.recipes.filter((recipe) => recipe.access !== "none" && recipe.recipeId !== "opening_balances");
   const pinned = (customizable ? catalog.pinnedRecipes : null) ?? defaultDock;
   const first = pinned.flatMap((recipeId) => usable.filter((recipe) => recipe.recipeId === recipeId));
   const rest = usable.filter((recipe) => !pinned.includes(recipe.recipeId));

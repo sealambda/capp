@@ -193,7 +193,11 @@ function FieldInput({
             break;
           }
           case "account": {
-            const accounts = field.accountType === "expense" ? pickers.expenseAccounts : pickers.incomeAccounts;
+            const accounts = !field.accountType
+              ? pickers.allAccounts
+              : field.accountType === "expense"
+                ? pickers.expenseAccounts
+                : pickers.incomeAccounts;
             control = choice(
               named(accounts.filter((account) => !field.fiscalNature || account.fiscalNature === field.fiscalNature)),
             );

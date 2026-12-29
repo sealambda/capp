@@ -210,7 +210,7 @@ How a tap becomes journal entries:
 1. **A recipe** (`recipes/registry.ts`) is the fields a person fills in, which are data, and a
    function, `post(input, book)`, whose input is typed from those fields. It writes through the
    book (`recipes/book.ts`) in the club's words: `charge`, `receive`, `accrue`, `pay`, `net`,
-   `reduce`, `transfer`. The book looks up prices and open items and calls the five primitives.
+   `reduce`, `transfer`, `opening`. The book looks up prices and open items and calls the primitives.
 2. **The compiler** (`recipes/compiler.ts`) is pure: recipe + input + what the input refers to
    (parties, prices, open items) → postings, open items, allocations, a receipt, effects. It
    refuses whatever does not balance. `post` must stay pure too: no clock, no database.
@@ -317,7 +317,7 @@ the integration suite.
 
 ## Growing beyond the web app
 
-- **API keys** — exist for the join form of a club's own website and for importing its member list
+- **API keys** — exist for the join form of a club's own website and for importing its lists
   (`directory/import.ts`, [docs/import.md](docs/import.md)): `orgOrApiKeyProcedure` in
   `packages/api/src/procedures.ts` accepts one in place of a session, with the scopes it was created
   with (`API_KEY_SCOPES`). To open another endpoint to them, add its scope there and build the

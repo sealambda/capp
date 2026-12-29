@@ -482,6 +482,52 @@ export function createBook(recipeId: string, date: string, context: CompileConte
     totals.movedCents += amountCents;
   }
 
+  /** What someone owed the club, was owed by it or had paid ahead on the day its books here begin. */
+  function opening(input: {
+    party: string;
+    balance: "owes_us" | "we_owe" | "paid_ahead";
+    amountCents: MoneyCents;
+    /** What it was for. A federation's part is owed on its own account, like the parts collected since. */
+    account?: string | undefined;
+    vatRateBps?: number | undefined;
+    description: string;
+  }) {
+    const { party: partyId, balance, amountCents, account: accountCode, description } = input;
+    const category = accountCode ? accountsByCode.get(accountCode) : undefined;
+    // An advance may not say what it is for. Not by role, as in `receive`: cards may start only after that day.
+    const commercial = category
+      ? category.defaultFiscalNature === "commercial"
+      : party(partyId).party.kind === "organization";
+    const receivables = commercial ? ACCOUNT.receivablesCommercial : ACCOUNT.receivablesInstitutional;
+    const refuse = (why: string) =>
+      new ValidationError(`${party(partyId).party.displayName}, "${description}": ${why}`);
+    if (balance === "paid_ahead") {
+      primitives.opening({ partyId, controlAccountCode: receivables, cents: -amountCents });
+      totals.movedCents += amountCents;
+    } else if (balance === "owes_us") {
+      if (category?.type !== "income") throw refuse("what is owed to the club needs an income account");
+      if (commercial && input.vatRateBps === undefined) throw refuse("a commercial debt needs its VAT rate, 0 if none");
+      const item = { description, accountCode: category.code, vatRateBps: commercial ? (input.vatRateBps ?? 0) : 0 };
+      primitives.opening({ partyId, controlAccountCode: receivables, cents: amountCents, item });
+      totals.chargedCents += amountCents;
+    } else {
+      const federation = category?.code === ACCOUNT.payablesFederations;
+      if (!federation && category?.type !== "expense") {
+        throw refuse(`what the club owes needs an expense account, or ${ACCOUNT.payablesFederations} for a federation`);
+      }
+      const payable =
+        category.code === ACCOUNT.reimbursements ? ACCOUNT.payablesInstructors : ACCOUNT.payablesSuppliers;
+      primitives.opening({
+        partyId,
+        controlAccountCode: federation ? category.code : payable,
+        cents: -amountCents,
+        // What goes to a federation is paid as a sum, never item by item.
+        item: federation ? undefined : { description, accountCode: category.code, vatRateBps: 0 },
+      });
+      totals.movedCents += amountCents;
+    }
+  }
+
   /** One line of a manual entry, as an accountant writes it. */
   function line(
     input: About & {
@@ -522,6 +568,7 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       net,
       reduce,
       transfer,
+      opening,
       line,
     },
     written: () => ({ ...primitives.ledger, receipt, priceSnapshot, paymentMeta, totals, lastCharge }),

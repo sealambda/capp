@@ -1,6 +1,6 @@
-## 1. The 5 Primitives (`packages/core/src/bookkeeping/primitives.ts`)
+## 1. The Primitives (`packages/core/src/bookkeeping/primitives.ts`)
 
-Every recipe compiles strictly into an ordered list of calls to these 5 primitives, made through the book (`recipes/book.ts`). No raw debits/credits exist outside this file.
+Every recipe compiles strictly into an ordered list of calls to these primitives, made through the book (`recipes/book.ts`). No raw debits/credits exist outside this file.
 
 | Primitive | Postings Emitted | Subledger Side Effects |
 | --- | --- | --- |
@@ -9,6 +9,7 @@ Every recipe compiles strictly into an ordered list of calls to these 5 primitiv
 | **`accrual`** | `DR expenseAccount amount` (if `!hasTag(profile, "regime-398")` and `inputVatCents > 0`, splits `DR 1300 inputVatCents` + `DR expenseAccount net`); `CR payableAccount` (`2010` instructor, `2020` supplier, `2040` federation). | Creates 1 AP `OpenItem` (`direction: "payable"`) with `categorySplits`. |
 | **`payment_made`** | `DR counterAccount amount` (`2010`/`2020`/`2040` payable, `5xxx` direct expense, `1200` refund, or `2050` deposit return); `CR 1000` (cash) or `CR 1010` (bank). | Enforces cash limit. Creates AP `Allocation`s if settling `2010`/`2020`. |
 | **`transfer`** | If `feeCents > 0`: `DR toAccount (amount - feeCents)`, `DR 5060 feeCents`, `CR fromAccount amount`; else `DR toAccount amount`, `CR fromAccount amount`. | Creates optional AR/AP `Allocation`s (`credit_note`, `netting`, `write_off`). |
+| **`opening`** | `DR`/`CR` the control account (`1200`, `1210`, `2010`, `2020`, `2040`), the other side on `3000`. | Creates 1 `OpenItem` whose `categorySplits` name the income or expense it was for, although neither is posted; none for a credit or a federation's part. |
 
 ## 2. Recipe Registry (`packages/core/src/bookkeeping/recipes/registry.ts`)
 
@@ -31,6 +32,7 @@ Every recipe is one TypeScript object, in its current form only (a raised `versi
 | `deposit_release` | `party`, `boat`, `date`, `returnCents`, `forfeitCents`, `method?`, `reason?` | Conditional `payment_made(counterAccount: "2050")` + conditional `transfer(from: "4220", to: "2050")` (`DR 2050, CR 4220`) | `returnCents + forfeitCents > 0`, `<= heldDeposit(party, boat)`. |
 | `federation_remittance` | `federation`, `date`, `amountCents`, `notes` | `payment_made(counterAccount: "2040", method: "bank_transfer")` | Forwards collected UISP/FIV fees. |
 | `write_off` | `party`, `date`, `openItems[]`, `boardResolutionRef` | `transfer(from: "1200", to: "5090", kind: "write_off")` | Writes off uncollectable AR; excluded from cash-basis report. |
+| `opening_balances` | `date`, `lines[{party, balance, amountCents, accountCode?, vatRateBps?, description}]` (`1..90`) | `opening` per line | Recorded by an import ([import.md](../import.md)). Refused for a party that already has opening balances. |
 
 *(Plus one non-ledger maintenance action: `applyCredit(partyId, allocations[])` which inserts `Allocation` rows from an existing unallocated AR payment onto open charges with **zero** new journal entries — covers GS-11 Step 2.)*
 
