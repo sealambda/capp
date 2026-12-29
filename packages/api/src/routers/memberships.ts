@@ -7,6 +7,7 @@ import {
   clubSettingsInput,
   createTenantStorage,
   getOrgJoinOfferings,
+  importBalancesInput,
   importPeopleInput,
   joinRequestPayloadSchema,
   MEDICAL_CERT_STATUSES,
@@ -273,6 +274,14 @@ export const membershipsRouter = {
     .route({ method: "POST", path: "/orgs/{orgSlug}/intake/people", tags: ["Intake"] })
     .input(z.strictObject({ ...orgInput.shape, ...importPeopleInput.shape }))
     .handler(({ context, input: { orgSlug: _, ...payload } }) => createServices(context).people.importPeople(payload)),
+
+  /** What they owed, were owed or had paid ahead when the club's books here begin: see `docs/import.md`. */
+  importBalances: orgOrApiKeyProcedure
+    .route({ method: "POST", path: "/orgs/{orgSlug}/intake/balances", tags: ["Intake"] })
+    .input(z.strictObject({ ...orgInput.shape, ...importBalancesInput.shape }))
+    .handler(({ context, input: { orgSlug: _, ...payload } }) =>
+      createServices(context).people.importBalances(payload),
+    ),
 
   getOfferingsApi: orgOrApiKeyProcedure
     .route({ method: "GET", path: "/orgs/{orgSlug}/intake/offerings", tags: ["Intake"] })

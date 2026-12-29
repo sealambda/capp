@@ -3,7 +3,13 @@ import { NotFoundError } from "./errors.ts";
 import type { ApiKeyRow } from "./membership/types.ts";
 import { type Actor, authorize } from "./rbac.ts";
 
-export const API_KEY_SCOPES = ["membership:request:create", "bk:prices:read", "directory:import"] as const;
+export const API_KEY_SCOPES = [
+  "membership:request:create",
+  "bk:prices:read",
+  "directory:import",
+  // Opening balances: all a key can record is a draft, which the owner approves.
+  "bk:treasury_ops:draft",
+] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
 export const apiKeyCreateInput = z.object({

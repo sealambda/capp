@@ -16,6 +16,8 @@
     "typecheck": "turbo run typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
+    "people:json": "node scripts/import-csv.mjs people",
+    "balances:json": "node scripts/import-csv.mjs balances",
     "knip": "pnpm i18n:compile && knip",
     "sherif": "sherif",
     "jscpd": "jscpd",

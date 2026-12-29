@@ -1,0 +1,7 @@
+name;taxCode;balance;amount;account;vatRate;description
+Elena Prova;PRVLNE85C44E507X;owes_us;250,00;4020;;Patente, seconda rata 2026
+Elena Prova;PRVLNE85C44E507X;we_owe;80,00;5010;;Rimborso uscite di novembre 2026
+Teo Prova;;paid_ahead;50,00;;;Acconto corso vela 2027
+Esempio Srl;01234567890;owes_us;1.220,00;4120;22;Sponsorizzazione, fattura 12/2026
+Cantiere Esempio;;we_owe;350,00;5040;;Rimessaggio, fattura 88/2026
+UISP;;we_owe;120,00;2040;;Tessere 2026 da versare

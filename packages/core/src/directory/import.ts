@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { OrgProfilePort } from "../bookkeeping/ports.ts";
-import { todayInTimeZone } from "../bookkeeping/types.ts";
+import type { createBookkeepingService } from "../bookkeeping/service.ts";
+import { type OperationSummary, todayInTimeZone } from "../bookkeeping/types.ts";
 import type { CrmRepo } from "../crm/ports.ts";
 import { groupByParty } from "../crm/service.ts";
 import {
@@ -85,6 +86,39 @@ export const importPeopleInput = z.strictObject({
 });
 
 type PersonRow = z.output<typeof personRow>;
+
+/** A tax code or a VAT number, however it is spaced and with or without its country. */
+const fiscalCode = (value: string) =>
+  value
+    .replace(/\s/g, "")
+    .toUpperCase()
+    .replace(/^IT(?=\d{11}$)/, "");
+
+const VAT_RATES = ["22", "10", "5", "4", "0"] as const;
+
+export const importBalancesInput = z.strictObject({
+  dryRun: z.boolean().default(true),
+  /** The last day before the club's books here begin. */
+  date: z.iso.date(),
+  /** One row for each debt, not a total for each person: a payment settles them one by one. */
+  balances: z
+    .array(
+      z.strictObject({
+        name: text(160),
+        /** Or the VAT number, for a company. */
+        taxCode: optText(32).transform((value) => value && fiscalCode(value)),
+        balance: z.enum(["owes_us", "we_owe", "paid_ahead"]),
+        amountCents: z.number().int().positive(),
+        /** The income or the expense it was for. */
+        account: optText(16),
+        vatRate: z.enum(VAT_RATES).optional(),
+        description: text(200),
+      }),
+    )
+    .min(1)
+    // As many as one operation holds.
+    .max(90),
+});
 
 /** Everything on file that a list is compared with. */
 export interface OnFile {
@@ -400,11 +434,12 @@ export function createImportService(deps: {
   directory: Pick<DirectoryAdminPort, "listParties" | "listMemberships" | "importPerson">;
   crm: Pick<CrmRepo, "listPartyContacts" | "listPartyAddresses" | "listPartyIdentifiers" | "listMemberRecords">;
   membership: Pick<MembershipRepo, "listCardTypes" | "listMedicalCerts">;
+  bookkeeping: Pick<ReturnType<typeof createBookkeepingService>, "preview" | "submit">;
   profile: OrgProfilePort;
   newId: (prefix: string) => string;
   now?: () => number;
 }) {
-  const { actor, directory, crm, membership, newId } = deps;
+  const { actor, directory, crm, membership, bookkeeping, newId } = deps;
   const now = deps.now ?? Date.now;
   return {
     /**
@@ -452,6 +487,63 @@ export function createImportService(deps: {
         refused: count("refused"),
         people,
       };
+    },
+
+    /**
+     * What people and companies on file owed the club, were owed by it or had paid ahead when its books
+     * here begin. The list is one operation, so one row that cannot be placed holds up all of them.
+     */
+    async importBalances({ dryRun, date, balances }: z.output<typeof importBalancesInput>) {
+      authorize(actor, "bk:treasury_ops:draft", { organizationId: actor.organizationId });
+      const parties = (await directory.listParties()).filter((party) => party.active);
+      const rows = balances.map(({ name, taxCode }, index) => {
+        const words = wordsOf(name);
+        const found = parties.filter((party) =>
+          taxCode
+            ? [party.taxCode, party.vatNumber].some((code) => code && fiscalCode(code) === taxCode)
+            : sameWords(wordsOf(party.displayName), words),
+        );
+        const party = found.length === 1 ? found[0] : undefined;
+        const by = taxCode ? "with this tax code or VAT number" : "by this name";
+        // A slip in the code would put the debt on somebody else. A company's name is written in many ways.
+        const another = party?.kind === "person" && !sameName(wordsOf(party.displayName), words);
+        const reason = party
+          ? another
+            ? "This tax code is on file under another name"
+            : null
+          : found.length > 1
+            ? `More than one is on file ${by}`
+            : `Nobody is on file ${by}: add them to the directory first`;
+        return { row: index + 1, name, partyId: party?.id ?? null, onFile: party?.displayName ?? null, reason };
+      });
+      const result = { dryRun, rows, operationId: null, owedToClubCents: 0, owedByClubCents: 0 };
+      if (rows.some((row) => row.reason)) return { ...result, status: "refused" as const };
+
+      const request = {
+        recipeId: "opening_balances",
+        input: {
+          date,
+          lines: balances.map(({ balance, amountCents, account, vatRate, description }, index) => ({
+            party: rows[index]?.partyId,
+            balance,
+            amountCents,
+            ...(account ? { accountCode: account } : {}),
+            ...(vatRate ? { vatRateBps: String(Number(vatRate) * 100) } : {}),
+            description,
+          })),
+        },
+      };
+      const totals = ({ values }: OperationSummary) => ({
+        owedToClubCents: Number(values.chargedCents),
+        owedByClubCents: Number(values.movedCents),
+      });
+      if (dryRun) {
+        const { summary } = await bookkeeping.preview(request);
+        return { ...result, ...totals(summary), status: "ready" as const };
+      }
+      const { operation } = await bookkeeping.submit({ ...request, idempotencyKey: newId("imp") });
+      // A draft unless the owner sent it themselves: a key may not write in the books.
+      return { ...result, ...totals(operation.summary), operationId: operation.id, status: operation.status };
     },
   };
 }

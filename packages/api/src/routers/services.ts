@@ -83,6 +83,7 @@ export const createServices = ({
       directory: tenantDb.directory,
       crm: tenantDb.crm,
       membership: tenantDb.membership,
+      bookkeeping,
       profile,
       newId,
     }),

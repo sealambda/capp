@@ -5,7 +5,9 @@ import { seed } from "@capp/api/testing";
 import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createAppContext } from "~/server/context.ts";
-import { acme, createActors, openItems, scalar, signIn } from "./ledger.ts";
+import balancesCsv from "../../../docs/balances.csv?raw";
+import { balancesFromCsv } from "../../../packages/core/src/directory/import-csv.ts";
+import { acme, createActors, key, openItems, scalar, signIn } from "./ledger.ts";
 
 // A club's own list of people, sent with an API key: nobody twice, nothing on file replaced,
 // nobody charged or written to.
@@ -22,7 +24,7 @@ const withKey = (token: string): AppRouterClient =>
       email: { send: async (message) => ({ messageId: String(sent.push(message)) }) },
     }),
   });
-const keyFor = async (scopes: ("directory:import" | "bk:prices:read")[]) =>
+const keyFor = async (scopes: ("directory:import" | "bk:prices:read" | "bk:treasury_ops:draft")[]) =>
   withKey((await alice.memberships.createApiKey({ ...acme, name: "elenco", scopes })).token);
 
 const list: List = [
@@ -213,5 +215,82 @@ describe("importing the club's list", () => {
     await expect(site.memberships.getOfferingsApi(acme)).rejects.toMatchObject({ status: 403 });
     await expect(site.directory.listParties(acme)).rejects.toMatchObject({ status: 401 });
     expect(await scalar("select count(*) from dir_parties where display_name = 'Non Entra'")).toBe(0);
+  });
+});
+
+describe("importing what is owed", () => {
+  const date = "2026-12-20";
+  // The format we hand out, about Elena and Teo of the list above.
+  const balances = balancesFromCsv(balancesCsv) as Parameters<
+    AppRouterClient["memberships"]["importBalances"]
+  >[0]["balances"];
+  const operations = () => scalar("select count(*) from bk_operations where recipe_id = 'opening_balances'");
+
+  test("a trial, then a draft the owner approves; then it is owed, and never twice", async () => {
+    const keyed = await keyFor(["bk:treasury_ops:draft"]);
+    const send = (dryRun: boolean, client = keyed) =>
+      client.memberships.importBalances({ ...acme, dryRun, date, balances });
+
+    // Companies are not in the people's list: until they are in the directory, nothing goes in.
+    const early = await send(false);
+    expect(early.status).toBe("refused");
+    expect(early.rows.filter((row) => row.reason).map((row) => row.name)).toEqual(["Esempio Srl", "Cantiere Esempio"]);
+    const organization = { ...acme, kind: "organization" as const };
+    await alice.directory.createParty({
+      ...organization,
+      idempotencyKey: key(),
+      displayName: "Esempio S.r.l.",
+      vatNumber: "IT01234567890",
+      tags: ["customer"],
+    });
+    await alice.directory.createParty({
+      ...organization,
+      idempotencyKey: key(),
+      displayName: "Cantiere Esempio",
+      tags: ["supplier"],
+    });
+
+    expect(await send(true)).toMatchObject({ status: "ready", owedToClubCents: 147_000, owedByClubCents: 60_000 });
+    expect(await operations()).toBe(0);
+
+    const [first] = balances;
+    if (!first) throw new Error("The list is empty");
+    const mistyped = { ...acme, dryRun: true, date, balances: [{ ...first, name: "Teo Prova" }] };
+    expect(await keyed.memberships.importBalances(mistyped)).toMatchObject({
+      status: "refused",
+      rows: [{ onFile: "Elena Prova", reason: "This tax code is on file under another name" }],
+    });
+
+    const draft = await send(false);
+    expect(draft).toMatchObject({ status: "draft", owedToClubCents: 147_000 });
+    const second = await send(false);
+    const elena = draft.rows[0]?.partyId ?? "";
+    expect(await openItems(elena)).toEqual([]);
+
+    await alice.bookkeeping.approveDraft({ ...acme, id: draft.operationId ?? "" });
+    expect(await openItems(elena)).toHaveLength(2);
+    const { receivables, payables } = await alice.bookkeeping.partyStatement({ ...acme, partyId: elena });
+    expect(receivables.openItems).toMatchObject([{ description: "Patente, seconda rata 2026", openCents: 25_000 }]);
+    expect(payables.openItems).toMatchObject([{ controlAccountCode: "2010", openCents: 8000 }]);
+    const teo = await alice.bookkeeping.partyStatement({ ...acme, partyId: draft.rows[2]?.partyId ?? "" });
+    expect(teo.receivables).toMatchObject({ openItems: [], unallocatedCreditCents: 5000 });
+
+    // The copy sent by mistake cannot be approved, nor the list sent again.
+    await expect(alice.bookkeeping.approveDraft({ ...acme, id: second.operationId ?? "" })).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(send(true)).rejects.toMatchObject({ status: 409 });
+    // Cancelled, it can go in again, corrected.
+    await alice.bookkeeping.voidOperation({ ...acme, id: draft.operationId ?? "", reason: "Importo sbagliato" });
+    expect(await send(true)).toMatchObject({ status: "ready" });
+  });
+
+  test("only officers, and keys made for it", async () => {
+    const attempt = (client: AppRouterClient) =>
+      client.memberships.importBalances({ ...acme, dryRun: true, date, balances });
+    await expect(attempt(site)).rejects.toMatchObject({ status: 403 });
+    for (const email of ["ivo@example.com", "marco@example.com"]) {
+      await expect(attempt(await signIn(email))).rejects.toMatchObject({ status: 403 });
+    }
   });
 });

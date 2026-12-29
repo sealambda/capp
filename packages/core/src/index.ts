@@ -48,7 +48,7 @@ export {
   segmentPreviewInput,
   segmentRuleSchema,
 } from "./crm/types.ts";
-export { createImportService, importPeopleInput } from "./directory/import.ts";
+export { createImportService, importBalancesInput, importPeopleInput } from "./directory/import.ts";
 export type { StaffAccessPort } from "./directory/ports.ts";
 export {
   createDirectoryService,
