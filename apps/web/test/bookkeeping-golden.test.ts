@@ -621,14 +621,32 @@ describe("golden scenarios", () => {
         people.luca,
       ),
     );
-    const issued = await alice.memberships.markCardIssued({
-      ...acme,
-      membershipId: lucaUisp,
-      externalCardNumber: "UISP-2026-0001",
-      issuancePriceCode: "EMISSIONE-UISP-SOCIO-2026",
-      date: "2026-09-01",
+    const issue = (externalCardNumber: string) =>
+      alice.memberships.markCardIssued({
+        ...acme,
+        membershipId: lucaUisp,
+        externalCardNumber,
+        issuancePriceCode: "EMISSIONE-UISP-SOCIO-2026",
+        date: "2026-09-01",
+      });
+    const voidIssue = async () => {
+      await voidOperation(
+        String(await scalar("select issuance_operation_id from dir_memberships where id = ?", lucaUisp)),
+      );
+      expect(await balance(["2040"], uisp)).toBe(0);
+    };
+    // Voiding an issue puts the card back in the queue: it can be issued again, as it was or corrected.
+    await issue("UISP-2026-0001");
+    await voidIssue();
+    expect(await issue("UISP-2026-0001")).toMatchObject({ federationStatus: "issued" });
+    expect(await balance(["2040"], uisp)).toBe(-800);
+    await voidIssue();
+    // Asked twice at once, it is still owed once.
+    await Promise.allSettled([issue("UISP-2026-0002"), issue("UISP-2026-0002")]);
+    expect(await issue("UISP-2026-0002")).toMatchObject({
+      federationStatus: "issued",
+      externalCardNumber: "UISP-2026-0002",
     });
-    expect(issued).toMatchObject({ federationStatus: "issued", externalCardNumber: "UISP-2026-0001" });
     expect(await balance(["2040"], uisp)).toBe(-800);
 
     const operation = await actors.post("federation_remittance", {

@@ -159,6 +159,7 @@ export const createMembershipServicesForOrg = (deps: {
     directory: deps.tenantDb.directory,
     storage: deps.tenantStorage,
     profile,
+    bookkeeping: deps.tenantDb.bookkeeping,
     submit: bookkeeping.submit,
     email: deps.email,
     waitUntil: deps.waitUntil,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { OrgProfilePort, PartyDirectoryPort } from "../bookkeeping/ports.ts";
+import type { BookkeepingRepo, OrgProfilePort, PartyDirectoryPort } from "../bookkeeping/ports.ts";
 import type { createBookkeepingService } from "../bookkeeping/service.ts";
 import { todayInTimeZone } from "../bookkeeping/types.ts";
 import type { DirectoryAdminPort, PartyDetails } from "../directory/ports.ts";
@@ -105,6 +105,7 @@ export function createMembershipService(deps: {
     >;
   storage: StoragePort;
   profile: OrgProfilePort;
+  bookkeeping?: Pick<BookkeepingRepo, "findOperation">;
   submit?: ReturnType<typeof createBookkeepingService>["submit"];
   email: EmailPort;
   waitUntil: WaitUntilFn;
@@ -191,7 +192,7 @@ export function createMembershipService(deps: {
         throw new NotFoundError("Active federation card not found");
       }
       // Updating a card number typo after issuance never accrues a second payable.
-      if (current.federationStatus === "issued" || !input.issuancePriceCode || !deps.submit) {
+      if (current.federationStatus === "issued" || !input.issuancePriceCode || !deps.submit || !deps.bookkeeping) {
         const updated = await repo.markCardIssued(input.membershipId, number, now());
         if (!updated) throw new NotFoundError("Active federation card not found");
         return updated;
@@ -202,9 +203,16 @@ export function createMembershipService(deps: {
       const federation = await directory.getPartyByCode(federationCode);
       if (!federation) throw new NotFoundError(`Federation "${federationCode}" not found`);
       const date = input.date ?? (await today());
+      // One key per issue, so asking twice never owes twice; after a voided one, the next key follows from it.
+      let idempotencyKey = `issue_card_${input.membershipId}`;
+      let earlier = await deps.bookkeeping.findOperation({ idempotencyKey });
+      while (earlier?.status === "voided") {
+        idempotencyKey = `issue_card_${earlier.id}`;
+        earlier = await deps.bookkeeping.findOperation({ idempotencyKey });
+      }
       await deps.submit({
         recipeId: "issue_federation_card",
-        idempotencyKey: `issue_card_${input.membershipId}`,
+        idempotencyKey,
         input: {
           party: current.partyId,
           federation: federation.id,
