@@ -678,15 +678,16 @@ describe("instructor reimbursements", () => {
         method: "bank_transfer",
       });
 
-    // 6 × 60 = €360: under the cap.
+    // 6 × 60 = €360, then another €60 = €420: IT-ASD monthly cap warning is disabled by default.
     expect((await settle(payables.slice(0, 6), "2034-05-20")).warnings).toEqual([]);
     const over = await settle(payables.slice(6), "2034-05-21");
-    expect(over).toMatchObject({ operation: { status: "posted" }, warnings: ["INSTRUCTOR_MONTHLY_CAP_EXCEEDED"] });
+    expect(over).toMatchObject({ operation: { status: "posted" }, warnings: [] });
     expect(
       (await alice.bookkeeping.partyStatement({ ...acme, partyId: ivo, month: "2034-05" })).instructor,
     ).toMatchObject({
       monthSettledGrossCents: 42_000,
-      capExceeded: true,
+      monthlyCapCents: null,
+      capExceeded: false,
     });
 
     // What the same person is paid as a supplier is no reimbursement: it does not count here either.

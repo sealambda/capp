@@ -3,7 +3,6 @@ import type { JurisdictionModule } from "../types.ts";
 /**
  * Italian ASD (Associazione Sportiva Dilettantistica) under L. 398/1991:
  * - Art. 49 D.Lgs. 231/2007: cash payments up to € 999.99
- * - RASD: collaborator reimbursement threshold € 400 / month (triggers warning)
  * - L. 398/1991: € 400,000 commercial proceeds ceiling
  * - DM 28/03/2007: prescribed Italian receipt legends
  */
@@ -14,7 +13,7 @@ export const IT_ASD_MODULE: JurisdictionModule = {
   fiscalYearStartMonth: 1,
   tags: ["it-asd", "regime-398", "bollo-exempt"],
   cashLimitCents: 99_999,
-  collaboratorMonthlyCapCents: 40_000,
+  collaboratorMonthlyCapCents: null,
   commercialCeilingCents: 40_000_000,
   receipt: {
     advanceLine: "Acconto su quote e attività",

@@ -507,7 +507,7 @@ describe("golden scenarios", () => {
       openTotalCents: 4000,
       monthSettledGrossCents: 10_000,
       ytdSettledGrossCents: 10_000,
-      monthlyCapCents: 40_000,
+      monthlyCapCents: null,
       capExceeded: false,
     });
     expect(operation.summaryIt).toBe(

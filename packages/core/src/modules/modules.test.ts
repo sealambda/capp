@@ -58,7 +58,7 @@ describe("modules", () => {
     expect(profile.currency).toBe("EUR");
     expect(profile.timeZone).toBe("Europe/Rome");
     expect(profile.cashLimitCents).toBe(99_999);
-    expect(profile.instructorMonthlyCapCents).toBe(40_000);
+    expect(profile.instructorMonthlyCapCents).toBeNull();
     expect(profile.commercialCeilingCents).toBe(40_000_000);
     expect(profile.sport).toBe("Vela");
     expect(resolveModules(profile.modules).capabilities).toEqual(["fleet", "courses"]);
@@ -103,7 +103,7 @@ describe("modules", () => {
       currency: "CHF",
       timeZone: "Europe/Zurich",
       cashLimitCents: null,
-      instructorMonthlyCapCents: 40_000,
+      instructorMonthlyCapCents: null,
     });
   });
 
