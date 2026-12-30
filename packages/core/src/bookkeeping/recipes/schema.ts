@@ -92,16 +92,31 @@ type InputOf<F extends Fields> = { [K in keyof F as F[K] extends Maybe ? never :
 /** Directory records the operation creates; every value is the name of an input field. */
 type EffectSpec =
   | { effect: "membership"; party: string; seasonYear: string; cards: string }
+  | { effect: "issue_card"; membershipId: string; externalCardNumber: string }
   | { effect: "enrollment"; party: string; course: string; variant?: string }
-  | { effect: "boat_log"; boat: string; instructor: string; participants: string; notes: string };
+  | { effect: "cancel_enrollment"; enrollmentId: string; party: string; when?: string }
+  | { effect: "credit_revocations"; party: string; revocations: string }
+  | { effect: "grant_removals"; party: string; course?: string; removals: string }
+  | {
+      effect: "boat_log";
+      boat: string;
+      instructor: string;
+      activityType?: string;
+      course?: string;
+      participants: string;
+      notes: string;
+    };
 
 /** Checks that need more than the input; a closed set, implemented in the service. */
 type RuleSpec =
   | { rule: "unique_membership"; party: string; seasonYear: string; cards: string }
   | { rule: "active_membership"; party: string }
+  | { rule: "card_issuable"; party: string; membershipId: string; federation: string }
   | { rule: "new_enrollment"; party: string; course: string; variant: string }
-  /** Whoever comes along on an outing a course paid for must have one left. */
+  /** Whoever comes along on an outing a course paid for must have one left in that bucket. */
   | { rule: "outings_left"; participants: string }
+  /** Removing/converting outing credits cannot exceed remaining or used counts. */
+  | { rule: "grant_removal_bounds"; party: string; course?: string; removals: string }
   | { rule: "held_deposit"; party: string; boat: string; amounts: string[] }
   | { rule: "instructor_monthly_cap"; party: string }
   /** Nobody's opening balances are recorded twice. */
@@ -118,6 +133,8 @@ export interface Recipe {
   category: RecipeCategory;
   /** The party field whose linked user "owns" the operation, for the policy's `own` rules. */
   ownerField?: string;
+  /** True for non-financial operational adjustments that may commit zero journal postings. */
+  allowNoPostings?: boolean;
   fields: Record<string, Field>;
   /** Writes the operation; its input has passed the schema and every record it names exists. */
   post(input: RecipeInput, book: Book): void;

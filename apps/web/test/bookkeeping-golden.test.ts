@@ -95,14 +95,14 @@ describe("golden scenarios", () => {
       ["1200", 2000],
       ["4010", -2000],
       ["1200", 3000],
-      ["4010", -1800],
-      ["2040", -1200],
+      ["4010", -3000],
     ]);
     expect(await openItems(people.giulia)).toEqual([
       ["Tessera Club 2026", 2000, 2000],
       ["Tessera UISP 2026", 3000, 3000],
     ]);
-    expect(await balance(["2040"], uisp)).toBe(-1200);
+    // Federation payable accrues when the card is issued, not when charging the member.
+    expect(await balance(["2040"], uisp)).toBe(0);
     expect(
       await scalar(
         "select count(*) from dir_memberships where party_id = ? and status = 'pending_payment'",
@@ -134,11 +134,9 @@ describe("golden scenarios", () => {
       ["1200", 2000],
       ["4010", -2000],
       ["1200", 3000],
-      ["4010", -1800],
-      ["2040", -1200],
+      ["4010", -3000],
       ["1200", 3000],
-      ["4010", -700],
-      ["2040", -2300],
+      ["4010", -3000],
       ["1010", 8000],
       ["1200", -8000],
     ]);
@@ -147,7 +145,7 @@ describe("golden scenarios", () => {
       ["Tessera UISP 2026", 3000, 0],
       ["Tessera FIV 2026", 3000, 0],
     ]);
-    expect(await balance(["2040"], uisp)).toBe(-2400);
+    expect(await balance(["2040"], uisp)).toBe(0);
     expect(await liquid()).toBe(8000);
     const receipt = await alice.bookkeeping.getReceipt({ ...acme, receiptId: operation.receiptId ?? "" });
     expect(receipt).toMatchObject({
@@ -616,16 +614,32 @@ describe("golden scenarios", () => {
     });
   });
 
-  test("GS-16 the federation's share of the cards is forwarded", async () => {
+  test("GS-16 federation payable accrues at card issuance time and is forwarded", async () => {
+    const lucaUisp = String(
+      await scalar(
+        "select id from dir_memberships where party_id = ? and card_type = 'UISP' and status = 'active'",
+        people.luca,
+      ),
+    );
+    const issued = await alice.memberships.markCardIssued({
+      ...acme,
+      membershipId: lucaUisp,
+      externalCardNumber: "UISP-2026-0001",
+      issuancePriceCode: "EMISSIONE-UISP-SOCIO-2026",
+      date: "2026-09-01",
+    });
+    expect(issued).toMatchObject({ federationStatus: "issued", externalCardNumber: "UISP-2026-0001" });
+    expect(await balance(["2040"], uisp)).toBe(-800);
+
     const operation = await actors.post("federation_remittance", {
       federation: uisp,
       date: "2026-09-05",
-      amountCents: 2400,
+      amountCents: 800,
       notes: "Tessere gennaio",
     });
     expect(await postings(operation.id)).toEqual([
-      ["2040", 2400],
-      ["1010", -2400],
+      ["2040", 800],
+      ["1010", -800],
     ]);
     expect(await balance(["2040"], uisp)).toBe(0);
   });
@@ -760,27 +774,26 @@ describe("golden scenarios", () => {
     const cash2026 = await cash(2026);
     expect(lines(cash2026.inflows)).toEqual([
       ["account", "2030", 3300],
-      ["account", "2040", 3500],
-      ["account", "4010", 4500],
+      ["account", "4010", 8000],
       ["account", "4030", 21_500],
       ["account", "4110", 15_000],
       ["account", "4220", 5000],
     ]);
     expect(lines(cash2026.outflows)).toEqual([
       ["refunds", "1200", 5000],
-      ["payables", "2040", 2400],
+      ["payables", "2040", 800],
       ["account", "5010", 2500],
       ["account", "5040", 28_000],
       ["account", "5060", 163],
     ]);
     expect(cash2026).toMatchObject({
       totalInflowsCents: 52_800,
-      totalOutflowsCents: 38_063,
-      netCents: 14_737,
-      tieOut: { openingLiquidCents: 0, closingLiquidCents: 14_737, ok: true },
+      totalOutflowsCents: 36_463,
+      netCents: 16_337,
+      tieOut: { openingLiquidCents: 0, closingLiquidCents: 16_337, ok: true },
     });
     // Inflows − outflows = Δ(1000 + 1010 + 1030), straight from the ledger.
-    expect(closing2026).toBe(14_737);
+    expect(closing2026).toBe(16_337);
     expect(cash2026.inflows.find((row) => row.accountCode === "4110")).toMatchObject({
       commercialCents: 15_000,
       institutionalCents: 0,
@@ -1019,16 +1032,22 @@ describe("golden scenarios", () => {
     expect(extract.boats.find((boat) => boat.id === b4)).toMatchObject({ name: "Barca 4", expenseCents: 6000 });
   });
 
-  test("GS-23 a course grants its outings once, and each one used is one less, until its operation is voided", async () => {
+  test("GS-23 a course grants typed outings once, converts used ones on switch, and refunds cleanly", async () => {
     const elena = await actors.member("Elena Uscite", 2027);
     const paying = await actors.member("Piero Pagante", 2027);
     const left = (partyId = elena) => alice.courses.outingsLeft({ ...acme, partyId });
+    const buckets = async (partyId = elena) =>
+      (await alice.courses.outingBalances({ ...acme, partyIds: [partyId] }))[partyId] ?? [];
     const enrolment = { member: elena, course, date: "2027-05-01" };
     expect(await left()).toBe(0);
     const first = await actors.post("course_enrollment", enrolment);
-    expect(await left()).toBe(4);
+    expect(await left()).toBe(5);
+    expect((await buckets()).map((b) => [b.bucket, b.remaining])).toEqual([
+      ["nytec", 4],
+      ["clochard", 1],
+    ]);
     await actors.post("course_enrollment", { ...enrolment, variant: "oltre", date: "2027-05-20" });
-    expect(await left()).toBe(4);
+    expect(await left()).toBe(5);
     // The first half again, most likely by mistake: said, not refused.
     const again = { ...acme, recipeId: "course_enrollment", input: enrolment };
     expect((await alice.bookkeeping.previewOperation(again)).warnings).toEqual(["ALREADY_ENROLLED"]);
@@ -1043,27 +1062,49 @@ describe("golden scenarios", () => {
     const used = await actors.post(
       "outing",
       lesson([
-        { party: elena, included: true },
+        { party: elena, creditBucket: "nytec", parked: true },
         { party: paying, paidCash: false },
       ]),
     );
     expect(await postings(used.id)).toEqual([
+      ["1200", 500],
+      ["4220", -500],
       ["1200", 7500],
       ["4030", -7500],
       ["5010", 4000],
       ["2010", -4000],
     ]);
     expect(used.summaryIt).toContain("2 a bordo, di cui 1 con un’uscita compresa nel corso");
-    expect(await left()).toBe(3);
-    await voidOperation(used.id);
     expect(await left()).toBe(4);
+
+    // Switch to motor-only: revoke 3 unused nytec + 1 clochard and convert 1 used nytec at €50 face value.
+    const switched = await actors.post("outing_grant_adjustment", {
+      party: elena,
+      date: "2027-05-06",
+      course,
+      removals: [
+        { bucket: "nytec", revokeUnusedCount: 3, convertUsedCount: 1, unitValueCents: 5000 },
+        { bucket: "clochard", revokeUnusedCount: 1, convertUsedCount: 0 },
+      ],
+      reason: "Cambio a patente solo motore",
+    });
+    expect(await postings(switched.id)).toEqual([
+      ["1200", 5000],
+      ["4030", -5000],
+    ]);
+    expect(await left()).toBe(0);
+    await voidOperation(switched.id);
+    expect(await left()).toBe(4);
+
+    await voidOperation(used.id);
+    expect(await left()).toBe(5);
 
     // Whoever has none left pays like everyone else.
     await expect(
       alice.bookkeeping.submitOperation({
         ...acme,
         recipeId: "outing",
-        input: lesson([{ party: paying, included: true }]),
+        input: lesson([{ party: paying, creditBucket: "nytec" }]),
         idempotencyKey: key(),
       }),
     ).rejects.toMatchObject({ code: "NO_OUTINGS_LEFT", status: 409 });
@@ -1071,6 +1112,98 @@ describe("golden scenarios", () => {
     // Voiding the enrolment that granted them takes them back.
     await voidOperation(first.id);
     expect(await left()).toBe(0);
+  });
+
+  test("GS-27 partial refund revokes credits; school project tracks external invoice #; instructor compliance persists", async () => {
+    const anna = await actors.member("Anna Reso", 2027);
+    await actors.post("course_enrollment", { member: anna, course, date: "2027-07-01" });
+    await actors.post("member_payment", {
+      party: anna,
+      date: "2027-07-02",
+      amountCents: 45_000,
+      method: "bank_transfer",
+    });
+    const refund = await actors.post("member_refund", {
+      party: anna,
+      date: "2027-07-10",
+      incomeAccountCode: "4020",
+      amountCents: 20_000,
+      course,
+      creditRevocations: [{ bucket: "nytec", count: 4, course }],
+      refundNow: false,
+      reason: "Ritiro parziale corso",
+    });
+    expect(await postings(refund.id)).toEqual([
+      ["4020", 20_000],
+      ["1200", -20_000],
+    ]);
+    expect(await alice.courses.outingsLeft({ ...acme, partyId: anna })).toBe(1);
+    expect((await statement(anna)).netBalanceDueCents).toBe(-20_000);
+
+    const school = await actors.person("Liceo Lago", { tags: ["customer"] });
+    const { course: project } = await alice.courses.instantiateCourse({
+      ...acme,
+      templateId: null,
+      code: "SCUOLA-LAGO-27",
+      name: "Progetto Liceo Lago 2027",
+      kind: "project",
+      beneficiaryPartyId: school,
+      startDate: "2027-09-01",
+      defaultPriceCode: null,
+      defaultPriceCents: null,
+      participants: [],
+    });
+    await actors.post("commercial_sale", {
+      customer: school,
+      date: "2027-09-01",
+      description: "Settimana vela scuola",
+      totalCents: 100_000,
+      incomeAccountCode: "4110",
+      vatRateBps: "0",
+      course: project.id,
+      invoiceRequired: true,
+      paidNow: false,
+    });
+    await actors.post("expense", {
+      date: "2027-09-02",
+      supplier: await actors.person("Ostello Lago", { tags: ["supplier"] }),
+      expenseAccountCode: "5050",
+      amountCents: 30_000,
+      fiscalNature: "institutional",
+      course: project.id,
+      paidNow: false,
+      notes: "Pensione istruttori",
+    });
+    const pending = await alice.bookkeeping.pendingInvoices(acme);
+    const todo = pending.find((row) => row.partyId === school);
+    expect(todo).toMatchObject({ invoiceStatus: "pending", invoiceNumber: null });
+    const saved = await alice.bookkeeping.recordInvoiceNumber({
+      ...acme,
+      openItemId: todo?.id ?? "",
+      invoiceNumber: "FT-2027/42",
+    });
+    expect(saved).toMatchObject({ invoiceStatus: "issued", invoiceNumber: "FT-2027/42" });
+    expect((await alice.bookkeeping.pendingInvoices(acme)).some((row) => row.id === todo?.id)).toBe(false);
+    const pnl = await alice.bookkeeping.books.incomeStatement({ ...acme, year: 2027, courseId: project.id });
+    expect(pnl.result.totalCents).toBe(70_000);
+
+    const updated = await alice.directory.updateInstructorCompliance({
+      ...acme,
+      id: ivo,
+      seasonYear: 2027,
+      rasdRegistered: true,
+      collaborationAgreementStatus: "signed",
+      trainingCardStatus: "issued",
+      trainingCardMembershipId: null,
+      compensationDeclarationStatus: "received",
+      notes: "Tutto pronto",
+    });
+    expect(updated).toMatchObject({
+      rasdRegistered: true,
+      collaborationAgreementStatus: "signed",
+      trainingCardStatus: "issued",
+      compensationDeclarationStatus: "received",
+    });
   });
 
   test("GS-24 instructor settlement nets AP < AR and collects surplus with receipt in one operation", async () => {

@@ -137,7 +137,8 @@ describe("realistic 3-year demo seed stress test (vela-demo)", () => {
     // The licence in two halves, and the outings of both courses all used.
     const licence = dashboard.enrollments.filter((e) => e.courseName === "Patente nautica gennaio 2024");
     expect(new Set(licence.map((e) => e.variant))).toEqual(new Set([null, "oltre"]));
-    expect(dashboard.outingsLeft).toBe(0);
+    // 4 nytec + 4 vela used; the 1 clochard outing from PATENTE remains unused.
+    expect(dashboard.outingsLeft).toBe(1);
     expect(courses).toContain("Corso vela perfezionamento settembre 2024");
     expect(courses.filter((n) => n === "Corso vela avanzato marzo 2025")).toHaveLength(3);
 

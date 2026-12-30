@@ -144,6 +144,26 @@ export interface DirectoryAdminPort {
   findMemberUserId(email: string): Promise<string | null>;
   getMember(userId: string): Promise<{ id: string; role: string } | null>;
   countOwners(): Promise<number>;
+  getInstructorCompliance(partyId: string, seasonYear: number): Promise<InstructorComplianceRow | null>;
+  listInstructorCompliance(seasonYear: number): Promise<InstructorComplianceRow[]>;
+  upsertInstructorCompliance(
+    values: Omit<InstructorComplianceRow, "id" | "updatedAt">,
+  ): Promise<InstructorComplianceRow>;
+}
+
+interface InstructorComplianceRow {
+  id: string;
+  partyId: string;
+  seasonYear: number;
+  rasdRegistered: boolean;
+  rasdRegisteredAt: number | null;
+  collaborationAgreementStatus: "missing" | "pending_signature" | "signed";
+  collaborationAgreementSignedAt: number | null;
+  trainingCardStatus: "not_due" | "to_issue" | "issued";
+  trainingCardMembershipId: string | null;
+  compensationDeclarationStatus: "missing" | "received";
+  notes: string | null;
+  updatedAt: number;
 }
 
 /** Logins and invitations, as the signed-in caller (Better Auth checks its own permissions too). */

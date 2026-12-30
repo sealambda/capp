@@ -5,6 +5,7 @@ import { newId } from "../id.ts";
 import type { Db } from "../index.ts";
 import { listPeople } from "../memberships.ts";
 import {
+  dirInstructorCompliance,
   dirMemberships,
   dirParties,
   dirPartyAddresses,
@@ -62,7 +63,7 @@ type PersonImport = {
   >[];
   cards: Omit<
     typeof dirMemberships.$inferSelect,
-    "organizationId" | "partyId" | "createdAt" | "issuedAt" | "sourceOperationId" | "status"
+    "organizationId" | "partyId" | "createdAt" | "issuedAt" | "sourceOperationId" | "issuanceOperationId" | "status"
   >[];
   certificate: Pick<typeof memMedicalCertificates.$inferSelect, "id" | "kind" | "issuedOn" | "expiresOn"> | null;
   guardianName: string | null;
@@ -796,5 +797,58 @@ export function createDirectoryRepo(db: Db, organizationId: string) {
           .where(and(eq(member.organizationId, organizationId), eq(user.email, email.toLowerCase())))
           .get()
       )?.userId ?? null,
+
+    getInstructorCompliance: async (partyId: string, seasonYear: number) =>
+      (await db
+        .select()
+        .from(dirInstructorCompliance)
+        .where(
+          and(
+            eq(dirInstructorCompliance.organizationId, organizationId),
+            eq(dirInstructorCompliance.partyId, partyId),
+            eq(dirInstructorCompliance.seasonYear, seasonYear),
+          ),
+        )
+        .get()) ?? null,
+
+    listInstructorCompliance: (seasonYear: number) =>
+      db
+        .select()
+        .from(dirInstructorCompliance)
+        .where(
+          and(
+            eq(dirInstructorCompliance.organizationId, organizationId),
+            eq(dirInstructorCompliance.seasonYear, seasonYear),
+          ),
+        ),
+
+    upsertInstructorCompliance: async (values: {
+      partyId: string;
+      seasonYear: number;
+      rasdRegistered: boolean;
+      rasdRegisteredAt: number | null;
+      collaborationAgreementStatus: "missing" | "pending_signature" | "signed";
+      collaborationAgreementSignedAt: number | null;
+      trainingCardStatus: "not_due" | "to_issue" | "issued";
+      trainingCardMembershipId: string | null;
+      compensationDeclarationStatus: "missing" | "received";
+      notes: string | null;
+    }) => {
+      const updatedAt = Date.now();
+      const row = await db
+        .insert(dirInstructorCompliance)
+        .values({ ...values, organizationId, updatedAt })
+        .onConflictDoUpdate({
+          target: [
+            dirInstructorCompliance.organizationId,
+            dirInstructorCompliance.partyId,
+            dirInstructorCompliance.seasonYear,
+          ],
+          set: { ...values, updatedAt },
+        })
+        .returning()
+        .get();
+      return row;
+    },
   };
 }

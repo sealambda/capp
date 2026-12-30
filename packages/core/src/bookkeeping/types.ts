@@ -138,6 +138,8 @@ export type CategorySplit = {
   amountCents: MoneyCents;
 };
 
+type InvoiceStatus = "not_required" | "pending" | "issued";
+
 export interface OpenItemRow {
   id: string;
   direction: "receivable" | "payable";
@@ -149,6 +151,9 @@ export interface OpenItemRow {
   description: string;
   originalAmountCents: MoneyCents;
   categorySplitsJson: string;
+  invoiceStatus?: InvoiceStatus;
+  invoiceNumber?: string | null;
+  invoicedAt?: number | null;
 }
 
 export interface AllocationRow {
@@ -178,6 +183,12 @@ export interface ReceiptRow {
   issuerJson: string | null;
 }
 
+export interface OutingGrant {
+  bucket: string;
+  count: number;
+  faceValueCents: MoneyCents | null;
+}
+
 /** What an operation asks the directory to record (and to void again if the operation is voided). */
 export type DomainEffect =
   | {
@@ -193,14 +204,33 @@ export type DomainEffect =
       federationStatus: "not_applicable" | "to_issue" | "issued";
     }
   | {
+      type: "issue_card";
+      membershipId: string;
+      externalCardNumber: string;
+      issuedAt: number;
+    }
+  | {
       type: "enrollment";
       id: string;
       partyId: string;
       courseId: string;
       variant?: string | null;
       priceCents?: number | null;
-      /** Granted only if this person has none from this course yet. */
-      includedOutings: number;
+      /** Granted once per (party, course, bucket): enrolling a second half adds none. */
+      outingGrants: OutingGrant[];
+    }
+  | {
+      type: "cancel_enrollment";
+      enrollmentId: string;
+      partyId: string;
+    }
+  | {
+      type: "outing_credit_adjustment";
+      partyId: string;
+      courseId: string | null;
+      enrollmentId: string | null;
+      bucket: string;
+      count: number;
     }
   | {
       type: "boat_log";
@@ -208,9 +238,12 @@ export type DomainEffect =
       boatId: string;
       date: string;
       instructorPartyId: string;
+      activityType: "course" | "maintenance" | "project" | "charter";
+      courseId: string | null;
       participantPartyIds: string[];
-      /** Those of them whose outing was paid for with a course: one less left for each. */
-      includedPartyIds: string[];
+      parkedPartyIds: string[];
+      /** Outings consumed from typed credit buckets (one `-1` row per entry). */
+      creditUses: { partyId: string; bucket: string }[];
       notes: string;
     };
 
@@ -219,7 +252,8 @@ export interface CommitPlan {
   operation: OperationRow;
   /** The operation already exists as a draft: promote it instead of inserting it. */
   promoteDraft: boolean;
-  entry: JournalEntryRow;
+  /** Null for non-financial adjustments (`allowNoPostings`) with zero postings. */
+  entry: JournalEntryRow | null;
   postings: PostingRow[];
   openItems: OpenItemRow[];
   allocations: AllocationRow[];
@@ -233,7 +267,8 @@ export interface VoidPlan {
   voidedByUserId: string;
   voidedAt: number;
   voidReason: string;
-  entry: JournalEntryRow & { reversesEntryId: string };
+  /** Null when voiding an operation that posted no journal entry. */
+  entry: (JournalEntryRow & { reversesEntryId: string }) | null;
   postings: PostingRow[];
 }
 

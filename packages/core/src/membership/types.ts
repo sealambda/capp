@@ -216,6 +216,7 @@ export interface MembershipRepo {
   /** Voids a card no operation stands behind; `false` when there is none by that id. */
   voidImportedCard(membershipId: string): Promise<boolean>;
   listPendingPaymentCards(): Promise<(MembershipCardView & { partyDisplayName: string; partyEmail: string | null })[]>;
+  getMembershipById(membershipId: string): Promise<MembershipCardView | null>;
   markCardIssued(
     membershipId: string,
     externalCardNumber: string,

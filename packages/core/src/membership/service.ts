@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { OrgProfilePort, PartyDirectoryPort } from "../bookkeeping/ports.ts";
+import type { createBookkeepingService } from "../bookkeeping/service.ts";
 import { todayInTimeZone } from "../bookkeeping/types.ts";
 import type { DirectoryAdminPort, PartyDetails } from "../directory/ports.ts";
 import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
@@ -104,6 +105,7 @@ export function createMembershipService(deps: {
     >;
   storage: StoragePort;
   profile: OrgProfilePort;
+  submit?: ReturnType<typeof createBookkeepingService>["submit"];
   email: EmailPort;
   waitUntil: WaitUntilFn;
   appUrl: string;
@@ -175,11 +177,44 @@ export function createMembershipService(deps: {
       return repo.listFederationCards({ status });
     },
 
-    async markCardIssued(input: { membershipId: string; externalCardNumber: string }) {
+    async markCardIssued(input: {
+      membershipId: string;
+      externalCardNumber: string;
+      issuancePriceCode?: string | undefined;
+      date?: string | undefined;
+    }) {
       authorize(actor, "membership:manage", organization);
       const number = input.externalCardNumber.trim();
       if (!number) throw new ValidationError("Card number is required");
-      const updated = await repo.markCardIssued(input.membershipId, number, now());
+      const current = await repo.getMembershipById(input.membershipId);
+      if (current?.status !== "active" || current.federationStatus === "not_applicable") {
+        throw new NotFoundError("Active federation card not found");
+      }
+      // Updating a card number typo after issuance never accrues a second payable.
+      if (current.federationStatus === "issued" || !input.issuancePriceCode || !deps.submit) {
+        const updated = await repo.markCardIssued(input.membershipId, number, now());
+        if (!updated) throw new NotFoundError("Active federation card not found");
+        return updated;
+      }
+      const cardType = (await repo.listCardTypes(false)).find((c) => c.code === current.cardType);
+      const federationCode = cardType?.federationPartyCode;
+      if (!federationCode) throw new ValidationError("Card type has no federation configured");
+      const federation = await directory.getPartyByCode(federationCode);
+      if (!federation) throw new NotFoundError(`Federation "${federationCode}" not found`);
+      const date = input.date ?? (await today());
+      await deps.submit({
+        recipeId: "issue_federation_card",
+        idempotencyKey: `issue_card_${input.membershipId}`,
+        input: {
+          party: current.partyId,
+          federation: federation.id,
+          date,
+          membershipId: input.membershipId,
+          issuancePrice: input.issuancePriceCode,
+          externalCardNumber: number,
+        },
+      });
+      const updated = await repo.getMembershipById(input.membershipId);
       if (!updated) throw new NotFoundError("Active federation card not found");
       return updated;
     },

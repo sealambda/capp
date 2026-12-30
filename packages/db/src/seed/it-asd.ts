@@ -95,6 +95,7 @@ export const itAsdBaseCardTypes = [
 ];
 
 const card = { tags: ["tessera"], defaultAccountCode: "4010" };
+const cardIssuance = { tags: ["emissione-tessera"], defaultAccountCode: "5030", payableAccountCode: "2040" };
 
 /** Italian sailing school starter pack: federations, card types, and 2026 card prices. */
 export const itSailingCardPrices2026: SeedPrice[] = [
@@ -111,7 +112,6 @@ export const itSailingCardPrices2026: SeedPrice[] = [
     name: "Tessera UISP 2026",
     conditions: { cardType: "UISP" },
     grossAmountCents: 3000,
-    splits: [{ accountCode: "2040", partyCode: "UISP", amountCents: 1200 }],
   },
   {
     ...card,
@@ -119,7 +119,34 @@ export const itSailingCardPrices2026: SeedPrice[] = [
     name: "Tessera FIV 2026",
     conditions: { cardType: "FIV" },
     grossAmountCents: 3000,
-    splits: [{ accountCode: "2040", partyCode: "FIV", amountCents: 2300 }],
+  },
+  {
+    ...card,
+    code: "TESSERA-FORMAZIONE-2026",
+    name: "Card formazione 2026",
+    conditions: { cardType: "FORMAZIONE" },
+    grossAmountCents: 1000,
+  },
+  {
+    ...cardIssuance,
+    code: "EMISSIONE-UISP-SOCIO-2026",
+    name: "Emissione UISP socio",
+    conditions: { federation: "UISP" },
+    grossAmountCents: 800,
+  },
+  {
+    ...cardIssuance,
+    code: "EMISSIONE-UISP-D-2026",
+    name: "Emissione UISP D (istruttore)",
+    conditions: { federation: "UISP" },
+    grossAmountCents: 2000,
+  },
+  {
+    ...cardIssuance,
+    code: "EMISSIONE-FIV-2026",
+    name: "Emissione FIV",
+    conditions: { federation: "FIV" },
+    grossAmountCents: 2600,
   },
 ];
 
@@ -164,6 +191,19 @@ export const itSailingCardTypes = [
     periodEndDay: 31,
     graceDays: 31,
     sortOrder: 2,
+  },
+  {
+    code: "FORMAZIONE",
+    name: "Card formazione",
+    description: "Card formazione annuale istruttori",
+    isBase: false,
+    requiresMedicalCert: false,
+    requestable: false,
+    federationPartyCode: null,
+    periodEndMonth: 12,
+    periodEndDay: 31,
+    graceDays: 0,
+    sortOrder: 3,
   },
 ];
 

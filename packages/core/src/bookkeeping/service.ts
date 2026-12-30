@@ -180,7 +180,17 @@ export function createBookkeepingService(deps: {
   fleet: FleetPort;
   courses: CoursesPort;
   profile: OrgProfilePort;
-  cardTypes: { listCardTypes(activeOnly?: boolean): Promise<CardTypeRule[]> };
+  cardTypes: {
+    listCardTypes(activeOnly?: boolean): Promise<CardTypeRule[]>;
+    getMembershipById?(membershipId: string): Promise<{
+      id: string;
+      partyId: string;
+      cardType: string;
+      seasonYear: number;
+      status: "pending_payment" | "active" | "voided";
+      federationStatus: "not_applicable" | "to_issue" | "issued";
+    } | null>;
+  };
   newId: (prefix: string) => string;
   now?: () => number;
 }) {
@@ -323,11 +333,77 @@ export function createBookkeepingService(deps: {
     for (const rule of recipe.rules ?? []) {
       if (rule.rule === "outings_left") {
         const rows = (input[rule.participants] as RecipeInput[] | undefined) ?? [];
-        const included = rows.filter((row) => row.included).map((row) => String(row.party));
-        // shortcut: read before the batch writes, so two outings recorded at the same instant could
-        // both take the last one; make it a trigger if the count ever goes below zero in practice.
-        const left = included.length > 0 ? await catalog.outingsLeft(included) : {};
-        if (included.some((id) => (left[id] ?? 0) < 1)) throw new NoOutingsLeftError();
+        const uses = rows.flatMap((row) =>
+          typeof row.creditBucket === "string" && row.creditBucket.length > 0
+            ? [{ partyId: String(row.party), bucket: String(row.creditBucket) }]
+            : [],
+        );
+        if (uses.length > 0) {
+          // shortcut: read before the batch writes, so two outings recorded at the same instant could
+          // both take the last one; make it a trigger if the count ever goes below zero in practice.
+          const balances = await catalog.outingBalances([...new Set(uses.map((use) => use.partyId))]);
+          for (const { partyId, bucket } of uses) {
+            const left = balances[partyId]?.find((entry) => entry.bucket === bucket)?.remaining ?? 0;
+            if (left < 1) throw new NoOutingsLeftError();
+          }
+        }
+        continue;
+      }
+      if (rule.rule === "grant_removal_bounds") {
+        const partyId = String(input[rule.party]);
+        const courseId = rule.course && typeof input[rule.course] === "string" ? String(input[rule.course]) : null;
+        const rows = (input[rule.removals] as RecipeInput[] | undefined) ?? [];
+        const balances = (await catalog.outingBalances([partyId]))[partyId] ?? [];
+        for (const row of rows) {
+          const bucket = String(row.bucket);
+          const enrollmentId = typeof row.enrollmentId === "string" && row.enrollmentId ? row.enrollmentId : null;
+          const revokeUnused = Number(row.revokeUnusedCount ?? 0);
+          const convertUsed = Number(row.convertUsedCount ?? 0);
+          const entry = balances.find((candidate) => candidate.bucket === bucket);
+          if (!entry) throw new ValidationError(`No outing credits found in bucket "${bucket}"`);
+          const matchingGrants = enrollmentId
+            ? entry.grants.filter((g) => g.enrollmentId === enrollmentId)
+            : courseId
+              ? entry.grants.filter((g) => g.courseId === courseId)
+              : entry.grants;
+          const availableRemaining =
+            enrollmentId || courseId
+              ? matchingGrants.reduce((sumCents, g) => sumCents + g.remaining, 0)
+              : entry.remaining;
+          const availableUsed =
+            enrollmentId || courseId ? matchingGrants.reduce((sumCents, g) => sumCents + g.used, 0) : entry.used;
+          if (revokeUnused > availableRemaining) {
+            throw new ValidationError(
+              `Only ${availableRemaining} unused "${bucket}" outings remain, cannot revoke ${revokeUnused}`,
+            );
+          }
+          if (convertUsed > availableUsed) {
+            throw new ValidationError(
+              `Only ${availableUsed} used "${bucket}" outings exist, cannot convert ${convertUsed}`,
+            );
+          }
+        }
+        continue;
+      }
+      if (rule.rule === "card_issuable") {
+        const membershipId = String(input[rule.membershipId]);
+        const partyId = String(input[rule.party]);
+        const federationPartyId = String(input[rule.federation]);
+        const membership = await deps.cardTypes.getMembershipById?.(membershipId);
+        if (!membership || membership.partyId !== partyId) {
+          throw new NotFoundError("Active federation card not found");
+        }
+        if (membership.status !== "active") {
+          throw new ValidationError("Only paid active cards can be issued");
+        }
+        if (membership.federationStatus !== "to_issue") {
+          throw new ConflictError("This federation card has already been issued");
+        }
+        const cardRule = context.cardTypes.find((c) => c.code === membership.cardType);
+        const fedParty = context.parties.find((entry) => entry.party.id === federationPartyId)?.party;
+        if (cardRule?.federationPartyCode && fedParty?.code && cardRule.federationPartyCode !== fedParty.code) {
+          throw new ValidationError("Card federation does not match selected federation");
+        }
         continue;
       }
       if (rule.rule === "opened_once") {
@@ -427,12 +503,15 @@ export function createBookkeepingService(deps: {
     const plan: CommitPlan = {
       operation,
       promoteDraft,
-      entry: {
-        id: operation.journalEntryId ?? newId("jrn"),
-        fiscalYear: fiscalYearOf(compiled.occurredOn, context.profile.fiscalYearStartMonth),
-        entryDate: compiled.occurredOn,
-        narration: operation.recipeId,
-      },
+      entry:
+        compiled.postings.length > 0
+          ? {
+              id: operation.journalEntryId ?? newId("jrn"),
+              fiscalYear: fiscalYearOf(compiled.occurredOn, context.profile.fiscalYearStartMonth),
+              entryDate: compiled.occurredOn,
+              narration: operation.recipeId,
+            }
+          : null,
       postings: compiled.postings,
       openItems: compiled.openItems,
       allocations: compiled.allocations.map((allocation) => ({ ...allocation, settlementOperationId: operation.id })),
@@ -494,16 +573,33 @@ export function createBookkeepingService(deps: {
         rows.filter((row) => row.active).map(({ id, code, name }) => ({ id, code, name }));
       const coursesInUse = courses
         .filter((row) => row.active)
-        .map(({ id, code, name, startDate, defaultPriceCode, defaultPriceCents, defaultAccountCode, variants }) => ({
-          id,
-          code,
-          name,
-          startDate,
-          defaultPriceCode,
-          defaultPriceCents,
-          defaultAccountCode,
-          variants,
-        }));
+        .map(
+          ({
+            id,
+            code,
+            name,
+            kind,
+            beneficiaryPartyId,
+            startDate,
+            defaultPriceCode,
+            defaultPriceCents,
+            defaultAccountCode,
+            variants,
+            outingGrants,
+          }) => ({
+            id,
+            code,
+            name,
+            kind,
+            beneficiaryPartyId,
+            startDate,
+            defaultPriceCode,
+            defaultPriceCents,
+            defaultAccountCode,
+            variants,
+            outingGrants,
+          }),
+        );
       const accountsOf = (type: "expense" | "income") =>
         accounts
           .filter((account) => account.active && account.type === type)
@@ -614,6 +710,7 @@ export function createBookkeepingService(deps: {
       const { context, compiled, warnings, mode } = await prepare(recipe, input);
       const at = now();
       const posted = mode === "post";
+      const hasPostings = compiled.postings.length > 0;
       const operation: OperationRow = {
         id: newId("opr"),
         recipeId: recipe.recipeId,
@@ -632,7 +729,7 @@ export function createBookkeepingService(deps: {
         voidedByUserId: null,
         voidedAt: null,
         voidReason: null,
-        journalEntryId: posted ? newId("jrn") : null,
+        journalEntryId: posted && hasPostings ? newId("jrn") : null,
         reversalEntryId: null,
       };
       try {
@@ -677,7 +774,7 @@ export function createBookkeepingService(deps: {
         status: "posted",
         postedByUserId: actor.userId,
         postedAt: now(),
-        journalEntryId: newId("jrn"),
+        journalEntryId: compiled.postings.length > 0 ? newId("jrn") : null,
       };
       try {
         const receiptId = await commit(operation, compiled, context, true);
@@ -705,7 +802,7 @@ export function createBookkeepingService(deps: {
       const operation = await find(id);
       authorize(actor, "bk:operation:void", ownedBy(operation.createdByUserId));
       if (operation.status === "voided") return view(operation);
-      if (operation.status !== "posted" || !operation.journalEntryId) {
+      if (operation.status !== "posted") {
         throw new ConflictError("A draft is discarded, not voided");
       }
       const profile = await deps.profile.getProfile();
@@ -716,19 +813,23 @@ export function createBookkeepingService(deps: {
           throw new ForbiddenError("Only today's own outings without payments can be voided");
         }
       }
-      const postings = await repo.listPostings({ journalEntryId: operation.journalEntryId });
+      const postings = operation.journalEntryId
+        ? await repo.listPostings({ journalEntryId: operation.journalEntryId })
+        : [];
       const plan: VoidPlan = {
         operationId: id,
         voidedByUserId: actor.userId,
         voidedAt: now(),
         voidReason: reason,
-        entry: {
-          id: newId("jrn"),
-          fiscalYear: fiscalYearOf(operation.occurredOn, profile.fiscalYearStartMonth),
-          entryDate: operation.occurredOn,
-          narration: `reversal ${operation.recipeId}`,
-          reversesEntryId: operation.journalEntryId,
-        },
+        entry: operation.journalEntryId
+          ? {
+              id: newId("jrn"),
+              fiscalYear: fiscalYearOf(operation.occurredOn, profile.fiscalYearStartMonth),
+              entryDate: operation.occurredOn,
+              narration: `reversal ${operation.recipeId}`,
+              reversesEntryId: operation.journalEntryId,
+            }
+          : null,
         postings: postings.map((posting) => ({
           id: newId("pst"),
           accountId: posting.accountId,
@@ -860,7 +961,48 @@ export function createBookkeepingService(deps: {
         originalAmountCents: item.originalAmountCents,
         openCents: item.originalAmountCents - item.allocatedCents,
         controlAccountCode: codes.get(item.controlAccountId) ?? "",
+        invoiceStatus: item.invoiceStatus ?? "not_required",
+        invoiceNumber: item.invoiceNumber ?? null,
+        invoicedAt: item.invoicedAt ?? null,
       }));
+    },
+
+    /** Receivable open items waiting for an externally issued invoice number (`TODO fattura`). */
+    async listPendingInvoices() {
+      authorize(actor, "bk:open_items:read", organization);
+      const [accounts, items] = await Promise.all([repo.listAccounts(), repo.listPendingInvoices()]);
+      const codes = new Map(accounts.map((account) => [account.id, account.code]));
+      const partyIds = [...new Set(items.map((item) => item.partyId))];
+      const parties = new Map(
+        (await Promise.all(partyIds.map((id) => directory.getPartyById(id)))).flatMap((p) => (p ? [[p.id, p]] : [])),
+      );
+      return items.map((item) => ({
+        id: item.id,
+        partyId: item.partyId,
+        partyName: parties.get(item.partyId)?.displayName ?? item.partyId,
+        itemDate: item.itemDate,
+        dueDate: item.dueDate,
+        description: item.description,
+        originalAmountCents: item.originalAmountCents,
+        openCents: item.originalAmountCents - item.allocatedCents,
+        controlAccountCode: codes.get(item.controlAccountId) ?? "",
+        sourceOperationId: item.sourceOperationId,
+        invoiceStatus: item.invoiceStatus ?? "pending",
+        invoiceNumber: item.invoiceNumber ?? null,
+        invoicedAt: item.invoicedAt ?? null,
+      }));
+    },
+
+    /** Records an externally issued invoice number on a receivable open item without touching posted entries. */
+    async recordInvoiceNumber(request: { openItemId: string; invoiceNumber: string; invoicedAt?: number | undefined }) {
+      requirePerson();
+      authorize(actor, "bk:invoice:manage", organization);
+      const invoiceNumber = request.invoiceNumber.trim();
+      if (!invoiceNumber) throw new ValidationError("Invoice number is required");
+      const invoicedAt = request.invoicedAt ?? now();
+      const updated = await repo.setOpenItemInvoice(request.openItemId, { invoiceNumber, invoicedAt });
+      if (!updated) throw new NotFoundError("Receivable open item not found");
+      return { openItemId: request.openItemId, invoiceNumber, invoicedAt, invoiceStatus: "issued" as const };
     },
 
     /** Everything between the organization and a party; `month` (`YYYY-MM`, default this one) is the cap meter's. */

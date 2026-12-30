@@ -125,9 +125,10 @@ export const RECIPES: readonly Recipe[] = [
     },
   }),
 
+  // Version 2: typed outing credit buckets, optional activityType/course, and member-only parking.
   defineRecipe({
     recipeId: "outing",
-    version: 1,
+    version: 2,
     module: "activity:sailing",
     category: "outing",
     ownerField: "instructor",
@@ -135,6 +136,13 @@ export const RECIPES: readonly Recipe[] = [
       date,
       boat,
       instructor,
+      activityType: {
+        type: "enum",
+        options: ["course", "maintenance", "project", "charter"],
+        optional: true,
+        prominent: true,
+      },
+      course: { type: "course", optional: true, prominent: true },
       // Optional instructor reimbursement: some clubs run volunteer outings without one.
       reimbursement: { type: "price", tag: "rimborso-uscita", optional: true, prominent: true },
       reimbursementOverride: {
@@ -154,32 +162,56 @@ export const RECIPES: readonly Recipe[] = [
         prominent: true,
         fields: {
           party,
-          // Paid for with a course: it takes one of the outings left, and no money.
-          included: { type: "boolean", optional: true },
-          paidCash: { type: "boolean", when: is("included", false) },
-          overrideAmount: { ...override.overrideAmount, when: is("included", false) },
+          // Taken from a typed outing credit bucket (e.g. `nytec`, `clochard`, `vela`).
+          creditBucket: { type: "text", optional: true },
+          // Optional marina parking fee (members only, no VAT).
+          parked: { type: "boolean", optional: true },
+          paidCash: { type: "boolean", optional: true },
+          overrideAmount: { ...override.overrideAmount },
           overrideReason: override.overrideReason,
         },
       },
       notes: optionalText,
     },
-    post({ date, boat, instructor, reimbursement, reimbursementOverride, participants = [] }, book) {
+    post({ date, boat, instructor, course, reimbursement, reimbursementOverride, participants = [] }, book) {
       const outing = `${book.boat(boat).name} del ${date}`;
-      for (const { party, included, paidCash, overrideAmount } of participants) {
-        if (included) {
-          if (paidCash || overrideAmount) throw new ValidationError("An included outing is already paid for");
-          continue;
+      for (const { party, creditBucket, parked, paidCash, overrideAmount } of participants) {
+        const settlesForCash = [];
+        if (creditBucket) {
+          if (overrideAmount) throw new ValidationError("An included outing is already paid for");
+        } else {
+          settlesForCash.push(
+            book.charge({
+              party,
+              price: book.price("uscita", { headcount: participants.length }),
+              amountCents: overrideAmount,
+              routing: "by_role",
+              description: `Uscita in barca ${outing}`,
+              boat,
+              course,
+            }),
+          );
         }
-        const charge = book.charge({
-          party,
-          price: book.price("uscita", { headcount: participants.length }),
-          amountCents: overrideAmount,
-          routing: "by_role",
-          description: `Uscita in barca ${outing}`,
-          boat,
-        });
+        if (parked) {
+          if (book.party(party).pricingRole === "non_member") {
+            throw new ValidationError("Parking is reserved for members");
+          }
+          const parkingPrice = book.price("parcheggio", {});
+          settlesForCash.push(
+            book.charge({
+              party,
+              price: parkingPrice,
+              routing: "institutional",
+              description: `Parcheggio marina del ${date}`,
+              boat,
+              course,
+            }),
+          );
+        }
         // No receipt: an outing has multiple payers, a receipt exactly one beneficiary.
-        if (paidCash) book.receive({ party, method: "cash", settles: [charge] });
+        if (paidCash && settlesForCash.length > 0) {
+          book.receive({ party, method: "cash", settles: settlesForCash });
+        }
       }
       if (reimbursement) {
         book.accrue({
@@ -188,11 +220,20 @@ export const RECIPES: readonly Recipe[] = [
           amountCents: reimbursementOverride,
           description: `Rimborso uscita ${outing}`,
           boat,
+          course,
         });
       }
     },
     effects: [
-      { effect: "boat_log", boat: "boat", instructor: "instructor", participants: "participants", notes: "notes" },
+      {
+        effect: "boat_log",
+        boat: "boat",
+        instructor: "instructor",
+        activityType: "activityType",
+        course: "course",
+        participants: "participants",
+        notes: "notes",
+      },
     ],
     rules: [{ rule: "outings_left", participants: "participants" }],
   }),
@@ -226,9 +267,10 @@ export const RECIPES: readonly Recipe[] = [
     },
   }),
 
+  // Version 2: optional course/project link for hostel, charter boat and insurance costs.
   defineRecipe({
     recipeId: "expense",
-    version: 1,
+    version: 2,
     category: "treasury_ops",
     fields: {
       date,
@@ -237,6 +279,7 @@ export const RECIPES: readonly Recipe[] = [
       amountCents: money,
       fiscalNature: { type: "enum", options: ["institutional", "commercial"] },
       boat: { type: "boat", optional: true },
+      course: { type: "course", optional: true, prominent: true },
       paidNow: { type: "boolean" },
       paymentMethod: { ...outgoingMethod, when: is("paidNow", true) },
       invoiceRef: optionalText,
@@ -248,6 +291,7 @@ export const RECIPES: readonly Recipe[] = [
         amountCents: input.amountCents,
         nature: input.fiscalNature,
         boat: input.boat,
+        course: input.course,
         externalRef: input.invoiceRef,
       };
       if (paidNow) book.pay({ ...expense, method: paymentMethod, counterAccount: expenseAccountCode });
@@ -263,9 +307,10 @@ export const RECIPES: readonly Recipe[] = [
   }),
 
   // Team building, a school's sailing week, a sponsorship: a sale, whoever the customer is.
+  // Version 2: optional course/project link and external invoice tracking (`TODO fattura`).
   defineRecipe({
     recipeId: "commercial_sale",
-    version: 1,
+    version: 2,
     category: "treasury_ops",
     fields: {
       customer: { type: "party", tag: "customer" },
@@ -278,9 +323,25 @@ export const RECIPES: readonly Recipe[] = [
       paidNow: { type: "boolean" },
       paymentMethod: { ...paymentMethod, when: is("paidNow", true) },
       boat: { type: "boat", optional: true },
+      course: { type: "course", optional: true, prominent: true },
+      invoiceRequired: { type: "boolean", optional: true, prominent: true },
       invoiceRef: optionalText,
     },
-    post({ customer, description, totalCents, vatRateBps = "2200", dueDate, boat, invoiceRef, ...input }, book) {
+    post(
+      {
+        customer,
+        description,
+        totalCents,
+        vatRateBps = "2200",
+        dueDate,
+        boat,
+        course,
+        invoiceRequired,
+        invoiceRef,
+        ...input
+      },
+      book,
+    ) {
       const charge = book.charge({
         party: customer,
         amountCents: totalCents,
@@ -290,7 +351,11 @@ export const RECIPES: readonly Recipe[] = [
         description,
         dueDate,
         boat,
+        course,
         externalRef: invoiceRef,
+        invoiceStatus: invoiceRef ? "issued" : invoiceRequired ? "pending" : "not_required",
+        invoiceNumber: invoiceRef ?? null,
+        invoicedAt: invoiceRef ? Date.parse(`${input.date}T00:00:00.000Z`) : null,
       });
       // No receipt: a commercial sale is invoiced, not receipted.
       if (input.paidNow) {
@@ -385,9 +450,10 @@ export const RECIPES: readonly Recipe[] = [
     },
   }),
 
+  // Version 2: optional course link, enrollment cancellation and outing credit revocations.
   defineRecipe({
     recipeId: "member_refund",
-    version: 1,
+    version: 2,
     category: "treasury_ops",
     fields: {
       party,
@@ -395,22 +461,132 @@ export const RECIPES: readonly Recipe[] = [
       // A commercial sale carries VAT, which a credit note here would leave owed: void the sale instead.
       incomeAccountCode: { type: "account", accountType: "income", fiscalNature: "institutional" },
       amountCents: money,
+      course: { type: "course", optional: true, prominent: true },
+      enrollmentId: optionalText,
+      cancelEnrollment: { type: "boolean", optional: true, when: { path: "enrollmentId" } },
+      creditRevocations: {
+        type: "list",
+        min: 0,
+        max: 20,
+        optional: true,
+        fields: {
+          bucket: text,
+          count: { type: "int", min: 1, max: 100 },
+          course: { type: "course", optional: true },
+          enrollmentId: optionalText,
+        },
+      },
       refundNow: { type: "boolean" },
       method: { ...outgoingMethod, when: is("refundNow", true) },
       reason: text,
     },
-    post({ party, incomeAccountCode, amountCents, refundNow, method }, book) {
+    post({ party, incomeAccountCode, amountCents, course, refundNow, method }, book) {
       const counterAccount = ACCOUNT.receivablesInstitutional;
-      const credit = { from: counterAccount, to: incomeAccountCode, amountCents, kind: "credit_note", party } as const;
+      const credit = {
+        from: counterAccount,
+        to: incomeAccountCode,
+        amountCents,
+        kind: "credit_note",
+        party,
+        course,
+      } as const;
       if (refundNow) {
         // The credit note creates the credit and the payment hands it back.
         book.transfer(credit);
         book.pay({ party, method, amountCents, counterAccount });
       } else {
-        // The credit note lowers what the member still owes, oldest charge first.
+        // The credit note lowers what the member still owes, oldest charge first, or stays as credit.
         book.transfer({ ...credit, settles: book.oldestFirst(party) });
       }
     },
+    effects: [
+      { effect: "cancel_enrollment", enrollmentId: "enrollmentId", party: "party", when: "cancelEnrollment" },
+      { effect: "credit_revocations", party: "party", revocations: "creditRevocations" },
+    ],
+  }),
+
+  // Removes unused outing credits (e.g. patente switch to motor-only) and converts used ones to a charge.
+  defineRecipe({
+    recipeId: "outing_grant_adjustment",
+    version: 1,
+    module: "activity:courses",
+    category: "member_ops",
+    allowNoPostings: true,
+    fields: {
+      party,
+      date,
+      course: { type: "course", optional: true, prominent: true },
+      incomeAccountCode: {
+        type: "account",
+        accountType: "income",
+        fiscalNature: "institutional",
+        optional: true,
+        prominent: true,
+      },
+      removals: {
+        type: "list",
+        min: 1,
+        max: 10,
+        fields: {
+          bucket: text,
+          enrollmentId: optionalText,
+          revokeUnusedCount: { type: "int", min: 0, max: 100 },
+          convertUsedCount: { type: "int", min: 0, max: 100 },
+          unitValueCents: { type: "money", override: true, optional: true },
+        },
+      },
+      reason: text,
+    },
+    post({ party, course, incomeAccountCode, removals, reason }, book) {
+      let didSomething = false;
+      for (const { bucket, revokeUnusedCount, convertUsedCount, unitValueCents } of removals) {
+        if (revokeUnusedCount > 0) didSomething = true;
+        if (convertUsedCount > 0) {
+          if (!unitValueCents) {
+            throw new ValidationError(`Converting used "${bucket}" outings requires a unit value`);
+          }
+          didSomething = true;
+          book.charge({
+            party,
+            amountCents: convertUsedCount * unitValueCents,
+            incomeAccount: incomeAccountCode ?? "4030",
+            routing: "institutional",
+            description: `Conversione ${convertUsedCount} uscite ${bucket} (${reason})`,
+            course,
+          });
+        }
+      }
+      if (!didSomething) throw new ValidationError("There is nothing to adjust");
+    },
+    effects: [{ effect: "grant_removals", party: "party", course: "course", removals: "removals" }],
+    rules: [{ rule: "grant_removal_bounds", party: "party", course: "course", removals: "removals" }],
+  }),
+
+  // Accrues the federation payable when a paid federation card is issued with its number.
+  defineRecipe({
+    recipeId: "issue_federation_card",
+    version: 1,
+    module: "jurisdiction:it-asd",
+    category: "member_ops",
+    fields: {
+      party,
+      federation: { type: "party", tag: "federation" },
+      date,
+      membershipId: text,
+      issuancePrice: { type: "price", tag: "emissione-tessera" },
+      externalCardNumber: text,
+    },
+    post({ party, federation, issuancePrice, externalCardNumber }, book) {
+      const fed = book.party(federation).party;
+      const price = book.price("emissione-tessera", fed.code ? { federation: fed.code } : {}, issuancePrice);
+      book.accrue({
+        party: federation,
+        price,
+        description: `${price.name} n. ${externalCardNumber} – ${book.party(party).party.displayName}`,
+      });
+    },
+    effects: [{ effect: "issue_card", membershipId: "membershipId", externalCardNumber: "externalCardNumber" }],
+    rules: [{ rule: "card_issuable", party: "party", membershipId: "membershipId", federation: "federation" }],
   }),
 
   defineRecipe({

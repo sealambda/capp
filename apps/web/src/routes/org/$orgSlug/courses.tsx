@@ -1,13 +1,13 @@
 import { formatCents, formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
-import { Button } from "@capp/ui/components/button";
+import { Button, buttonVariants } from "@capp/ui/components/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@capp/ui/components/dialog";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@capp/ui/components/item";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@capp/ui/components/tabs";
 import { cn } from "@capp/ui/lib/utils";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Pencil, Plus, Users } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
@@ -99,6 +99,7 @@ function CoursesPage() {
                       >
                         <ItemTitle className={cn(row, "flex flex-wrap items-center gap-2")}>
                           <span>{course.name}</span>
+                          {course.kind === "project" && <Badge variant="secondary">{m.crs_kind_project()}</Badge>}
                           {course.participantCount > 0 && (
                             <Badge variant="outline">
                               {m.crs_participants_count({ count: String(course.participantCount) })}
@@ -115,6 +116,16 @@ function CoursesPage() {
                         </ItemDescription>
                       </ItemContent>
                       <ItemActions>
+                        {course.kind === "project" && (role === "owner" || role === "auditor") && (
+                          <Link
+                            to="/org/$orgSlug/bookkeeping/books"
+                            params={{ orgSlug }}
+                            search={{ courseId: course.id }}
+                            className={buttonVariants({ variant: "ghost", size: "sm" })}
+                          >
+                            {m.crs_view_pnl()}
+                          </Link>
+                        )}
                         <Button variant="outline" size="sm" onClick={() => setSelectedCourse(course)}>
                           <Users aria-hidden /> {m.crs_roster()}
                         </Button>

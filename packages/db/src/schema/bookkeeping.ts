@@ -222,6 +222,12 @@ export const bkOpenItems = sqliteTable(
     description: text("description").notNull(),
     originalAmountCents: integer("original_amount_cents").notNull(),
     categorySplitsJson: text("category_splits_json").notNull(),
+    /** Mutable metadata for externally issued invoices (does not alter immutable journal postings). */
+    invoiceStatus: text("invoice_status", { enum: ["not_required", "pending", "issued"] })
+      .notNull()
+      .default("not_required"),
+    invoiceNumber: text("invoice_number"),
+    invoicedAt: integer("invoiced_at", { mode: "number" }),
     status: text("status", { enum: ["open", "partial", "settled", "written_off", "voided"] })
       .notNull()
       .default("open"),
@@ -234,6 +240,9 @@ export const bkOpenItems = sqliteTable(
       table.direction,
       table.status,
     ),
+    index("bk_open_items_org_invoice_status_idx")
+      .on(table.organizationId, table.invoiceStatus)
+      .where(sql`${table.invoiceStatus} = 'pending'`),
     check("bk_open_items_original_positive", sql`${table.originalAmountCents} > 0`),
   ],
 );

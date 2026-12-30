@@ -132,21 +132,21 @@ test("trial balance: debits equal credits and closing balances net to zero, peri
   expect(y2027.priorYearsCents).not.toBe(0);
   // Mid-year, they open with the year so far.
   const june = computeTrialBalance(accounts, trialRows(ledger.postings, "2026-06-01", "2026-06-30"));
-  expect(june.lines.find((line) => line.code === "4010")).toMatchObject({ openingCents: -3800 });
+  expect(june.lines.find((line) => line.code === "4010")).toMatchObject({ openingCents: -5000 });
   expect(june.priorYearsCents).toBe(0);
-  // One party's postings only: legitimately not balanced on their own.
-  const anna = ledger.postings.filter((row) => row.partyId === "pty_anna");
-  expect(computeTrialBalance(accounts, trialRows(anna, "2026-01-01", "2026-12-31")).balanced).toBe(false);
+  // One side of the ledger only: legitimately not balanced on its own.
+  const debitsOnly = ledger.postings.filter((row) => row.amountCents > 0);
+  expect(computeTrialBalance(accounts, trialRows(debitsOnly, "2026-01-01", "2026-12-31")).balanced).toBe(false);
 });
 
 test("income statement: income earned and expenses incurred, by nature and month", () => {
   const ledger = books();
   const months = monthsBetween("2026-01-01", "2026-12-31");
   const report = computeIncomeStatement(accounts, movements(ledger.postings, "2026-01-01", "2026-12-31"), months);
-  expect(report.result.totalCents).toBe(32_448 - 16_000);
+  expect(report.result.totalCents).toBe(33_648 - 16_000);
   expect(sum(report.result.monthly)).toBe(report.result.totalCents);
   expect(report.income.lines.map((line) => [line.code, line.institutionalCents, line.commercialCents])).toEqual([
-    ["4010", 3800, 0],
+    ["4010", 5000, 0],
     ["4030", 7500, 0],
     ["4040", 15_000, 0],
     ["4110", 0, 6148],
@@ -177,13 +177,12 @@ test("balance sheet: balanced at every date, earlier years' result kept in equit
     balances(ledger, (date) => date <= "2027-03-31"),
     balances(ledger, (date) => date < "2027-01-01"),
   );
-  expect(sheet.priorYearsResultCents).toBe(32_448 - 16_000);
+  expect(sheet.priorYearsResultCents).toBe(33_648 - 16_000);
   expect(sheet.currentResultCents).toBe(10_000);
   expect(sheet.liabilities.lines.map((line) => [line.code, line.balanceCents])).toEqual([
     ["2010", 4000],
     ["2020", 12_000],
     ["2030", 3552],
-    ["2040", 1200],
     ["2050", 20_000],
   ]);
 });

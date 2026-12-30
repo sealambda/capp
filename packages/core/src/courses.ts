@@ -1,6 +1,14 @@
 import { z } from "zod";
-import type { BookkeepingRepo, CourseRef, CoursesPort, CourseVariant, OrgProfilePort } from "./bookkeeping/ports.ts";
+import type {
+  BookkeepingRepo,
+  CourseRef,
+  CoursesPort,
+  CourseVariant,
+  OrgProfilePort,
+  OutingBucketBalance,
+} from "./bookkeeping/ports.ts";
 import type { createBookkeepingService } from "./bookkeeping/service.ts";
+import type { OutingGrant } from "./bookkeeping/types.ts";
 import { todayInTimeZone } from "./bookkeeping/types.ts";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.ts";
 import { type Actor, authorize } from "./rbac.ts";
@@ -17,6 +25,19 @@ export const courseVariantSchema = z.object({
     .transform((value) => (value ? value : null)),
 });
 
+export const outingGrantSchema = z.object({
+  bucket: z.string().trim().min(1).max(40),
+  count: z.number().int().min(1).max(100),
+  faceValueCents: z
+    .number()
+    .int()
+    .positive()
+    .max(1_000_000_000)
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+});
+
 export interface CourseTemplate {
   id: string;
   code: string;
@@ -25,6 +46,7 @@ export interface CourseTemplate {
   defaultAccountCode: string;
   variants: CourseVariant[];
   includedOutings: number;
+  outingGrants: OutingGrant[];
   active: boolean;
 }
 
@@ -57,6 +79,8 @@ export interface CoursesRepo extends CoursesPort {
     id?: string | undefined;
     code: string;
     name: string;
+    kind: "course" | "project";
+    beneficiaryPartyId: string | null;
     startDate: string | null;
     active: boolean;
     templateId: string | null;
@@ -68,6 +92,8 @@ export interface CoursesRepo extends CoursesPort {
     values: {
       code: string;
       name: string;
+      kind: "course" | "project";
+      beneficiaryPartyId: string | null;
       startDate: string | null;
       active: boolean;
       templateId: string | null;
@@ -120,7 +146,14 @@ export const courseTemplateInput = z.object({
     .refine((rows) => new Set(rows.map((row) => row.code)).size === rows.length, {
       message: "Each variant code may appear only once",
     }),
-  includedOutings: z.number().int().min(0).max(100).default(0),
+  includedOutings: z.number().int().min(0).max(100).optional(),
+  outingGrants: z
+    .array(outingGrantSchema)
+    .max(20)
+    .optional()
+    .refine((rows) => !rows || new Set(rows.map((row) => row.bucket)).size === rows.length, {
+      message: "Each outing credit bucket may appear only once",
+    }),
   active: z.boolean().default(true),
 });
 
@@ -128,6 +161,8 @@ export const courseInput = z.object({
   id: z.string().optional(),
   code: z.string().trim().min(1).max(32),
   name: z.string().trim().min(1).max(120),
+  kind: z.enum(["course", "project"]).default("course"),
+  beneficiaryPartyId: optionalCode,
   startDate: z.iso.date().nullable().default(null),
   templateId: optionalCode,
   defaultPriceCode: optionalCode,
@@ -145,6 +180,8 @@ export const instantiateCourseInput = z.object({
   templateId: optionalCode,
   code: z.string().trim().min(1).max(32),
   name: z.string().trim().min(1).max(120),
+  kind: z.enum(["course", "project"]).default("course"),
+  beneficiaryPartyId: optionalCode,
   startDate: z.iso.date().nullable().default(null),
   defaultPriceCode: optionalCode,
   defaultPriceCents: optionalCents,
@@ -194,7 +231,13 @@ export function createCoursesService({
       if (existing.some((template) => template.code === input.code && template.id !== input.id)) {
         throw new ConflictError("Another course template has that code");
       }
-      const saved = await courses.saveTemplate(input);
+      const outingGrants =
+        input.outingGrants ??
+        ((input.includedOutings ?? 0) > 0
+          ? [{ bucket: "generic", count: input.includedOutings ?? 0, faceValueCents: null }]
+          : []);
+      const includedOutings = outingGrants.reduce((sum, grant) => sum + grant.count, 0);
+      const saved = await courses.saveTemplate({ ...input, outingGrants, includedOutings });
       if (!saved) throw new NotFoundError("Course template not found");
       return saved;
     },
@@ -203,6 +246,12 @@ export function createCoursesService({
     async outingsLeft(partyId: string) {
       authorize(actor, "courses:read", organization);
       return (await courses.outingsLeft([partyId]))[partyId] ?? 0;
+    },
+
+    /** Typed outing credit balances for the given parties. */
+    async outingBalances(partyIds: string[]): Promise<Record<string, OutingBucketBalance[]>> {
+      authorize(actor, "courses:read", organization);
+      return courses.outingBalances(partyIds);
     },
 
     async listCourses() {
@@ -256,6 +305,8 @@ export function createCoursesService({
         {
           code: input.code,
           name: input.name,
+          kind: input.kind,
+          beneficiaryPartyId: input.beneficiaryPartyId,
           startDate: input.startDate,
           active: true,
           templateId: input.templateId,

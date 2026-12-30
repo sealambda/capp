@@ -2,14 +2,19 @@ import type { AppRouterClient } from "@capp/api";
 import { AGING_BUCKETS } from "@capp/api/schemas";
 import { formatCents, formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
+import { Button } from "@capp/ui/components/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@capp/ui/components/card";
+import { Input } from "@capp/ui/components/input";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@capp/ui/components/item";
 import { TableCell, TableHead, TableRow } from "@capp/ui/components/table";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo } from "react";
-import { RouteError, today } from "~/components/bookkeeping.tsx";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { RouteError, showError, today } from "~/components/bookkeeping.tsx";
 import { BooksTable, num, rowHead } from "~/components/books.tsx";
 import { byText, columnsOf, DataTable } from "~/components/data-table.tsx";
-import { orpc } from "~/lib/orpc.ts";
+import { client, orpc } from "~/lib/orpc.ts";
 import { pageTitle } from "~/lib/page-title.ts";
 
 // Partite aperte as they stood on the period's last day (today by default), by how late they are
@@ -40,6 +45,60 @@ const BUCKET_LABELS: Record<(typeof AGING_BUCKETS)[number], () => string> = {
 type Report = Awaited<ReturnType<AppRouterClient["bookkeeping"]["books"]["openItems"]>>;
 const item = columnsOf<Report["items"][number]>();
 const deposit = columnsOf<Report["deposits"][number]>();
+
+function PendingInvoicesCard({ orgSlug }: { orgSlug: string }) {
+  const queryClient = useQueryClient();
+  const { data: pending = [] } = useQuery(orpc.bookkeeping.pendingInvoices.queryOptions({ input: { orgSlug } }));
+  const [numbers, setNumbers] = useState<Record<string, string>>({});
+  const save = useMutation({
+    mutationFn: (params: { openItemId: string; invoiceNumber: string }) =>
+      client.bookkeeping.recordInvoiceNumber({ orgSlug, ...params }),
+    onError: showError,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: orpc.bookkeeping.key() });
+      toast.success(m.bk_invoice_saved());
+    },
+  });
+  if (pending.length === 0) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>{m.bk_invoices_todo()}</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-2">
+        {pending.map((row) => (
+          <Item key={row.id} variant="outline">
+            <ItemContent>
+              <ItemTitle>
+                {row.partyName} · {formatCents(row.originalAmountCents)}
+              </ItemTitle>
+              <ItemDescription>
+                {row.description} · {formatDay(row.itemDate)}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions className="flex flex-wrap items-center gap-2">
+              <Input
+                placeholder={m.bk_invoice_number_placeholder()}
+                value={numbers[row.id] ?? ""}
+                onChange={(e) => setNumbers((cur) => ({ ...cur, [row.id]: e.target.value }))}
+                className="w-36"
+              />
+              <Button
+                size="sm"
+                disabled={!(numbers[row.id] ?? "").trim() || save.isPending}
+                onClick={() => void save.mutate({ openItemId: row.id, invoiceNumber: (numbers[row.id] ?? "").trim() })}
+              >
+                {m.bk_invoice_save()}
+              </Button>
+            </ItemActions>
+          </Item>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
 
 function OpenItemsPage() {
   const { orgSlug } = Route.useParams();
@@ -132,6 +191,8 @@ function OpenItemsPage() {
       </BooksTable>
 
       <DataTable caption={m.books_open_items()} columns={items} data={report.items} rowId={(row) => row.id} />
+
+      <PendingInvoicesCard orgSlug={orgSlug} />
 
       {report.deposits.length > 0 && (
         <DataTable caption={m.dir_deposits()} columns={deposits} data={report.deposits} rowId={(row) => row.partyId} />

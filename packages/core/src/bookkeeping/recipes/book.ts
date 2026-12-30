@@ -224,6 +224,9 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       /** Italian line text for statements and receipts. */
       description: string;
       dueDate?: string | undefined;
+      invoiceStatus?: "not_required" | "pending" | "issued" | undefined;
+      invoiceNumber?: string | null | undefined;
+      invoicedAt?: number | null | undefined;
     },
   ): Settlement {
     const { party: partyId, price: rule, description, externalRef, dueDate } = input;
@@ -248,6 +251,9 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       shares: shares.filter((share) => !isCost(share)),
       dueDate,
       externalRef,
+      invoiceStatus: input.invoiceStatus,
+      invoiceNumber: input.invoiceNumber,
+      invoicedAt: input.invoicedAt,
     });
     // Their part is fixed: what is charged, or whether it is ever paid, does not change it.
     for (const cost of shares.filter(isCost)) {
@@ -351,6 +357,7 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       payableAccountCode,
       nature: input.nature,
       boatId: input.boat,
+      courseId: input.course,
       externalRef: input.externalRef,
     });
   }
@@ -386,6 +393,7 @@ export function createBook(recipeId: string, date: string, context: CompileConte
       settlements,
       nature: input.nature,
       boatId: input.boat,
+      courseId: input.course,
       externalRef,
     });
     totals.paidCents += amountCents;

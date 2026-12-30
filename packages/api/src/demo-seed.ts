@@ -643,7 +643,7 @@ async function seedChiaraLifecycle(
       instructor: ivo,
       reimbursement: SCUOLA,
       participants: [
-        { party: chiara, included: true },
+        { party: chiara, creditBucket: "nytec" },
         { party: giulia, paidCash: true },
         { party: davide, paidCash: true },
         ...(idx % 2 === 0 ? [{ party: federica, paidCash: true }] : []),
@@ -777,7 +777,7 @@ async function seedChiaraLifecycle(
       instructor: matteo,
       reimbursement: SCUOLA,
       participants: [
-        { party: chiara, included: true },
+        { party: chiara, creditBucket: "vela" },
         { party: davide, paidCash: true },
         { party: federica, paidCash: true },
       ],
@@ -1056,8 +1056,16 @@ async function seedSupportingClubActivity(
           Array.from({ length: count }, async (_, offset) => {
             const party = pool[(idx * 2 + offset) % pool.length] ?? "";
             // Whoever is on a course goes out on its outings first.
-            const included = date > (enrolledOn.get(party) ?? "9999") && (await courses.outingsLeft(party)) > 0;
-            return { party, included, paidCash: !included && (idx + offset) % 2 === 0 };
+            const creditBucket =
+              date > (enrolledOn.get(party) ?? "9999")
+                ? (await courses.outingBalances([party]))[party]?.find((b) => b.remaining > 0)?.bucket
+                : undefined;
+            const included = Boolean(creditBucket);
+            return {
+              party,
+              ...(creditBucket ? { creditBucket } : {}),
+              paidCash: !included && (idx + offset) % 2 === 0,
+            };
           }),
         );
         await h.post(date, "outing", {
@@ -1069,7 +1077,7 @@ async function seedSupportingClubActivity(
           notes: `${isCruise ? "Crociera" : "Uscita scuola"} ${month}/${year}`,
         });
         for (const p of participants) {
-          if (!p.included && !p.paidCash && idx % 5 !== 0) {
+          if (!p.creditBucket && !p.paidCash && idx % 5 !== 0) {
             await h.settleAll(
               p.party,
               date,
@@ -1461,6 +1469,8 @@ export async function seedRealisticDemo({
       templateId: tplByCode.get(spec.tpl) ?? null,
       code: spec.code,
       name: spec.name,
+      kind: "course",
+      beneficiaryPartyId: null,
       startDate: spec.startDate,
       defaultPriceCode: null,
       defaultPriceCents: null,

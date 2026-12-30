@@ -14,7 +14,7 @@ import { X } from "lucide-react";
 import { z } from "zod";
 import { submit, useAppForm } from "~/components/form.tsx";
 
-export type CardCatalogItem = { code: string; name: string };
+export type CardCatalogItem = { code: string; name: string; federationPartyCode?: string | null };
 
 export const matchSearch = (query: string, ...parts: (string | null | undefined)[]) => {
   const needle = query.trim().toLowerCase();

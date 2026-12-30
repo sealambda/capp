@@ -45,8 +45,9 @@ const party = (
   pricingRole: PartyFiscalContext["pricingRole"],
   tags: string[] = [],
   kind: "person" | "organization" = "person",
+  code: string | null = null,
 ): PartyFiscalContext => ({
-  party: { id, userId: null, kind, displayName, taxCode: null, birthYear: null, tags },
+  party: { id, userId: null, code, kind, displayName, taxCode: null, birthYear: null, tags },
   isActiveMember: pricingRole !== "non_member",
   isInstructor: pricingRole === "instructor",
   pricingRole,
@@ -59,7 +60,8 @@ const parties = [
   party("pty_carla", "Carla Blu", "non_member"),
   party("pty_ivo", "Ivo Istruttore", "instructor", ["instructor"]),
   party("pty_cantiere", "Cantiere Nautico", "non_member", ["supplier"], "organization"),
-  party("pty_uisp", "UISP", "non_member", ["federation"], "organization"),
+  party("pty_uisp", "UISP", "non_member", ["federation"], "organization", "UISP"),
+  party("pty_fiv", "FIV", "non_member", ["federation"], "organization", "FIV"),
 ];
 
 /** The seeded cards, and GOLD, which the club no longer sells. */
@@ -99,6 +101,8 @@ export function createLedger() {
         id: "crs_patente",
         code: "PATENTE",
         name: "Patente nautica",
+        kind: "course",
+        beneficiaryPartyId: null,
         startDate: "2026-10-01",
         templateId: null,
         defaultPriceCode: "PAT-2026-PRIMA",
@@ -108,12 +112,18 @@ export function createLedger() {
           { code: "entro", name: "Seconda metà, entro 12 miglia", priceCode: "PAT-2026-ENTRO" },
           { code: "oltre", name: "Seconda metà, oltre 12 miglia", priceCode: "PAT-2026-OLTRE" },
         ],
-        includedOutings: 4,
+        includedOutings: 5,
+        outingGrants: [
+          { bucket: "nytec", count: 4, faceValueCents: 5000 },
+          { bucket: "clochard", count: 1, faceValueCents: 7500 },
+        ],
       },
       {
         id: "crs_base",
         code: "VELA-BASE",
         name: "Corso vela base",
+        kind: "course",
+        beneficiaryPartyId: null,
         startDate: "2026-05-09",
         templateId: null,
         defaultPriceCode: "VELA-BASE-2026",
@@ -121,6 +131,7 @@ export function createLedger() {
         defaultAccountCode: "4030",
         variants: [],
         includedOutings: 0,
+        outingGrants: [],
       },
     ],
     cardTypes,

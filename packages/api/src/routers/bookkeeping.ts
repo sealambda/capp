@@ -149,11 +149,20 @@ export const bookkeepingRouter = {
         courses: z.array(
           named.extend({
             id: z.string(),
+            kind: z.enum(["course", "project"]),
+            beneficiaryPartyId: z.string().nullable(),
             startDate: z.string().nullable(),
             defaultPriceCode: z.string().nullable(),
             defaultPriceCents: cents.nullable(),
             defaultAccountCode: z.string().nullable(),
             variants: z.array(courseVariantSchema),
+            outingGrants: z.array(
+              z.object({
+                bucket: z.string(),
+                count: z.number().int(),
+                faceValueCents: z.number().int().nullable(),
+              }),
+            ),
           }),
         ),
         cardTypes: z.array(named.extend({ active: z.boolean() })),
@@ -259,8 +268,64 @@ export const bookkeepingRouter = {
   openItems: bookkeeping
     .route({ method: "GET", path: `${base}/open-items`, tags })
     .input(orgInput.extend({ partyId: id, direction: z.enum(["receivable", "payable"]).optional() }))
-    .output(z.array(openItem.extend({ direction: z.enum(["receivable", "payable"]), controlAccountCode: z.string() })))
+    .output(
+      z.array(
+        openItem.extend({
+          direction: z.enum(["receivable", "payable"]),
+          controlAccountCode: z.string(),
+          invoiceStatus: z.enum(["not_required", "pending", "issued"]),
+          invoiceNumber: z.string().nullable(),
+          invoicedAt: z.number().nullable(),
+        }),
+      ),
+    )
     .handler(({ context, input }) => context.bookkeeping.listOpenItems(input)),
+
+  /** Receivable open items waiting for an externally issued invoice number (`TODO fattura`). */
+  pendingInvoices: bookkeeping
+    .route({ method: "GET", path: `${base}/invoices/pending`, tags })
+    .input(orgInput)
+    .output(
+      z.array(
+        openItem.extend({
+          partyId: z.string(),
+          partyName: z.string(),
+          dueDate: z.string().nullable(),
+          controlAccountCode: z.string(),
+          sourceOperationId: z.string(),
+          invoiceStatus: z.enum(["not_required", "pending", "issued"]),
+          invoiceNumber: z.string().nullable(),
+          invoicedAt: z.number().nullable(),
+        }),
+      ),
+    )
+    .handler(({ context }) => context.bookkeeping.listPendingInvoices()),
+
+  /** Records an external invoice number on a receivable open item without modifying posted journal entries. */
+  recordInvoiceNumber: bookkeeping
+    .route({ method: "POST", path: `${base}/open-items/{openItemId}/invoice`, tags })
+    .input(
+      orgInput.extend({
+        openItemId: id,
+        invoiceNumber: z.string().trim().min(1).max(80),
+        invoicedAt: z.number().int().optional(),
+      }),
+    )
+    .output(
+      z.object({
+        openItemId: z.string(),
+        invoiceNumber: z.string(),
+        invoicedAt: z.number(),
+        invoiceStatus: z.literal("issued"),
+      }),
+    )
+    .handler(({ context, input }) =>
+      context.bookkeeping.recordInvoiceNumber({
+        openItemId: input.openItemId,
+        invoiceNumber: input.invoiceNumber,
+        invoicedAt: input.invoicedAt,
+      }),
+    ),
 
   /** Everything between the organization and one party: what it owes, is owed, and the deposits held for it. */
   partyStatement: bookkeeping

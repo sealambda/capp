@@ -1,7 +1,8 @@
 import { formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
-import { Button } from "@capp/ui/components/button";
+import { Button, buttonVariants } from "@capp/ui/components/button";
+import { Checkbox } from "@capp/ui/components/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@capp/ui/components/collapsible";
 import {
   Dialog,
@@ -12,17 +13,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@capp/ui/components/dialog";
-import { useQueryClient } from "@tanstack/react-query";
+import { FieldLabel } from "@capp/ui/components/field";
+import { NativeSelect, NativeSelectOption } from "@capp/ui/components/native-select";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { ChevronDown, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
-import { Nothing, showError, today, useRefreshBooks } from "~/components/bookkeeping.tsx";
+import { Nothing, showError, thisYear, today, useRefreshBooks } from "~/components/bookkeeping.tsx";
 import { CertificatesDialog } from "~/components/certificate-form.tsx";
 import { type IdentifierDraft, IdentifiersEditor, identifierKindLabel } from "~/components/crm.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { medStatusLabel, useCardName } from "~/components/membership.tsx";
 import { Line, lines, type Profile, queries, Section } from "~/components/party-section.tsx";
-import { client } from "~/lib/orpc.ts";
+import { client, orpc } from "~/lib/orpc.ts";
 import { editsOf } from "~/lib/person-values.ts";
 
 /** Days before the end when something is called about to expire: the server's, for certificates. */
@@ -130,9 +134,27 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
       <Section
         title={m.crs_title()}
         action={
-          profile.outingsLeft !== 0 && (
-            <Badge variant="secondary">{m.crs_outings_left({ count: profile.outingsLeft })}</Badge>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {profile.outingBalances.length > 0
+              ? profile.outingBalances.map((bucket) => (
+                  <Badge key={bucket.bucket} variant="secondary">
+                    {bucket.bucket}: {bucket.remaining}
+                  </Badge>
+                ))
+              : profile.outingsLeft !== 0 && (
+                  <Badge variant="secondary">{m.crs_outings_left({ count: profile.outingsLeft })}</Badge>
+                )}
+            {officer && profile.outingBalances.length > 0 && (
+              <Link
+                to="/org/$orgSlug/bookkeeping/new/$recipeId"
+                params={{ orgSlug, recipeId: "outing_grant_adjustment" }}
+                search={{ party: profile.id }}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                {m.dir_outing_credits_adjust()}
+              </Link>
+            )}
+          </div>
         }
       >
         {profile.enrollments.length === 0 ? (
@@ -159,6 +181,9 @@ export function CardsTab({ orgSlug, profile, officer }: { orgSlug: string; profi
           </ul>
         )}
       </Section>
+      {profile.tags.includes("instructor") && (
+        <InstructorComplianceSection orgSlug={orgSlug} partyId={profile.id} canManage={officer} />
+      )}
       <Dialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <DialogContent>
           <DialogHeader>
@@ -229,6 +254,115 @@ const patchOf = (drafts: IdentifierDraft[]) => ({
     })),
   consents: {},
 });
+
+function InstructorComplianceSection({
+  orgSlug,
+  partyId,
+  canManage,
+}: {
+  orgSlug: string;
+  partyId: string;
+  canManage: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const baseId = useId();
+  const seasonYear = thisYear();
+  const key = orpc.directory.getInstructorCompliance.queryOptions({ input: { orgSlug, id: partyId, seasonYear } });
+  const { data } = useQuery(key);
+  const save = useMutation({
+    mutationFn: (patch: {
+      rasdRegistered: boolean;
+      collaborationAgreementStatus: "missing" | "pending_signature" | "signed";
+      trainingCardStatus: "not_due" | "to_issue" | "issued";
+      compensationDeclarationStatus: "missing" | "received";
+      notes: string | null;
+    }) =>
+      client.directory.updateInstructorCompliance({
+        orgSlug,
+        id: partyId,
+        seasonYear,
+        trainingCardMembershipId: data?.trainingCardMembershipId ?? null,
+        ...patch,
+      }),
+    onError: showError,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: key.queryKey });
+      toast.success(m.dir_compliance_saved());
+    },
+  });
+  if (!data) return null;
+  const update = (patch: Partial<typeof data>) =>
+    save.mutate({
+      rasdRegistered: patch.rasdRegistered ?? data.rasdRegistered,
+      collaborationAgreementStatus: patch.collaborationAgreementStatus ?? data.collaborationAgreementStatus,
+      trainingCardStatus: patch.trainingCardStatus ?? data.trainingCardStatus,
+      compensationDeclarationStatus: patch.compensationDeclarationStatus ?? data.compensationDeclarationStatus,
+      notes: patch.notes !== undefined ? patch.notes : data.notes,
+    });
+
+  return (
+    <Section title={`${m.dir_instructor_compliance()} (${seasonYear})`}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FieldLabel className="flex items-center gap-2">
+          <Checkbox
+            checked={data.rasdRegistered}
+            disabled={!canManage || save.isPending}
+            onCheckedChange={(checked) => update({ rasdRegistered: checked === true })}
+          />
+          {m.dir_compliance_rasd()}
+        </FieldLabel>
+        <div className="grid gap-1 text-sm">
+          <FieldLabel htmlFor={`${baseId}-agreement`} className="text-muted-foreground">
+            {m.dir_compliance_agreement()}
+          </FieldLabel>
+          <NativeSelect
+            id={`${baseId}-agreement`}
+            disabled={!canManage || save.isPending}
+            value={data.collaborationAgreementStatus}
+            onChange={(e) =>
+              update({
+                collaborationAgreementStatus: e.target.value as "missing" | "pending_signature" | "signed",
+              })
+            }
+          >
+            <NativeSelectOption value="missing">{m.dir_compliance_missing()}</NativeSelectOption>
+            <NativeSelectOption value="pending_signature">{m.dir_compliance_pending_signature()}</NativeSelectOption>
+            <NativeSelectOption value="signed">{m.dir_compliance_signed()}</NativeSelectOption>
+          </NativeSelect>
+        </div>
+        <div className="grid gap-1 text-sm">
+          <FieldLabel htmlFor={`${baseId}-training`} className="text-muted-foreground">
+            {m.dir_compliance_training_card()}
+          </FieldLabel>
+          <NativeSelect
+            id={`${baseId}-training`}
+            disabled={!canManage || save.isPending}
+            value={data.trainingCardStatus}
+            onChange={(e) => update({ trainingCardStatus: e.target.value as "not_due" | "to_issue" | "issued" })}
+          >
+            <NativeSelectOption value="not_due">{m.dir_compliance_not_due()}</NativeSelectOption>
+            <NativeSelectOption value="to_issue">{m.dir_compliance_to_issue()}</NativeSelectOption>
+            <NativeSelectOption value="issued">{m.dir_compliance_issued()}</NativeSelectOption>
+          </NativeSelect>
+        </div>
+        <div className="grid gap-1 text-sm">
+          <FieldLabel htmlFor={`${baseId}-declaration`} className="text-muted-foreground">
+            {m.dir_compliance_declaration()}
+          </FieldLabel>
+          <NativeSelect
+            id={`${baseId}-declaration`}
+            disabled={!canManage || save.isPending}
+            value={data.compensationDeclarationStatus}
+            onChange={(e) => update({ compensationDeclarationStatus: e.target.value as "missing" | "received" })}
+          >
+            <NativeSelectOption value="missing">{m.dir_compliance_missing()}</NativeSelectOption>
+            <NativeSelectOption value="received">{m.dir_compliance_received()}</NativeSelectOption>
+          </NativeSelect>
+        </div>
+      </div>
+    </Section>
+  );
+}
 
 function DocumentsForm({ orgSlug, profile, onDone }: { orgSlug: string; profile: Profile; onDone: () => void }) {
   const refresh = useRefreshBooks();

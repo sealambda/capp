@@ -29,6 +29,7 @@ export {
   courseVariantSchema,
   createCoursesService,
   instantiateCourseInput,
+  outingGrantSchema,
 } from "./courses.ts";
 export { createCrmService } from "./crm/service.ts";
 export {

@@ -50,6 +50,13 @@ export const sailingPrices2026: SeedPrice[] = [
     conditions: { role: "non_member" },
     grossAmountCents: 18300,
   },
+  {
+    tags: ["parcheggio"],
+    defaultAccountCode: "4220",
+    code: "PARCHEGGIO-2026",
+    name: "Parcheggio marina 2026",
+    grossAmountCents: 500,
+  },
 ];
 
 // Tags are free labels: what an instructor is reimbursed depends on the outing, not on the boat.

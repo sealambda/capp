@@ -19,8 +19,10 @@ export const crsCourseTemplates = sqliteTable(
     defaultPriceCode: text("default_price_code"),
     defaultAccountCode: text("default_account_code").notNull(),
     variantsJson: text("variants_json").notNull().default("[]"),
-    /** Outings that enrolling pays for in advance. */
+    /** Outings that enrolling pays for in advance (legacy sum kept synced with `outingGrantsJson`). */
     includedOutings: integer("included_outings").notNull().default(0),
+    /** Typed outing credit bundles granted on enrolment: `{ bucket, count, faceValueCents }[]`. */
+    outingGrantsJson: text("outing_grants_json").notNull().default("[]"),
     pricingTiersJson: text("pricing_tiers_json").notNull().default("[]"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
@@ -38,6 +40,12 @@ export const crsCourses = sqliteTable(
     organizationId: organizationId(),
     code: text("code").notNull(),
     name: text("name").notNull(),
+    /** `course` for standard courses; `project` for school groups, cruises or custom commercial events. */
+    kind: text("kind", { enum: ["course", "project"] })
+      .notNull()
+      .default("course"),
+    /** Optional beneficiary (school, company) for projects and group events. */
+    beneficiaryPartyId: text("beneficiary_party_id").references(() => dirParties.id, { onDelete: "set null" }),
     startDate: text("start_date"),
     templateId: text("template_id").references(() => crsCourseTemplates.id, { onDelete: "set null" }),
     defaultPriceCode: text("default_price_code"),
@@ -66,6 +74,8 @@ export const crsEnrollments = sqliteTable(
     variant: text("variant"),
     priceCents: integer("price_cents"),
     sourceOperationId: text("source_operation_id"),
+    /** Operation (e.g. a full refund) that revoked this enrolment, so voiding that refund restores it. */
+    revokedByOperationId: text("revoked_by_operation_id"),
     status: recordStatus(),
     createdAt: createdAt(),
   },
@@ -89,6 +99,16 @@ export const crsOutingCredits = sqliteTable(
       .references(() => dirParties.id),
     /** The course that granted them; none on an outing's own row. */
     courseId: text("course_id").references(() => crsCourses.id),
+    /** Enrolment that granted this bucket, when linked to a specific course purchase. */
+    enrollmentId: text("enrollment_id").references(() => crsEnrollments.id, { onDelete: "set null" }),
+    /** Credit bucket label (e.g. `nytec`, `clochard`, `vela`, `generic`). */
+    bucket: text("bucket").notNull().default("generic"),
+    /** Optional face value in cents per outing when converting used credits to a monetary charge. */
+    unitValueCents: integer("unit_value_cents"),
+    /** `grant`: added by course purchase; `use`: taken by an outing; `revoke`: removed by refund or switch. */
+    kind: text("kind", { enum: ["grant", "use", "revoke"] })
+      .notNull()
+      .default("grant"),
     quantity: integer("quantity").notNull(),
     sourceOperationId: text("source_operation_id"),
     status: recordStatus(),
@@ -97,5 +117,6 @@ export const crsOutingCredits = sqliteTable(
   (table) => [
     index("crs_outing_credits_organization_id_id_idx").on(table.organizationId, table.id),
     index("crs_outing_credits_organization_id_party_id_idx").on(table.organizationId, table.partyId),
+    index("crs_outing_credits_org_party_bucket_idx").on(table.organizationId, table.partyId, table.bucket),
   ],
 );

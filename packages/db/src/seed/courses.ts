@@ -49,7 +49,11 @@ export const sampleCourseTemplates = [
     name: "Patente nautica",
     defaultPriceCode: "PAT-2026-PRIMA",
     defaultAccountCode: "4020",
-    includedOutings: 4,
+    includedOutings: 5,
+    outingGrants: [
+      { bucket: "nytec", count: 4, faceValueCents: 5000 },
+      { bucket: "clochard", count: 1, faceValueCents: 7500 },
+    ],
     variants: [
       { code: "entro", name: "Seconda metà, entro 12 miglia", priceCode: "PAT-2026-ENTRO" },
       { code: "oltre", name: "Seconda metà, oltre 12 miglia", priceCode: "PAT-2026-OLTRE" },
@@ -61,6 +65,7 @@ export const sampleCourseTemplates = [
     defaultPriceCode: "VELA-BASE-2026",
     defaultAccountCode: "4030",
     includedOutings: 4,
+    outingGrants: [{ bucket: "vela", count: 4, faceValueCents: null }],
     variants: [],
   },
   {
@@ -69,6 +74,7 @@ export const sampleCourseTemplates = [
     defaultPriceCode: "VELA-PERF-2026",
     defaultAccountCode: "4030",
     includedOutings: 4,
+    outingGrants: [{ bucket: "vela", count: 4, faceValueCents: null }],
     variants: [],
   },
   {
@@ -76,6 +82,8 @@ export const sampleCourseTemplates = [
     name: "Corso vela avanzato",
     defaultPriceCode: "VELA-AVANZATO-2026-G1",
     defaultAccountCode: "4030",
+    includedOutings: 0,
+    outingGrants: [],
     variants: [
       { code: "giornate_1_3", name: "Giornate 1–3", priceCode: "VELA-AVANZATO-2026-G1" },
       { code: "dalla_4", name: "Dalla 4ª giornata", priceCode: "VELA-AVANZATO-2026-G4" },
@@ -86,6 +94,8 @@ export const sampleCourseTemplates = [
     name: "Corso spinnaker",
     defaultPriceCode: "VELA-SPINNAKER-2026",
     defaultAccountCode: "4030",
+    includedOutings: 0,
+    outingGrants: [],
     variants: [{ code: "istruttori", name: "Istruttori", priceCode: "VELA-SPINNAKER-2026-IST" }],
   },
 ];

@@ -255,7 +255,7 @@ export function createDirectoryService(deps: {
   actor: Actor;
   directory: PartyDirectoryPort & DirectoryAdminPort;
   repo: Pick<BookkeepingRepo, "listAccounts" | "sumPostingsByParty">;
-  courses: Pick<CoursesRepo, "listEnrollments" | "outingsLeft">;
+  courses: Pick<CoursesRepo, "listEnrollments" | "outingsLeft" | "outingBalances">;
   staff: StaffAccessPort;
   profile: OrgProfilePort;
   crm: CrmRepo;
@@ -464,6 +464,7 @@ export function createDirectoryService(deps: {
         memberships,
         enrollments,
         outingsLeft,
+        outingBalances,
         invitation,
         grants,
         certSnapshots,
@@ -477,6 +478,7 @@ export function createDirectoryService(deps: {
         directory.listMemberships(partyId),
         deps.courses.listEnrollments(partyId),
         deps.courses.outingsLeft([partyId]),
+        deps.courses.outingBalances([partyId]),
         pendingInvitation(partyId),
         directory.listPartyGrants(partyId),
         directory.listMedicalCertSnapshots(partyId),
@@ -502,6 +504,7 @@ export function createDirectoryService(deps: {
         medicalCert,
         enrollments,
         outingsLeft: outingsLeft[partyId] ?? 0,
+        outingBalances: outingBalances[partyId] ?? [],
         access: accessOf(party, invitation),
         grants,
       };
@@ -709,6 +712,54 @@ export function createDirectoryService(deps: {
       await cancelInvitations(partyId);
       if (login) await deps.staff.removeMember(login.id);
       if (party.userId) await directory.setPartyUser(partyId, null);
+    },
+
+    async getInstructorCompliance(partyId: string, seasonYear: number) {
+      const party = await requireParty(partyId);
+      authorize(actor, "bk:party_balances:read", ownedBy(party.userId));
+      return (
+        (await directory.getInstructorCompliance(partyId, seasonYear)) ?? {
+          id: null,
+          partyId,
+          seasonYear,
+          rasdRegistered: false,
+          rasdRegisteredAt: null,
+          collaborationAgreementStatus: "missing" as const,
+          collaborationAgreementSignedAt: null,
+          trainingCardStatus: "to_issue" as const,
+          trainingCardMembershipId: null,
+          compensationDeclarationStatus: "missing" as const,
+          notes: null,
+          updatedAt: null,
+        }
+      );
+    },
+
+    async listInstructorCompliance(seasonYear: number) {
+      authorize(actor, "directory:party:manage", organization);
+      return directory.listInstructorCompliance(seasonYear);
+    },
+
+    async updateInstructorCompliance(input: {
+      partyId: string;
+      seasonYear: number;
+      rasdRegistered: boolean;
+      collaborationAgreementStatus: "missing" | "pending_signature" | "signed";
+      trainingCardStatus: "not_due" | "to_issue" | "issued";
+      trainingCardMembershipId: string | null;
+      compensationDeclarationStatus: "missing" | "received";
+      notes: string | null;
+    }) {
+      authorize(actor, "directory:party:manage", organization);
+      await requireParty(input.partyId);
+      const current = await directory.getInstructorCompliance(input.partyId, input.seasonYear);
+      const now = Date.now();
+      return directory.upsertInstructorCompliance({
+        ...input,
+        rasdRegisteredAt: input.rasdRegistered ? (current?.rasdRegisteredAt ?? now) : null,
+        collaborationAgreementSignedAt:
+          input.collaborationAgreementStatus === "signed" ? (current?.collaborationAgreementSignedAt ?? now) : null,
+      });
     },
   };
 }

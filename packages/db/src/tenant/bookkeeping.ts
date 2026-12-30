@@ -31,7 +31,7 @@ type ReceiptValues = Tenantless<
 interface CommitPlan {
   operation: OperationValues & { id: string };
   promoteDraft: boolean;
-  entry: EntryValues & { id: string };
+  entry: (EntryValues & { id: string }) | null;
   postings: PostingValues[];
   openItems: OpenItemValues[];
   allocations: AllocationValues[];
@@ -44,7 +44,7 @@ interface VoidPlan {
   voidedByUserId: string;
   voidedAt: number;
   voidReason: string;
-  entry: EntryValues & { id: string; reversesEntryId: string };
+  entry: (EntryValues & { id: string; reversesEntryId: string }) | null;
   postings: PostingValues[];
 }
 
@@ -572,7 +572,7 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
               .update(bkOperations)
               .set({
                 status: "posted",
-                journalEntryId: entry.id,
+                journalEntryId: entry?.id ?? null,
                 postedByUserId: operation.postedByUserId,
                 postedAt,
                 priceSnapshotJson: operation.priceSnapshotJson,
@@ -581,7 +581,7 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
               })
               .where(and(tenant(bkOperations), eq(bkOperations.id, operation.id), eq(bkOperations.status, "draft")))
           : db.insert(bkOperations).values({ ...operation, organizationId }),
-        ...postEntry(entry, operation.id, plan.postings, postedAt),
+        ...(entry ? postEntry(entry, operation.id, plan.postings, postedAt) : []),
         ...plan.openItems.map((item) =>
           db.insert(bkOpenItems).values({ ...item, organizationId, sourceOperationId: operation.id }),
         ),
@@ -606,12 +606,12 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
     async voidOperation(plan: VoidPlan) {
       const id = plan.operationId;
       await batch([
-        ...postEntry(plan.entry, id, plan.postings, plan.voidedAt),
+        ...(plan.entry ? postEntry(plan.entry, id, plan.postings, plan.voidedAt) : []),
         db
           .update(bkOperations)
           .set({
             status: "voided",
-            reversalEntryId: plan.entry.id,
+            reversalEntryId: plan.entry?.id ?? null,
             voidedByUserId: plan.voidedByUserId,
             voidedAt: plan.voidedAt,
             voidReason: plan.voidReason,
@@ -741,6 +741,9 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
           description: bkOpenItems.description,
           originalAmountCents: bkOpenItems.originalAmountCents,
           categorySplitsJson: bkOpenItems.categorySplitsJson,
+          invoiceStatus: bkOpenItems.invoiceStatus,
+          invoiceNumber: bkOpenItems.invoiceNumber,
+          invoicedAt: bkOpenItems.invoicedAt,
           status: bkOpenItems.status,
           allocatedCents: sql<number>`coalesce((select sum(a.amount_cents) from bk_allocations a where a.open_item_id = bk_open_items.id and a.status = 'active' and a.allocation_date <= ${asOf}), 0)`,
         })
@@ -768,6 +771,9 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
           description: bkOpenItems.description,
           originalAmountCents: bkOpenItems.originalAmountCents,
           categorySplitsJson: bkOpenItems.categorySplitsJson,
+          invoiceStatus: bkOpenItems.invoiceStatus,
+          invoiceNumber: bkOpenItems.invoiceNumber,
+          invoicedAt: bkOpenItems.invoicedAt,
           status: bkOpenItems.status,
           allocatedCents: allocated,
         })
@@ -780,6 +786,53 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
             filter.includeSettled ? ne(bkOpenItems.status, "voided") : inArray(bkOpenItems.status, ["open", "partial"]),
           ),
         )
+        .orderBy(bkOpenItems.itemDate, bkOpenItems.id),
+
+    /** Records an externally issued invoice number on a receivable open item without touching posted entries. */
+    setOpenItemInvoice: async (openItemId: string, invoice: { invoiceNumber: string; invoicedAt: number }) => {
+      const row = await db
+        .update(bkOpenItems)
+        .set({
+          invoiceStatus: "issued",
+          invoiceNumber: invoice.invoiceNumber,
+          invoicedAt: invoice.invoicedAt,
+        })
+        .where(
+          and(
+            tenant(bkOpenItems),
+            eq(bkOpenItems.id, openItemId),
+            eq(bkOpenItems.direction, "receivable"),
+            ne(bkOpenItems.status, "voided"),
+          ),
+        )
+        .returning({ id: bkOpenItems.id })
+        .get();
+      return row !== undefined;
+    },
+
+    /** Receivable open items waiting for an external invoice number. */
+    listPendingInvoices: () =>
+      db
+        .select({
+          id: bkOpenItems.id,
+          direction: bkOpenItems.direction,
+          partyId: bkOpenItems.partyId,
+          controlAccountId: bkOpenItems.controlAccountId,
+          sourceOperationId: bkOpenItems.sourceOperationId,
+          sourcePostingId: bkOpenItems.sourcePostingId,
+          itemDate: bkOpenItems.itemDate,
+          dueDate: bkOpenItems.dueDate,
+          description: bkOpenItems.description,
+          originalAmountCents: bkOpenItems.originalAmountCents,
+          categorySplitsJson: bkOpenItems.categorySplitsJson,
+          invoiceStatus: bkOpenItems.invoiceStatus,
+          invoiceNumber: bkOpenItems.invoiceNumber,
+          invoicedAt: bkOpenItems.invoicedAt,
+          status: bkOpenItems.status,
+          allocatedCents: allocated,
+        })
+        .from(bkOpenItems)
+        .where(and(tenant(bkOpenItems), eq(bkOpenItems.invoiceStatus, "pending"), ne(bkOpenItems.status, "voided")))
         .orderBy(bkOpenItems.itemDate, bkOpenItems.id),
 
     /** Chronological postings on liquid accounts (cash, bank, POS) for the Prima Nota cash export. */

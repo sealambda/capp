@@ -328,6 +328,18 @@ function FieldInput({
             );
             break;
           case "text":
+            if (name === "creditBucket") {
+              control = (
+                <CreditBucketField
+                  orgSlug={orgSlug}
+                  label={label}
+                  partyId={values.party as string | undefined}
+                  value={value as string | undefined}
+                  onChange={set}
+                />
+              );
+              break;
+            }
             control = (
               <TextInput
                 label={label}
@@ -453,6 +465,38 @@ function FieldInput({
         );
       }}
     </form.Field>
+  );
+}
+
+/** Picker for a participant's available outing credit buckets (`nytec`, `clochard`, `vela`, ...). */
+function CreditBucketField({
+  orgSlug,
+  label,
+  partyId,
+  value,
+  onChange,
+}: {
+  orgSlug: string;
+  label: string;
+  partyId: string | undefined;
+  value: string | undefined;
+  onChange: (bucket: string | undefined) => void;
+}) {
+  const { data: balances } = useQuery({
+    ...orpc.courses.outingBalances.queryOptions({
+      input: { orgSlug, partyIds: partyId ? [partyId] : [] },
+    }),
+    enabled: Boolean(partyId),
+  });
+  const available = (partyId ? (balances?.[partyId] ?? []) : []).filter((entry) => entry.remaining > 0);
+  if (!partyId || (available.length === 0 && !value)) return null;
+  const options = [
+    { value: "", label: m.bk_credit_pay_outing() },
+    ...available.map((entry) => ({ value: entry.bucket, label: `${entry.bucket} (${entry.remaining})` })),
+    ...(value && !available.some((entry) => entry.bucket === value) ? [{ value, label: value }] : []),
+  ];
+  return (
+    <Choice label={label} value={value ?? ""} options={options} onChange={(next) => onChange(next || undefined)} />
   );
 }
 

@@ -143,12 +143,23 @@ export const createMembershipServicesForOrg = (deps: {
 }) => {
   const profile = { getProfile: async () => parseOrgProfile(await deps.tenantDb.organization()) };
   const locale = getLocale();
+  const bookkeeping = createBookkeepingService({
+    actor: deps.actor,
+    repo: deps.tenantDb.bookkeeping,
+    directory: deps.tenantDb.directory,
+    fleet: deps.tenantDb.fleet,
+    courses: deps.tenantDb.courses,
+    profile,
+    cardTypes: deps.tenantDb.membership,
+    newId,
+  });
   const membership = createMembershipService({
     actor: deps.actor,
     repo: deps.tenantDb.membership,
     directory: deps.tenantDb.directory,
     storage: deps.tenantStorage,
     profile,
+    submit: bookkeeping.submit,
     email: deps.email,
     waitUntil: deps.waitUntil,
     appUrl: deps.appUrl,

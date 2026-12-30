@@ -4,7 +4,7 @@ import type { Price } from "~/lib/courses.ts";
 
 export type PriceUse = keyof typeof PRICE_USES;
 
-export const priceUse = (use: string): { tag: string; condition?: "cardType" | "headcount" | "role" } =>
+export const priceUse = (use: string): { tag: string; condition?: "cardType" | "federation" | "headcount" | "role" } =>
   PRICE_USES[use as PriceUse] ?? { tag: use };
 
 /** What a price is for, by its tag; `undefined` for one only the club knows the use of. */

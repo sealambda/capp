@@ -105,7 +105,7 @@ test("an override replaces the list price for that participant only", () => {
   expect(compiled.openItems.slice(0, 2).map((item) => item.originalAmountCents)).toEqual([2000, 7500]);
 });
 
-test("membership: composable cards split federation shares, and paying on the spot issues a multi-line receipt", () => {
+test("membership: composable cards charge full fee to 4010 (federation debt accrues at issuance), and paying on the spot issues a multi-line receipt", () => {
   const compiled = createLedger().post("membership", {
     member: "pty_anna",
     date,
@@ -120,16 +120,12 @@ test("membership: composable cards split federation shares, and paying on the sp
     ["1200", 2000],
     ["4010", -2000],
     ["1200", 3000],
-    ["4010", -1800],
-    ["2040", -1200],
+    ["4010", -3000],
     ["1200", 3000],
-    ["4010", -700],
-    ["2040", -2300],
+    ["4010", -3000],
     ["1010", 8000],
     ["1200", -8000],
   ]);
-  expect(compiled.postings[4]?.partyId).toBe("pty_uisp");
-  expect(compiled.postings[7]?.partyId).toBe("pty_fiv");
   expect(compiled.receipt).toEqual({
     beneficiaryPartyId: "pty_anna",
     method: "bank_transfer",
@@ -542,6 +538,35 @@ const scenarios: [recipeId: string, input: Record<string, unknown>, expected: (s
       ["3000", 3500],
       ["2040", -1200],
       ["3000", 1200],
+    ],
+  ],
+  [
+    "issue_federation_card",
+    {
+      party: "pty_anna",
+      federation: "pty_uisp",
+      date,
+      membershipId: "mem_1",
+      issuancePrice: "EMISSIONE-UISP-D-2026",
+      externalCardNumber: "UISP-D-99",
+    },
+    [
+      ["5030", 2000],
+      ["2040", -2000],
+    ],
+  ],
+  [
+    "outing_grant_adjustment",
+    {
+      party: "pty_anna",
+      date,
+      course: "crs_patente",
+      removals: [{ bucket: "nytec", revokeUnusedCount: 2, convertUsedCount: 2, unitValueCents: 5000 }],
+      reason: "Cambio a patente solo motore",
+    },
+    [
+      ["1200", 10_000],
+      ["4030", -10_000],
     ],
   ],
 ];
@@ -995,15 +1020,24 @@ test("a course paid in two halves: the same first one for everyone, then the one
   const first = enrol({});
   expect(first.openItems.map((item) => item.originalAmountCents)).toEqual([45_000]);
   // Each asks for the outings: whether they were already granted is for the database to say.
-  expect(first.effects).toMatchObject([{ type: "enrollment", variant: null, includedOutings: 4 }]);
+  expect(first.effects).toMatchObject([
+    {
+      type: "enrollment",
+      variant: null,
+      outingGrants: [
+        { bucket: "nytec", count: 4, faceValueCents: 5000 },
+        { bucket: "clochard", count: 1, faceValueCents: 7500 },
+      ],
+    },
+  ]);
   expect(enrol({ variant: "entro" }).openItems.map((item) => item.originalAmountCents)).toEqual([25_000]);
   expect(enrol({ variant: "oltre" }).openItems.map((item) => item.originalAmountCents)).toEqual([55_000]);
 });
 
 test("outing: whoever comes on an included one is aboard for the price of the others, and owes nothing", () => {
   const participants = [
-    { party: "pty_anna", included: true },
-    { party: "pty_bruno", included: false, paidCash: false },
+    { party: "pty_anna", creditBucket: "nytec" },
+    { party: "pty_bruno", paidCash: false },
   ];
   const compiled = createLedger().post("outing", { ...outing, participants });
   expect(legs(compiled.postings)).toEqual([
@@ -1014,12 +1048,89 @@ test("outing: whoever comes on an included one is aboard for the price of the ot
     ["2010", -4000],
   ]);
   expect(compiled.effects).toMatchObject([
-    { type: "boat_log", participantPartyIds: ["pty_anna", "pty_bruno"], includedPartyIds: ["pty_anna"] },
+    {
+      type: "boat_log",
+      participantPartyIds: ["pty_anna", "pty_bruno"],
+      creditUses: [{ partyId: "pty_anna", bucket: "nytec" }],
+    },
   ]);
   expect(compiled.summary.values).toMatchObject({ participants: 2, included: 1 });
   expect(() =>
-    createLedger().post("outing", { ...outing, participants: [{ ...participants[0], paidCash: true }] }),
+    createLedger().post("outing", {
+      ...outing,
+      participants: [{ party: "pty_anna", creditBucket: "nytec", overrideAmount: 1000 }],
+    }),
   ).toThrow(ValidationError);
+});
+
+test("outing: member-only parking charges 1200/4220 without VAT and rejects non-members", () => {
+  const compiled = createLedger().post("outing", {
+    ...outing,
+    participants: [{ party: "pty_anna", creditBucket: "nytec", parked: true }],
+  });
+  expect(legs(compiled.postings)).toEqual([
+    ["1200", 500],
+    ["4220", -500],
+    ["5010", 4000],
+    ["2010", -4000],
+  ]);
+  expect(compiled.effects).toMatchObject([
+    { type: "boat_log", parkedPartyIds: ["pty_anna"], creditUses: [{ partyId: "pty_anna", bucket: "nytec" }] },
+  ]);
+  expect(() =>
+    createLedger().post("outing", { ...outing, participants: [{ party: "pty_carla", parked: true }] }),
+  ).toThrow(ValidationError);
+});
+
+test("outing_grant_adjustment: revoking only unused credits emits zero postings and adjustment effects", () => {
+  const compiled = createLedger().post("outing_grant_adjustment", {
+    party: "pty_anna",
+    date,
+    course: "crs_patente",
+    removals: [{ bucket: "nytec", revokeUnusedCount: 4, convertUsedCount: 0 }],
+    reason: "Passaggio a patente solo motore prima delle uscite",
+  });
+  expect(compiled.postings).toEqual([]);
+  expect(compiled.effects).toEqual([
+    {
+      type: "outing_credit_adjustment",
+      partyId: "pty_anna",
+      courseId: "crs_patente",
+      enrollmentId: null,
+      bucket: "nytec",
+      count: 4,
+    },
+  ]);
+});
+
+test("member_refund: supports optional course dimension, enrollment cancellation and credit revocation", () => {
+  const compiled = createLedger().post("member_refund", {
+    party: "pty_anna",
+    date,
+    incomeAccountCode: "4020",
+    amountCents: 20_000,
+    course: "crs_patente",
+    enrollmentId: "enr_1",
+    cancelEnrollment: true,
+    creditRevocations: [{ bucket: "nytec", count: 2, course: "crs_patente", enrollmentId: "enr_1" }],
+    refundNow: false,
+    reason: "Rinuncia parziale corso",
+  });
+  expect(legs(compiled.postings)).toEqual([
+    ["4020", 20_000],
+    ["1200", -20_000],
+  ]);
+  expect(compiled.effects).toEqual([
+    { type: "cancel_enrollment", enrollmentId: "enr_1", partyId: "pty_anna" },
+    {
+      type: "outing_credit_adjustment",
+      partyId: "pty_anna",
+      courseId: "crs_patente",
+      enrollmentId: "enr_1",
+      bucket: "nytec",
+      count: 2,
+    },
+  ]);
 });
 
 test("outing: zero students allowed (team building) with instructor fee override", () => {

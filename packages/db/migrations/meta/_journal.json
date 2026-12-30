@@ -43,6 +43,13 @@
       "when": 1798402382204,
       "tag": "0005_certificate_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798577820622,
+      "tag": "0006_bent_microchip",
+      "breakpoints": true
     }
   ]
 }

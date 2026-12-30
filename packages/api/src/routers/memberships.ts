@@ -100,11 +100,20 @@ export const membershipsRouter = {
 
   markCardIssued: membershipAdmin
     .route({ method: "POST", path: "/orgs/{orgSlug}/memberships/cards/{membershipId}/issue", tags })
-    .input(orgInput.extend({ membershipId: id, externalCardNumber: z.string().trim().min(1).max(80) }))
+    .input(
+      orgInput.extend({
+        membershipId: id,
+        externalCardNumber: z.string().trim().min(1).max(80),
+        issuancePriceCode: z.string().trim().min(1).max(64).optional(),
+        date: z.iso.date().optional(),
+      }),
+    )
     .handler(({ context, input }) =>
       context.membership.markCardIssued({
         membershipId: input.membershipId,
         externalCardNumber: input.externalCardNumber,
+        issuancePriceCode: input.issuancePriceCode,
+        date: input.date,
       }),
     ),
 

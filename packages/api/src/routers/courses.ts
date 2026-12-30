@@ -12,6 +12,32 @@ import { createServices } from "./services.ts";
 const tags = ["Courses"];
 const path = "/orgs/{orgSlug}/courses";
 
+const outingGrantOutput = z.object({
+  bucket: z.string(),
+  count: z.number().int(),
+  faceValueCents: z.number().int().nullable(),
+});
+
+const outingBucketBalanceOutput = z.object({
+  bucket: z.string(),
+  granted: z.number().int(),
+  used: z.number().int(),
+  revoked: z.number().int(),
+  remaining: z.number().int(),
+  grants: z.array(
+    z.object({
+      courseId: z.string().nullable(),
+      courseName: z.string().nullable(),
+      enrollmentId: z.string().nullable(),
+      granted: z.number().int(),
+      used: z.number().int(),
+      revoked: z.number().int(),
+      remaining: z.number().int(),
+      unitValueCents: z.number().int().nullable(),
+    }),
+  ),
+});
+
 const templateOutput = z.object({
   id: z.string(),
   code: z.string(),
@@ -20,6 +46,7 @@ const templateOutput = z.object({
   defaultAccountCode: z.string(),
   variants: z.array(courseVariantSchema),
   includedOutings: z.number().int(),
+  outingGrants: z.array(outingGrantOutput),
   active: z.boolean(),
 });
 
@@ -27,6 +54,8 @@ const courseOutput = z.object({
   id: z.string(),
   code: z.string(),
   name: z.string(),
+  kind: z.enum(["course", "project"]),
+  beneficiaryPartyId: z.string().nullable(),
   startDate: z.string().nullable(),
   active: z.boolean(),
   templateId: z.string().nullable(),
@@ -38,6 +67,7 @@ const courseOutput = z.object({
   defaultAccountCode: z.string().nullable(),
   variants: z.array(courseVariantSchema),
   includedOutings: z.number().int(),
+  outingGrants: z.array(outingGrantOutput),
   participantCount: z.number().int(),
 });
 
@@ -81,6 +111,13 @@ export const coursesRouter = {
     .input(orgInput.extend({ partyId: z.string().min(1).max(64) }))
     .output(z.number().int())
     .handler(({ context, input }) => context.courses.outingsLeft(input.partyId)),
+
+  /** Typed outing credit balances for one or more parties. */
+  outingBalances: courses
+    .route({ method: "POST", path: `${path}/outing-balances`, tags })
+    .input(orgInput.extend({ partyIds: z.array(z.string().min(1).max(64)).max(100) }))
+    .output(z.record(z.string(), z.array(outingBucketBalanceOutput)))
+    .handler(({ context, input }) => context.courses.outingBalances(input.partyIds)),
 
   /** Every course instance, past ones included. */
   listCourses: courses

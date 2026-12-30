@@ -7,6 +7,7 @@ import type {
   OperationRow,
   OperationStatus,
   OrgBookkeepingProfile,
+  OutingGrant,
   PostingView,
   PriceRow,
   ReceiptRow,
@@ -76,16 +77,40 @@ export interface CourseVariant {
   priceCode: string | null;
 }
 
-/** A course instance as the ledger knows it: name, optional template defaults, variants, and account. */
+/** A course instance (or school/group project) as the ledger knows it. */
 export interface CourseRef extends ActivityRef {
+  kind: "course" | "project";
+  beneficiaryPartyId: string | null;
   startDate: string | null;
   templateId: string | null;
   defaultPriceCode: string | null;
   defaultPriceCents: number | null;
   defaultAccountCode: string | null;
   variants: CourseVariant[];
-  /** Outings that enrolling pays for in advance, granted once per person. */
+  /** Legacy sum kept synced with `outingGrants`. */
   includedOutings: number;
+  /** Outing credit bundles granted once per person when enrolling. */
+  outingGrants: OutingGrant[];
+}
+
+interface OutingCreditGrantView {
+  courseId: string | null;
+  courseName: string | null;
+  enrollmentId: string | null;
+  granted: number;
+  used: number;
+  revoked: number;
+  remaining: number;
+  unitValueCents: number | null;
+}
+
+export interface OutingBucketBalance {
+  bucket: string;
+  granted: number;
+  used: number;
+  revoked: number;
+  remaining: number;
+  grants: OutingCreditGrantView[];
 }
 
 interface CourseEnrollment {
@@ -107,6 +132,8 @@ export interface CoursesPort {
   listEnrollments(partyId: string): Promise<CourseEnrollment[]>;
   /** Outings paid for in advance and not used yet, by party id; whoever never had any is left out. */
   outingsLeft(partyIds: string[]): Promise<Record<string, number>>;
+  /** Typed outing credit balances per party id. */
+  outingBalances(partyIds: string[]): Promise<Record<string, OutingBucketBalance[]>>;
 }
 
 /** The dimensions every books view can be narrowed by. */
@@ -260,6 +287,10 @@ export interface BookkeepingRepo {
   }): Promise<OpenItemView[]>;
   /** Open items as they stood at the end of `asOf`, with what was allocated by then. */
   listOpenItemsAsOf(asOf: string): Promise<OpenItemView[]>;
+  /** Records an external invoice number on a non-voided receivable open item. */
+  setOpenItemInvoice(openItemId: string, invoice: { invoiceNumber: string; invoicedAt: number }): Promise<boolean>;
+  /** Receivable open items awaiting an external invoice number. */
+  listPendingInvoices(): Promise<OpenItemView[]>;
   /** Chronological postings on liquid accounts for the Prima Nota cash export. */
   listCashMovements(
     from: string,

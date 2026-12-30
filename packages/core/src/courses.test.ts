@@ -49,6 +49,8 @@ function memoryCoursesRepo(): CoursesRepo {
         id: id ?? `crs_${courses.length + 1}`,
         code: values.code,
         name: values.name,
+        kind: values.kind,
+        beneficiaryPartyId: values.beneficiaryPartyId,
         startDate: values.startDate,
         active: values.active,
         templateId: values.templateId,
@@ -60,6 +62,7 @@ function memoryCoursesRepo(): CoursesRepo {
         defaultAccountCode: tpl?.defaultAccountCode ?? null,
         variants: tpl?.variants ?? [],
         includedOutings: tpl?.includedOutings ?? 0,
+        outingGrants: tpl?.outingGrants ?? [],
         participantCount: 0,
       };
       if (id) {
@@ -75,6 +78,8 @@ function memoryCoursesRepo(): CoursesRepo {
         id: courseId,
         code: values.code,
         name: values.name,
+        kind: values.kind,
+        beneficiaryPartyId: values.beneficiaryPartyId,
         startDate: values.startDate,
         active: values.active,
         templateId: values.templateId,
@@ -86,6 +91,7 @@ function memoryCoursesRepo(): CoursesRepo {
         defaultAccountCode: tpl?.defaultAccountCode ?? null,
         variants: tpl?.variants ?? [],
         includedOutings: tpl?.includedOutings ?? 0,
+        outingGrants: tpl?.outingGrants ?? [],
         participantCount: participants.length,
       };
       courses.push(created);
@@ -144,6 +150,7 @@ function memoryCoursesRepo(): CoursesRepo {
           sourceOperationId: e.sourceOperationId,
         })),
     outingsLeft: async () => ({}),
+    outingBalances: async () => ({}),
     // Helper hook for testing billed refusal:
     __markBilled: (enrollmentId: string) => {
       const found = enrollments.find((e) => e.id === enrollmentId);
@@ -176,6 +183,7 @@ describe("courses service", () => {
         { code: "lead", name: "Lead climbing", priceCode: "CLIMB-LEAD" },
       ],
       includedOutings: 0,
+      outingGrants: [],
       active: true,
     });
     expect(template.variants).toHaveLength(2);
@@ -188,6 +196,7 @@ describe("courses service", () => {
         defaultAccountCode: "4030",
         variants: [],
         includedOutings: 0,
+        outingGrants: [],
         active: true,
       }),
     ).rejects.toThrow(ConflictError);
@@ -198,6 +207,8 @@ describe("courses service", () => {
         templateId: template.id,
         code: "CLIMB-BAD",
         name: "Bad variant",
+        kind: "course",
+        beneficiaryPartyId: null,
         startDate: "2026-10-01",
         defaultPriceCode: null,
         defaultPriceCents: null,
@@ -209,6 +220,8 @@ describe("courses service", () => {
       templateId: template.id,
       code: "CLIMB-2026-10",
       name: "Climbing October 2026",
+      kind: "course",
+      beneficiaryPartyId: null,
       startDate: "2026-10-01",
       defaultPriceCode: null,
       defaultPriceCents: null,

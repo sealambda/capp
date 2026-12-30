@@ -3,10 +3,19 @@ import type { Db } from "../index.ts";
 import { crsCourses, crsCourseTemplates, crsEnrollments, crsOutingCredits, dirParties } from "../schema.ts";
 
 type Variant = { code: string; name: string; priceCode: string | null };
+type OutingGrant = { bucket: string; count: number; faceValueCents: number | null };
 
 type CourseValues = Pick<
   typeof crsCourses.$inferSelect,
-  "code" | "name" | "startDate" | "active" | "templateId" | "defaultPriceCode" | "defaultPriceCents"
+  | "code"
+  | "name"
+  | "kind"
+  | "beneficiaryPartyId"
+  | "startDate"
+  | "active"
+  | "templateId"
+  | "defaultPriceCode"
+  | "defaultPriceCents"
 >;
 type TemplateInput = {
   id?: string | undefined;
@@ -15,7 +24,7 @@ type TemplateInput = {
   defaultPriceCode: string | null;
   defaultAccountCode: string;
   variants: Variant[];
-  includedOutings: number;
+  outingGrants: OutingGrant[];
   active: boolean;
 };
 
@@ -42,6 +51,7 @@ const templateColumns = {
   defaultAccountCode: crsCourseTemplates.defaultAccountCode,
   variantsJson: crsCourseTemplates.variantsJson,
   includedOutings: crsCourseTemplates.includedOutings,
+  outingGrantsJson: crsCourseTemplates.outingGrantsJson,
   active: crsCourseTemplates.active,
 };
 
@@ -53,19 +63,33 @@ type TemplateRow = {
   defaultAccountCode: string;
   variantsJson: string;
   includedOutings: number;
+  outingGrantsJson: string;
   active: boolean;
 };
 
-const toTemplateView = (row: TemplateRow) => ({
-  id: row.id,
-  code: row.code,
-  name: row.name,
-  defaultPriceCode: row.defaultPriceCode,
-  defaultAccountCode: row.defaultAccountCode,
-  variants: parseArray<Variant>(row.variantsJson),
-  includedOutings: row.includedOutings,
-  active: row.active,
-});
+const grantsOf = (
+  outingGrantsJson: string | null | undefined,
+  includedOutings: number | null | undefined,
+): OutingGrant[] => {
+  const parsed = parseArray<OutingGrant>(outingGrantsJson);
+  if (parsed.length > 0) return parsed;
+  return (includedOutings ?? 0) > 0 ? [{ bucket: "generic", count: includedOutings ?? 0, faceValueCents: null }] : [];
+};
+
+const toTemplateView = (row: TemplateRow) => {
+  const outingGrants = grantsOf(row.outingGrantsJson, row.includedOutings);
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    defaultPriceCode: row.defaultPriceCode,
+    defaultAccountCode: row.defaultAccountCode,
+    variants: parseArray<Variant>(row.variantsJson),
+    includedOutings: outingGrants.reduce((total, grant) => total + grant.count, 0),
+    outingGrants,
+    active: row.active,
+  };
+};
 
 /** People, not enrolments: a course paid in two halves is two of those. */
 const participantCount = sql<number>`(select count(distinct e.party_id) from crs_enrollments e where e.organization_id = ${crsCourses.organizationId} and e.course_id = crs_courses.id and e.status = 'active')`;
@@ -74,6 +98,8 @@ const courseJoinColumns = {
   id: crsCourses.id,
   code: crsCourses.code,
   name: crsCourses.name,
+  kind: crsCourses.kind,
+  beneficiaryPartyId: crsCourses.beneficiaryPartyId,
   startDate: crsCourses.startDate,
   active: crsCourses.active,
   templateId: crsCourses.templateId,
@@ -85,6 +111,7 @@ const courseJoinColumns = {
   templateAccountCode: crsCourseTemplates.defaultAccountCode,
   templateVariantsJson: crsCourseTemplates.variantsJson,
   templateIncludedOutings: crsCourseTemplates.includedOutings,
+  templateOutingGrantsJson: crsCourseTemplates.outingGrantsJson,
   participantCount,
 };
 
@@ -92,6 +119,8 @@ type JoinedCourseRow = {
   id: string;
   code: string;
   name: string;
+  kind: "course" | "project";
+  beneficiaryPartyId: string | null;
   startDate: string | null;
   active: boolean;
   templateId: string | null;
@@ -103,26 +132,33 @@ type JoinedCourseRow = {
   templateAccountCode: string | null;
   templateVariantsJson: string | null;
   templateIncludedOutings: number | null;
+  templateOutingGrantsJson: string | null;
   participantCount: number;
 };
 
-const toCourseView = (row: JoinedCourseRow) => ({
-  id: row.id,
-  code: row.code,
-  name: row.name,
-  startDate: row.startDate,
-  active: row.active,
-  templateId: row.templateId,
-  templateCode: row.templateCode,
-  templateName: row.templateName,
-  defaultPriceCode: row.instancePriceCode ?? row.templatePriceCode ?? null,
-  instancePriceCode: row.instancePriceCode,
-  defaultPriceCents: row.defaultPriceCents,
-  defaultAccountCode: row.templateAccountCode ?? null,
-  variants: parseArray<Variant>(row.templateVariantsJson),
-  includedOutings: row.templateIncludedOutings ?? 0,
-  participantCount: Number(row.participantCount ?? 0),
-});
+const toCourseView = (row: JoinedCourseRow) => {
+  const outingGrants = grantsOf(row.templateOutingGrantsJson, row.templateIncludedOutings);
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    kind: row.kind,
+    beneficiaryPartyId: row.beneficiaryPartyId,
+    startDate: row.startDate,
+    active: row.active,
+    templateId: row.templateId,
+    templateCode: row.templateCode,
+    templateName: row.templateName,
+    defaultPriceCode: row.instancePriceCode ?? row.templatePriceCode ?? null,
+    instancePriceCode: row.instancePriceCode,
+    defaultPriceCents: row.defaultPriceCents,
+    defaultAccountCode: row.templateAccountCode ?? null,
+    variants: parseArray<Variant>(row.templateVariantsJson),
+    includedOutings: outingGrants.reduce((total, grant) => total + grant.count, 0),
+    outingGrants,
+    participantCount: Number(row.participantCount ?? 0),
+  };
+};
 
 /** Tenant-scoped course template, instance, and enrollment queries. Implements `CoursesRepo`. */
 export function createCoursesRepo(db: Db, organizationId: string) {
@@ -161,8 +197,14 @@ export function createCoursesRepo(db: Db, organizationId: string) {
       return row ? toTemplateView(row) : null;
     },
 
-    saveTemplate: async ({ id, variants, ...rest }: TemplateInput) => {
-      const values = { ...rest, variantsJson: JSON.stringify(variants) };
+    saveTemplate: async ({ id, variants, outingGrants, ...rest }: TemplateInput) => {
+      const normalized = outingGrants.filter((grant) => grant.count > 0);
+      const values = {
+        ...rest,
+        variantsJson: JSON.stringify(variants),
+        outingGrantsJson: JSON.stringify(normalized),
+        includedOutings: normalized.reduce((total, grant) => total + grant.count, 0),
+      };
       const row = id
         ? await db
             .update(crsCourseTemplates)
@@ -299,6 +341,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
               variant: sql<string | null>`${input.variant}`.as("variant"),
               priceCents: sql<number | null>`${input.priceCents}`.as("price_cents"),
               sourceOperationId: sql<string | null>`null`.as("source_operation_id"),
+              revokedByOperationId: sql<string | null>`null`.as("revoked_by_operation_id"),
               status: sql<"active">`'active'`.as("status"),
               createdAt: sql<number>`${Date.now()}`.as("created_at"),
             })
@@ -329,6 +372,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
 
     /** How many outings paid for in advance each of these people has left; whoever never had any is left out. */
     outingsLeft: async (partyIds: string[]) => {
+      if (partyIds.length === 0) return {};
       const rows = await db
         .select({ partyId: crsOutingCredits.partyId, left: sql<number>`sum(${crsOutingCredits.quantity})` })
         .from(crsOutingCredits)
@@ -341,6 +385,125 @@ export function createCoursesRepo(db: Db, organizationId: string) {
         )
         .groupBy(crsOutingCredits.partyId);
       return Object.fromEntries(rows.map((row) => [row.partyId, Number(row.left)]));
+    },
+
+    /** Per-party active outing credit buckets, tracking granted, used, revoked and remaining counts. */
+    outingBalances: async (partyIds: string[]) => {
+      if (partyIds.length === 0) return {};
+      const rows = await db
+        .select({
+          id: crsOutingCredits.id,
+          partyId: crsOutingCredits.partyId,
+          courseId: crsOutingCredits.courseId,
+          enrollmentId: crsOutingCredits.enrollmentId,
+          bucket: crsOutingCredits.bucket,
+          unitValueCents: crsOutingCredits.unitValueCents,
+          kind: crsOutingCredits.kind,
+          quantity: crsOutingCredits.quantity,
+          createdAt: crsOutingCredits.createdAt,
+        })
+        .from(crsOutingCredits)
+        .where(
+          and(
+            eq(crsOutingCredits.organizationId, organizationId),
+            inArray(crsOutingCredits.partyId, partyIds),
+            eq(crsOutingCredits.status, "active"),
+          ),
+        )
+        .orderBy(crsOutingCredits.createdAt, crsOutingCredits.id);
+
+      const courseIds = [...new Set(rows.flatMap((row) => (row.courseId ? [row.courseId] : [])))];
+      const courseNames =
+        courseIds.length > 0
+          ? new Map(
+              (
+                await db
+                  .select({ id: crsCourses.id, name: crsCourses.name })
+                  .from(crsCourses)
+                  .where(and(inCourses, inArray(crsCourses.id, courseIds)))
+              ).map((c) => [c.id, c.name]),
+            )
+          : new Map<string, string>();
+
+      const byParty = new Map<
+        string,
+        Map<
+          string,
+          {
+            bucket: string;
+            granted: number;
+            used: number;
+            revoked: number;
+            remaining: number;
+            grants: {
+              courseId: string | null;
+              courseName: string | null;
+              enrollmentId: string | null;
+              granted: number;
+              used: number;
+              revoked: number;
+              remaining: number;
+              unitValueCents: number | null;
+            }[];
+          }
+        >
+      >();
+
+      for (const row of rows) {
+        let partyBuckets = byParty.get(row.partyId);
+        if (!partyBuckets) {
+          partyBuckets = new Map();
+          byParty.set(row.partyId, partyBuckets);
+        }
+        let state = partyBuckets.get(row.bucket);
+        if (!state) {
+          state = { bucket: row.bucket, granted: 0, used: 0, revoked: 0, remaining: 0, grants: [] };
+          partyBuckets.set(row.bucket, state);
+        }
+        state.remaining += row.quantity;
+        if (row.kind === "grant") {
+          state.granted += row.quantity;
+          state.grants.push({
+            courseId: row.courseId,
+            courseName: row.courseId ? (courseNames.get(row.courseId) ?? row.courseId) : null,
+            enrollmentId: row.enrollmentId,
+            granted: row.quantity,
+            used: 0,
+            revoked: 0,
+            remaining: row.quantity,
+            unitValueCents: row.unitValueCents,
+          });
+        } else if (row.kind === "revoke") {
+          const amount = -row.quantity;
+          state.revoked += amount;
+          let left = amount;
+          const exact = state.grants.filter(
+            (g) =>
+              (row.enrollmentId ? g.enrollmentId === row.enrollmentId : !row.courseId || g.courseId === row.courseId) &&
+              g.remaining > 0,
+          );
+          for (const g of exact.length > 0 ? exact : state.grants) {
+            const take = Math.min(left, g.remaining);
+            g.revoked += take;
+            g.remaining -= take;
+            left -= take;
+            if (left === 0) break;
+          }
+        } else {
+          const amount = -row.quantity;
+          state.used += amount;
+          let left = amount;
+          for (const g of state.grants) {
+            const take = Math.min(left, g.remaining);
+            g.used += take;
+            g.remaining -= take;
+            left -= take;
+            if (left === 0) break;
+          }
+        }
+      }
+
+      return Object.fromEntries([...byParty.entries()].map(([partyId, buckets]) => [partyId, [...buckets.values()]]));
     },
 
     /** The courses a party is enrolled in, newest enrolment first. */

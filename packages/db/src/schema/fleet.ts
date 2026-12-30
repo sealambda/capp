@@ -1,5 +1,6 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { createdAt, id, organizationId, recordStatus } from "./columns.ts";
+import { crsCourses } from "./courses.ts";
 import { dirParties } from "./directory.ts";
 
 // The fleet: the boats and the log of their outings. The ledger tags postings with a boat and
@@ -37,7 +38,12 @@ export const fltBoatLogs = sqliteTable(
     instructorPartyId: text("instructor_party_id")
       .notNull()
       .references(() => dirParties.id),
+    activityType: text("activity_type", { enum: ["course", "maintenance", "project", "charter"] })
+      .notNull()
+      .default("course"),
+    courseId: text("course_id").references(() => crsCourses.id, { onDelete: "set null" }),
     participantPartyIdsJson: text("participant_party_ids_json").notNull().default("[]"),
+    parkedPartyIdsJson: text("parked_party_ids_json").notNull().default("[]"),
     notes: text("notes").notNull().default(""),
     sourceOperationId: text("source_operation_id"),
     status: recordStatus(),

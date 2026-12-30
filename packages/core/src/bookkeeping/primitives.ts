@@ -214,6 +214,9 @@ export function createPrimitives(env: {
       boatId?: string | null | undefined;
       courseId?: string | null | undefined;
       externalRef?: string | null | undefined;
+      invoiceStatus?: "not_required" | "pending" | "issued" | undefined;
+      invoiceNumber?: string | null | undefined;
+      invoicedAt?: number | null | undefined;
     }): Settlement {
       const stepIndex = steps++;
       const gross = amount(input.grossCents);
@@ -263,6 +266,9 @@ export function createPrimitives(env: {
         description: input.description,
         originalAmountCents: gross,
         categorySplitsJson: JSON.stringify(credits.map(toSplit)),
+        ...(input.invoiceStatus ? { invoiceStatus: input.invoiceStatus } : {}),
+        ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
+        ...(input.invoicedAt !== undefined ? { invoicedAt: input.invoicedAt } : {}),
       });
       return { openItemId: id, amountCents: gross, controlAccountCode: control.code };
     },
@@ -363,6 +369,7 @@ export function createPrimitives(env: {
       settlements?: Settlement[] | undefined;
       nature?: FiscalNature | undefined;
       boatId?: string | null | undefined;
+      courseId?: string | null | undefined;
       externalRef?: string | null | undefined;
     }) {
       const stepIndex = steps++;
@@ -373,6 +380,7 @@ export function createPrimitives(env: {
         ...dimensions,
         nature: input.nature,
         boatId: input.boatId,
+        courseId: input.courseId,
       });
       post(stepIndex, liquidCode, -total, dimensions);
       allocate(input.settlements ?? [], debit, KIND_BY_LIQUID_ACCOUNT[liquidCode]);

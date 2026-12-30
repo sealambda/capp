@@ -19,6 +19,12 @@ const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amo
  */
 export const PRICE_USES = {
   card: { tag: "tessera", condition: "cardType", defaultAccountCode: "4010" },
+  cardIssuance: {
+    tag: "emissione-tessera",
+    condition: "federation",
+    defaultAccountCode: "5030",
+    payableAccountCode: ACCOUNT.payablesFederations,
+  },
   course: { tag: "corso", defaultAccountCode: "4030", capability: "courses" },
   // Sold to non-members too, who are commercial customers: that income has an account of its own.
   outing: {
@@ -26,6 +32,11 @@ export const PRICE_USES = {
     condition: "headcount",
     defaultAccountCode: "4030",
     commercialAccountCode: "4110",
+    capability: "fleet",
+  },
+  parking: {
+    tag: "parcheggio",
+    defaultAccountCode: ACCOUNT.otherIncome,
     capability: "fleet",
   },
   rental: {
@@ -45,7 +56,7 @@ export const PRICE_USES = {
   string,
   {
     tag: string;
-    condition?: "cardType" | "headcount" | "role";
+    condition?: "cardType" | "federation" | "headcount" | "role";
     defaultAccountCode: string;
     payableAccountCode?: string;
     commercialAccountCode?: string;

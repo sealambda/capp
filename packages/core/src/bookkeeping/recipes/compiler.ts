@@ -107,8 +107,11 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
   checkReferences(recipe.fields, input);
   recipe.post(input, book);
   const { totals, lastCharge, ...ledger } = written();
-  if (ledger.postings.length === 0) throw new ValidationError("There is nothing to record");
-  if (ledger.postings.length < 2 || ledger.postings.reduce((sum, posting) => sum + posting.amountCents, 0) !== 0) {
+  if (ledger.postings.length === 0 && !recipe.allowNoPostings) throw new ValidationError("There is nothing to record");
+  if (
+    ledger.postings.length > 0 &&
+    (ledger.postings.length < 2 || ledger.postings.reduce((sum, posting) => sum + posting.amountCents, 0) !== 0)
+  ) {
     throw new UnbalancedEntryError();
   }
 
@@ -132,6 +135,16 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
         };
       });
     }
+    if (spec.effect === "issue_card") {
+      return [
+        {
+          type: "issue_card",
+          membershipId: String(input[spec.membershipId]),
+          externalCardNumber: String(input[spec.externalCardNumber]),
+          issuedAt: Date.parse(`${date}T00:00:00.000Z`),
+        },
+      ];
+    }
     if (spec.effect === "enrollment") {
       const variantVal = spec.variant ? input[spec.variant] : undefined;
       return [
@@ -142,11 +155,47 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
           courseId: String(input[spec.course]),
           variant: typeof variantVal === "string" && variantVal ? variantVal : null,
           priceCents: lastCharge?.amountCents ?? null,
-          includedOutings: book.course(String(input[spec.course])).includedOutings,
+          outingGrants: book.course(String(input[spec.course])).outingGrants,
         },
       ];
     }
+    if (spec.effect === "cancel_enrollment") {
+      const enrollmentId = input[spec.enrollmentId];
+      const shouldCancel = !spec.when || Boolean(input[spec.when]);
+      if (typeof enrollmentId !== "string" || !enrollmentId || !shouldCancel) return [];
+      return [{ type: "cancel_enrollment", enrollmentId, partyId: String(input[spec.party]) }];
+    }
+    if (spec.effect === "credit_revocations") {
+      const rows = (input[spec.revocations] as RecipeInput[] | undefined) ?? [];
+      return rows.map((row) => ({
+        type: "outing_credit_adjustment",
+        partyId: String(input[spec.party]),
+        courseId: typeof row.course === "string" && row.course ? row.course : null,
+        enrollmentId: typeof row.enrollmentId === "string" && row.enrollmentId ? row.enrollmentId : null,
+        bucket: String(row.bucket),
+        count: Number(row.count),
+      }));
+    }
+    if (spec.effect === "grant_removals") {
+      const rows = (input[spec.removals] as RecipeInput[] | undefined) ?? [];
+      const courseId = spec.course && typeof input[spec.course] === "string" ? String(input[spec.course]) : null;
+      return rows
+        .filter((row) => Number(row.revokeUnusedCount) > 0)
+        .map((row) => ({
+          type: "outing_credit_adjustment",
+          partyId: String(input[spec.party]),
+          courseId,
+          enrollmentId: typeof row.enrollmentId === "string" && row.enrollmentId ? row.enrollmentId : null,
+          bucket: String(row.bucket),
+          count: Number(row.revokeUnusedCount),
+        }));
+    }
     const rows = (input[spec.participants] as RecipeInput[] | undefined) ?? [];
+    const activityType =
+      spec.activityType && typeof input[spec.activityType] === "string"
+        ? (String(input[spec.activityType]) as "course" | "maintenance" | "project" | "charter")
+        : "course";
+    const courseId = spec.course && typeof input[spec.course] === "string" ? String(input[spec.course]) : null;
     return [
       {
         type: "boat_log",
@@ -154,8 +203,13 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
         boatId: String(input[spec.boat]),
         date,
         instructorPartyId: String(input[spec.instructor]),
+        activityType,
+        courseId,
         participantPartyIds: rows.map((row) => String(row.party)),
-        includedPartyIds: rows.filter((row) => row.included).map((row) => String(row.party)),
+        parkedPartyIds: rows.filter((row) => row.parked).map((row) => String(row.party)),
+        creditUses: rows
+          .filter((row) => typeof row.creditBucket === "string" && row.creditBucket.length > 0)
+          .map((row) => ({ partyId: String(row.party), bucket: String(row.creditBucket) })),
         notes: String(input[spec.notes] ?? ""),
       },
     ];
@@ -183,9 +237,11 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     else values[name] = value as string | number | boolean;
   }
 
-  // Aboard without being charged: the sentence says why.
-  const included = effects.flatMap((effect) => (effect.type === "boat_log" ? effect.includedPartyIds : [])).length;
+  // Aboard without being charged, or parked at the marina: the sentence says so.
+  const included = effects.flatMap((effect) => (effect.type === "boat_log" ? effect.creditUses : [])).length;
   if (included > 0) values.included = included;
+  const parked = effects.flatMap((effect) => (effect.type === "boat_log" ? effect.parkedPartyIds : [])).length;
+  if (parked > 0) values.parked = parked;
 
   return { occurredOn: date, ...ledger, effects, summary: { recipeId: recipe.recipeId, values } };
 }

@@ -102,6 +102,7 @@ export async function seedSailingStarterPack(
             description: row.description,
             isBase: row.isBase,
             requiresMedicalCert: row.requiresMedicalCert,
+            requestable: "requestable" in row ? row.requestable : true,
             federationPartyCode: row.federationPartyCode,
             periodEndMonth: row.periodEndMonth,
             periodEndDay: row.periodEndDay,
@@ -116,12 +117,13 @@ export async function seedSailingStarterPack(
         .values({ ...row, organizationId })
         .onConflictDoNothing(),
     ),
-    ...(has("courses") ? sampleCourseTemplates : []).map(({ variants, ...row }) =>
+    ...(has("courses") ? sampleCourseTemplates : []).map(({ variants, outingGrants, ...row }) =>
       db
         .insert(crsCourseTemplates)
         .values({
           ...row,
           variantsJson: JSON.stringify(variants),
+          outingGrantsJson: JSON.stringify(outingGrants),
           id: `ctp_${organizationId}_${row.code}`,
           organizationId,
         })

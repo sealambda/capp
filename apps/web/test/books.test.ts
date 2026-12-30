@@ -62,6 +62,19 @@ beforeAll(async () => {
     paidNow: true,
     paymentMethod: "cash",
   });
+  const annaUisp = String(
+    await scalar(
+      "select id from dir_memberships where party_id = ? and card_type = 'UISP' and status = 'active'",
+      anna,
+    ),
+  );
+  await alice.memberships.markCardIssued({
+    ...acme,
+    membershipId: annaUisp,
+    externalCardNumber: "UISP-ANNA-2026",
+    issuancePriceCode: "EMISSIONE-UISP-SOCIO-2026",
+    date: "2026-01-20",
+  });
   await actors.post("boat_rental", {
     party: anna,
     boat: boat("B4"),
@@ -211,18 +224,27 @@ describe("the books", () => {
     const report = await alice.bookkeeping.books.openItems({ ...acme, asOf: "2026-12-31" });
     // 2027's payment is not yet in: what was open at year end ties to the receivables' balance.
     expect(report.items.map((item) => [item.partyName, item.openCents, item.bucket])).toEqual([
+      ["UISP", 800, "days_over_90"],
       ["Anna Libri", 10_000, "days_over_90"],
       ["Velatech S.r.l.", 122_000, "days_61_90"],
     ]);
     expect(report.receivable.days_61_90).toBe(122_000);
     const raw = await closingByCode("2026-12-31");
-    expect(report.items.reduce((sum, item) => sum + item.openCents, 0)).toBe(
-      (raw.get("1200") ?? 0) + (raw.get("1210") ?? 0),
-    );
+    expect(
+      report.items.filter((item) => item.direction === "receivable").reduce((sum, item) => sum + item.openCents, 0),
+    ).toBe((raw.get("1200") ?? 0) + (raw.get("1210") ?? 0));
     expect(report.deposits).toEqual([expect.objectContaining({ partyName: "Anna Libri", heldCents: 20_000 })]);
 
-    expect((await alice.bookkeeping.books.openItems({ ...acme, asOf: "2027-12-31" })).items[0]?.openCents).toBe(9000);
-    expect((await alice.bookkeeping.books.openItems({ ...acme, asOf: "2026-05-31" })).items).toEqual([]);
+    expect(
+      (await alice.bookkeeping.books.openItems({ ...acme, asOf: "2027-12-31" })).items.find(
+        (item) => item.partyName === "Anna Libri",
+      )?.openCents,
+    ).toBe(9000);
+    expect(
+      (await alice.bookkeeping.books.openItems({ ...acme, asOf: "2026-05-31" })).items.filter(
+        (item) => item.direction === "receivable",
+      ),
+    ).toEqual([]);
     // A balance sheet is of the whole books, never of a slice.
     await expect(alice.bookkeeping.books.balanceSheet({ ...year, boatId: "bot_x" })).rejects.toMatchObject({
       code: "BAD_REQUEST",

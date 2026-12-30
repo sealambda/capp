@@ -127,6 +127,8 @@ export const dirMemberships = sqliteTable(
     externalCardNumber: text("external_card_number"),
     issuedAt: integer("issued_at", { mode: "number" }),
     sourceOperationId: text("source_operation_id"),
+    /** The operation that accrued the federation payable when this card was issued. */
+    issuanceOperationId: text("issuance_operation_id"),
     status: text("status", { enum: ["pending_payment", "active", "voided"] })
       .notNull()
       .default("active"),
@@ -223,5 +225,48 @@ export const dirPartyIdentifiers = sqliteTable(
     uniqueIndex("dir_party_identifiers_org_cf_uq")
       .on(table.organizationId, table.value)
       .where(sql`${table.kind} = 'codice_fiscale'`),
+  ],
+);
+
+/** Annual instructor compliance tracking (status flags only; document generation comes later). */
+export const dirInstructorCompliance = sqliteTable(
+  "dir_instructor_compliance",
+  {
+    id: id("inc"),
+    organizationId: organizationId(),
+    partyId: text("party_id")
+      .notNull()
+      .references(() => dirParties.id, { onDelete: "cascade" }),
+    seasonYear: integer("season_year").notNull(),
+    rasdRegistered: integer("rasd_registered", { mode: "boolean" }).notNull().default(false),
+    rasdRegisteredAt: integer("rasd_registered_at", { mode: "number" }),
+    collaborationAgreementStatus: text("collaboration_agreement_status", {
+      enum: ["missing", "pending_signature", "signed"],
+    })
+      .notNull()
+      .default("missing"),
+    collaborationAgreementSignedAt: integer("collaboration_agreement_signed_at", { mode: "number" }),
+    trainingCardStatus: text("training_card_status", { enum: ["not_due", "to_issue", "issued"] })
+      .notNull()
+      .default("to_issue"),
+    trainingCardMembershipId: text("training_card_membership_id").references(() => dirMemberships.id, {
+      onDelete: "set null",
+    }),
+    compensationDeclarationStatus: text("compensation_declaration_status", { enum: ["missing", "received"] })
+      .notNull()
+      .default("missing"),
+    notes: text("notes"),
+    updatedAt: integer("updated_at", { mode: "number" })
+      .notNull()
+      .$defaultFn(() => Date.now())
+      .$onUpdate(() => Date.now()),
+  },
+  (table) => [
+    index("dir_instructor_compliance_organization_id_id_idx").on(table.organizationId, table.id),
+    uniqueIndex("dir_instructor_compliance_org_party_year_uq").on(
+      table.organizationId,
+      table.partyId,
+      table.seasonYear,
+    ),
   ],
 );

@@ -278,6 +278,15 @@ export function createMembershipRepo(db: Db, organizationId: string) {
       }));
     },
 
+    async getMembershipById(membershipId: string) {
+      const row = await db
+        .select()
+        .from(dirMemberships)
+        .where(and(eq(dirMemberships.organizationId, organizationId), eq(dirMemberships.id, membershipId)))
+        .get();
+      return row ? toCardView(row) : null;
+    },
+
     async markCardIssued(membershipId: string, externalCardNumber: string, issuedAt: number) {
       const row = await db
         .update(dirMemberships)

@@ -13,6 +13,7 @@ import { InUse } from "~/components/catalog.tsx";
 import { submit, useAppForm, wholeNumber } from "~/components/form.tsx";
 import { codeFrom } from "~/lib/codes.ts";
 import type { Pickers, Price, Template } from "~/lib/courses.ts";
+import { parseEuros } from "~/lib/money.ts";
 import { client } from "~/lib/orpc.ts";
 import { isRetired } from "~/lib/prices.ts";
 
@@ -21,7 +22,13 @@ const templateSchema = z.object({
   defaultPriceCode: z.string(),
   defaultAccountCode: z.string().min(1),
   variants: z.array(courseVariantSchema.extend({ code: z.string(), priceCode: z.string() })),
-  includedOutings: wholeNumber(0, 100),
+  outingGrants: z.array(
+    z.object({
+      bucket: z.string().trim().min(1).max(40),
+      count: wholeNumber(1, 100),
+      faceValueEuro: z.string(),
+    }),
+  ),
   active: z.boolean(),
 });
 
@@ -51,7 +58,11 @@ export function TemplateForm({
         name,
         priceCode: priceCode ?? "",
       })),
-      includedOutings: String(template?.includedOutings ?? 0),
+      outingGrants: (template?.outingGrants ?? []).map(({ bucket, count, faceValueCents }) => ({
+        bucket,
+        count: String(count),
+        faceValueEuro: faceValueCents !== null ? (faceValueCents / 100).toFixed(2) : "",
+      })),
       active: template?.active ?? true,
     },
     validators: { onChange: templateSchema },
@@ -63,7 +74,11 @@ export function TemplateForm({
           orgSlug,
           ...(template ? { id: template.id } : {}),
           ...value,
-          includedOutings: Number(value.includedOutings),
+          outingGrants: value.outingGrants.map((grant) => ({
+            bucket: grant.bucket.trim(),
+            count: Number(grant.count),
+            faceValueCents: grant.faceValueEuro.trim() ? (parseEuros(grant.faceValueEuro) ?? null) : null,
+          })),
           code: template?.code ?? codeFrom(value.name, takenCodes),
           variants: value.variants.map((variant, index) => {
             if (!variant.code) variantCodes[index] = codeFrom(variant.name, variantCodes);
@@ -100,15 +115,48 @@ export function TemplateForm({
             <field.SelectField label={m.crs_default_price()}>{priceOptions(field.state.value)}</field.SelectField>
           )}
         </form.AppField>
-        <form.AppField name="includedOutings">
-          {(field) => (
-            <field.TextField
-              label={m.crs_included_outings()}
-              description={m.crs_included_outings_hint()}
-              type="number"
-              min={0}
-              max={100}
-            />
+        <form.AppField name="outingGrants" mode="array">
+          {(rows) => (
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-medium text-sm">{m.crs_outing_grants()}</h3>
+                  <FieldDescription>{m.crs_included_outings_hint()}</FieldDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => rows.pushValue({ bucket: "", count: "1", faceValueEuro: "" })}
+                >
+                  <Plus aria-hidden /> {m.crs_outing_grants_add()}
+                </Button>
+              </div>
+              {rows.state.value.map((_: unknown, index: number) => (
+                <Card key={index} role="group" aria-label={`${m.crs_outing_grants()} ${index + 1}`}>
+                  <CardContent className="grid gap-3 pt-4 sm:grid-cols-3">
+                    <form.AppField name={`outingGrants[${index}].bucket`}>
+                      {(field) => <field.TextField label={m.crs_outing_bucket()} placeholder="nytec" />}
+                    </form.AppField>
+                    <form.AppField name={`outingGrants[${index}].count`}>
+                      {(field) => <field.TextField label={m.crs_outing_count()} type="number" min={1} max={100} />}
+                    </form.AppField>
+                    <form.AppField name={`outingGrants[${index}].faceValueEuro`}>
+                      {(field) => <field.TextField label={m.crs_outing_face_value()} placeholder="50.00" />}
+                    </form.AppField>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="justify-self-start text-muted-foreground sm:col-span-3"
+                      onClick={() => rows.removeValue(index)}
+                    >
+                      <Trash2 aria-hidden /> {m.bk_remove_row()}
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
           )}
         </form.AppField>
         <form.AppField name="variants" mode="array">
@@ -128,7 +176,7 @@ export function TemplateForm({
                   <Plus aria-hidden /> {m.crs_add_variant()}
                 </Button>
               </div>
-              {rows.state.value.map((_, index) => (
+              {rows.state.value.map((_: unknown, index: number) => (
                 // Rows have no identity of their own: the index is their key.
                 <Card key={index} role="group" aria-label={`${m.crs_variants()} ${index + 1}`}>
                   <CardContent className="grid gap-3 pt-4">

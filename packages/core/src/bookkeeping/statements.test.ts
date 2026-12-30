@@ -172,9 +172,7 @@ test("cash-basis rendiconto: money is categorised where it moved, and ties out t
   expect(lines(report.inflows)).toEqual([
     ["advances", "1200", 3000],
     ["account", "2030", 902],
-    // The federation's share of Anna's card: collected on its behalf.
-    ["account", "2040", 1200],
-    ["account", "4010", 3800],
+    ["account", "4010", 5000],
     ["account", "4030", 10_000],
     ["account", "4110", 4098],
     // The part of the deposit that was kept; the deposit itself came and went.
@@ -388,9 +386,9 @@ test("party statement: one party, many roles; every balance equals the ledger", 
     ["1210", 12_200, "2026-09-01"],
   ]);
   expect(partyStatement(ledger, "pty_anna").deposits).toEqual([{ boatId: "bot_4", heldCents: 20_000 }]);
-  // A federation is owed its share of every card, without an open item per card.
+  // A federation payable accrues at issuance time (`issue_federation_card`), not when charging the card.
   const uisp = partyStatement(ledger, "pty_uisp");
-  expect(uisp.summary.payableByAccount["2040"]).toBeGreaterThan(0);
+  expect(uisp.summary.payableByAccount["2040"]).toBe(-1200);
   expect(uisp.payables.openItems).toEqual([]);
   expect(partyStatement(ledger, "pty_anna").instructor).toBeNull();
 

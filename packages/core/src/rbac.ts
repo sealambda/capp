@@ -67,6 +67,7 @@ const POLICY = {
   "bk:operation:read": { any: ["owner", "admin", "auditor"], own: ["instructor"] },
   "bk:operation:void": { any: ["owner"], own: ["instructor"] },
   "bk:open_items:read": { any: ["owner", "admin", "auditor"], own: [] },
+  "bk:invoice:manage": { any: OFFICERS, own: [] },
   "bk:period:close": { any: ["owner"], own: [] },
   // Prices: staff & auditors see them (the forms offer them); owners and admins add, edit or delete them.
   "bk:prices:read": { any: STAFF_AND_AUDITOR, own: [] },

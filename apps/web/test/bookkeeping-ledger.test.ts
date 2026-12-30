@@ -426,7 +426,7 @@ describe("tenant isolation", () => {
 
     expect(await scalar("select count(*) from bk_accounts where organization_id = ?", created?.id ?? "")).toBe(27);
     const { recipes } = await bob.bookkeeping.listRecipes({ orgSlug: "club-nuovo" });
-    expect(recipes).toHaveLength(18);
+    expect(recipes).toHaveLength(20);
     // Clean baseline: 1 generic base card, 0 club-specific prices, 0 sample boats, 0 sample courses.
     const cardTypes = await bob.memberships.listCardTypes({ orgSlug: "club-nuovo" });
     expect(cardTypes.map((c) => c.code)).toEqual(["CLUB"]);

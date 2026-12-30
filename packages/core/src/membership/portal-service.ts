@@ -37,7 +37,7 @@ export function createPortalService(deps: {
   directory: PartyDirectoryPort & Pick<DirectoryAdminPort, "getPartyDetails" | "listMemberships" | "listPeople">;
   bookkeeping: BookkeepingRepo;
   fleet: FleetPort;
-  courses: Pick<CoursesRepo, "getCourse" | "listCourses" | "listEnrollments" | "outingsLeft">;
+  courses: Pick<CoursesRepo, "getCourse" | "listCourses" | "listEnrollments" | "outingsLeft" | "outingBalances">;
   profile: OrgProfilePort;
   crm: CrmRepo;
   newId: (prefix: string) => string;

@@ -53,8 +53,8 @@ beforeAll(async () => {
 test("everyone sees the prices, without accounts; owners and admins manage them", async () => {
   for (const client of [alice, sara, ivo, bob]) {
     const prices = await client.bookkeeping.listPrices(acme);
-    // 3 cards + 3 patente + 6 sailing + 4 outing + 2 instructor refund + 3 rental = 21
-    expect(prices).toHaveLength(21);
+    // 4 cards + 3 card issuance + 3 patente + 6 sailing + 4 outing + 1 parking + 2 instructor refund + 3 rental = 26
+    expect(prices).toHaveLength(26);
     expect(JSON.stringify(prices)).not.toMatch(/4010|2040|accountCode/);
   }
   expect(await priceOf("TESSERA-UISP-2026")).toEqual({
@@ -65,7 +65,7 @@ test("everyone sees the prices, without accounts; owners and admins manage them"
     retiredOn: null,
     tags: ["tessera"],
     conditions: { cardType: "UISP" },
-    shares: [{ partyId: uispId, name: "UISP", amountCents: 1200 }],
+    shares: [],
   });
 
   const copy = {
@@ -127,7 +127,7 @@ test("everyone sees the prices, without accounts; owners and admins manage them"
 
 test("a new price applies from its date on; the one it replaces, and what is recorded, keep theirs", async () => {
   const before = await cardOn("2040-06-01");
-  expect(before.posted).toEqual({ "1200": 3000, "4010": -1800, "2040": -1200 });
+  expect(before.posted).toEqual({ "1200": 3000, "4010": -3000 });
 
   const next = await create({
     from: "TESSERA-UISP-2026",
@@ -146,7 +146,7 @@ test("a new price applies from its date on; the one it replaces, and what is rec
   });
   expect(await priceOf("TESSERA-UISP-2026")).toMatchObject({ grossAmountCents: 3000, retiredOn: "2040-06-01" });
 
-  expect((await cardOn("2040-05-31")).posted).toEqual({ "1200": 3000, "4010": -1800, "2040": -1200 });
+  expect((await cardOn("2040-05-31")).posted).toEqual({ "1200": 3000, "4010": -3000 });
   expect((await cardOn("2040-06-01")).posted).toEqual({ "1200": 3500, "4010": -2200, "2040": -1300 });
   expect(Object.fromEntries(await postings(before.id))).toEqual(before.posted);
   const [snapshot] = await rows<{ price_snapshot_json: string }>(

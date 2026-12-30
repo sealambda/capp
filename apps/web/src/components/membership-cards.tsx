@@ -1,4 +1,4 @@
-import { formatDay } from "@capp/i18n/bookkeeping";
+import { formatCents, formatDay } from "@capp/i18n/bookkeeping";
 import { m } from "@capp/i18n/messages";
 import { Badge } from "@capp/ui/components/badge";
 import { Button, buttonVariants } from "@capp/ui/components/button";
@@ -137,14 +137,27 @@ export function FederationCardsTab({
   const [status, setStatus] = useState<"to_issue" | "issued" | "all">("to_issue");
   const options = orpc.memberships.listFederationCards.queryOptions({ input: { orgSlug, status } });
   const { data: cards } = useQuery(options);
+  const { data: prices = [] } = useQuery(orpc.bookkeeping.listPrices.queryOptions({ input: { orgSlug } }));
   const [numbers, setNumbers] = useState<Record<string, string>>({});
+  const [selectedTiers, setSelectedTiers] = useState<Record<string, string>>({});
+
+  const issuancePricesFor = (cardTypeCode: string) => {
+    const fedCode = cardTypes.find((c) => c.code === cardTypeCode)?.federationPartyCode ?? null;
+    return prices.filter(
+      (price) =>
+        price.tags.includes("emissione-tessera") &&
+        !price.retiredOn &&
+        (!fedCode || !price.conditions.federation || price.conditions.federation === fedCode),
+    );
+  };
 
   const issue = useMutation({
-    mutationFn: (params: { membershipId: string; externalCardNumber: string }) =>
+    mutationFn: (params: { membershipId: string; externalCardNumber: string; issuancePriceCode?: string }) =>
       client.memberships.markCardIssued({ orgSlug, ...params }),
     onError: showError,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: orpc.memberships.listFederationCards.key() });
+      await queryClient.invalidateQueries({ queryKey: orpc.bookkeeping.key() });
       toast.success(m.mem_card_issued_toast());
     },
   });
@@ -209,6 +222,26 @@ export function FederationCardsTab({
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions className="flex flex-wrap items-center gap-2">
+                      {card.federationStatus === "to_issue" &&
+                        (() => {
+                          const tiers = issuancePricesFor(card.cardType);
+                          const picked = selectedTiers[card.id] ?? (tiers.length === 1 ? tiers[0]?.code : "") ?? "";
+                          return (
+                            <NativeSelect
+                              aria-label={m.mem_issuance_tier()}
+                              value={picked}
+                              onChange={(e) => setSelectedTiers((cur) => ({ ...cur, [card.id]: e.target.value }))}
+                              className="w-48"
+                            >
+                              <NativeSelectOption value="">{m.mem_issuance_tier_empty()}</NativeSelectOption>
+                              {tiers.map((tier) => (
+                                <NativeSelectOption key={tier.code} value={tier.code}>
+                                  {tier.name} · {formatCents(tier.grossAmountCents)}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
+                          );
+                        })()}
                       <Input
                         aria-label={m.mem_card_number_for({ name: card.partyDisplayName, card: cardName })}
                         placeholder={m.mem_card_number()}
@@ -218,13 +251,30 @@ export function FederationCardsTab({
                       />
                       <Button
                         size="sm"
-                        disabled={!(numbers[card.id] ?? card.externalCardNumber)?.trim() || issue.isPending}
-                        onClick={() =>
+                        disabled={
+                          !(numbers[card.id] ?? card.externalCardNumber)?.trim() ||
+                          (card.federationStatus === "to_issue" &&
+                            issuancePricesFor(card.cardType).length > 0 &&
+                            !(
+                              selectedTiers[card.id] ??
+                              (issuancePricesFor(card.cardType).length === 1
+                                ? issuancePricesFor(card.cardType)[0]?.code
+                                : "")
+                            )) ||
+                          issue.isPending
+                        }
+                        onClick={() => {
+                          const tiers = issuancePricesFor(card.cardType);
+                          const issuancePriceCode =
+                            card.federationStatus === "to_issue"
+                              ? (selectedTiers[card.id] ?? (tiers.length === 1 ? tiers[0]?.code : undefined))
+                              : undefined;
                           void issue.mutate({
                             membershipId: card.id,
                             externalCardNumber: (numbers[card.id] ?? card.externalCardNumber ?? "").trim(),
-                          })
-                        }
+                            ...(issuancePriceCode ? { issuancePriceCode } : {}),
+                          });
+                        }}
                       >
                         {m.mem_mark_issued()}
                       </Button>

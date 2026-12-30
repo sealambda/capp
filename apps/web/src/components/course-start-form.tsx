@@ -10,7 +10,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useId } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { MoneyField, showError, showWarnings, today, useRefreshBooks } from "~/components/bookkeeping.tsx";
+import { MoneyField, PartyPicker, showError, showWarnings, today, useRefreshBooks } from "~/components/bookkeeping.tsx";
 import { newParticipant, ParticipantFields, participantSchema } from "~/components/course-participant.tsx";
 import { submit, useAppForm } from "~/components/form.tsx";
 import { codeFrom } from "~/lib/codes.ts";
@@ -18,6 +18,8 @@ import { courseCents, type Price, type Template } from "~/lib/courses.ts";
 import { client } from "~/lib/orpc.ts";
 
 const instantiateSchema = z.object({
+  kind: z.enum(["course", "project"]),
+  beneficiaryPartyId: z.string().optional(),
   templateId: z.string(),
   name: z.string().trim().min(1).max(120),
   startDate: z.string(),
@@ -49,6 +51,8 @@ export function InstantiateCourseForm({
   const chargeNowId = useId();
   const form = useAppForm({
     defaultValues: {
+      kind: "course",
+      beneficiaryPartyId: "",
       templateId: initialTemplate?.id ?? "",
       name: suggestedName(initialTemplate, today()),
       startDate: today(),
@@ -60,6 +64,8 @@ export function InstantiateCourseForm({
       try {
         const { course: created, participants: enrolled } = await client.courses.instantiateCourse({
           orgSlug,
+          kind: value.kind,
+          beneficiaryPartyId: value.kind === "project" ? value.beneficiaryPartyId || null : null,
           templateId: value.templateId,
           code: codeFrom(value.name, takenCodes),
           name: value.name,
@@ -88,7 +94,7 @@ export function InstantiateCourseForm({
       }
     },
   });
-  const { templateId, startDate, defaultPriceCents } = useStore(form.store, (state) => state.values);
+  const { kind, templateId, startDate, defaultPriceCents } = useStore(form.store, (state) => state.values);
   const attempted = useStore(form.store, (state) => state.submissionAttempts > 0);
   const template = templates.find((row) => row.id === templateId);
   const variants = template?.variants ?? [];
@@ -104,6 +110,26 @@ export function InstantiateCourseForm({
   return (
     <form onSubmit={submit(form)} noValidate>
       <FieldGroup>
+        <form.AppField name="kind">
+          {(field) => (
+            <field.SelectField label={m.bk_field_activity_type()}>
+              <NativeSelectOption value="course">{m.crs_kind_course()}</NativeSelectOption>
+              <NativeSelectOption value="project">{m.crs_kind_project()}</NativeSelectOption>
+            </field.SelectField>
+          )}
+        </form.AppField>
+        {kind === "project" && (
+          <form.AppField name="beneficiaryPartyId">
+            {(field) => (
+              <PartyPicker
+                orgSlug={orgSlug}
+                label={m.crs_beneficiary()}
+                value={field.state.value || undefined}
+                onChange={(id) => field.handleChange(id ?? "")}
+              />
+            )}
+          </form.AppField>
+        )}
         <form.AppField
           name="templateId"
           listeners={{

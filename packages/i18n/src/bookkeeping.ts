@@ -34,6 +34,8 @@ export const recipeTitle = lookup({
   federation_remittance: m.bk_recipe_federation_remittance,
   write_off: m.bk_recipe_write_off,
   commercial_sale: m.bk_recipe_commercial_sale,
+  outing_grant_adjustment: m.bk_recipe_outing_grant_adjustment,
+  issue_federation_card: m.bk_recipe_issue_federation_card,
   opening_balances: m.bk_recipe_opening_balances,
   manual_entry: m.bk_recipe_manual_entry,
 });
@@ -49,6 +51,8 @@ const recipeHints = new Map<string, Label>(
     deposit_release: m.bk_recipe_hint_deposit_release,
     federation_remittance: m.bk_recipe_hint_federation_remittance,
     write_off: m.bk_recipe_hint_write_off,
+    outing_grant_adjustment: m.bk_recipe_hint_outing_grant_adjustment,
+    issue_federation_card: m.bk_recipe_hint_issue_federation_card,
     manual_entry: m.bk_recipe_hint_manual_entry,
   }),
 );
@@ -68,6 +72,22 @@ export const fieldLabel = lookup({
   variant: m.bk_field_variant,
   price: m.bk_field_price,
   included: m.bk_field_included,
+  creditBucket: m.bk_field_credit_bucket,
+  parked: m.bk_field_parked,
+  activityType: m.bk_field_activity_type,
+  invoiceRequired: m.bk_field_invoice_required,
+  enrollmentId: m.bk_field_enrollment_id,
+  cancelEnrollment: m.bk_field_cancel_enrollment,
+  creditRevocations: m.bk_field_credit_revocations,
+  bucket: m.bk_field_bucket,
+  count: m.bk_field_count,
+  removals: m.bk_field_removals,
+  revokeUnusedCount: m.bk_field_revoke_unused,
+  convertUsedCount: m.bk_field_convert_used,
+  unitValueCents: m.bk_field_unit_value,
+  membershipId: m.bk_field_membership_id,
+  issuancePrice: m.bk_field_issuance_price,
+  externalCardNumber: m.bk_field_external_card_number,
   overrideAmount: m.bk_field_override_amount,
   overrideReason: m.bk_field_override_reason,
   party: m.bk_field_party,
@@ -138,13 +158,19 @@ export const optionLabel = lookup({
   "500": m.bk_option_vat_5,
   "400": m.bk_option_vat_4,
   "0": m.bk_option_vat_0,
+  course: m.bk_option_activity_course,
+  maintenance: m.bk_option_activity_maintenance,
+  project: m.bk_option_activity_project,
+  charter: m.bk_option_activity_charter,
 });
 
 /** What a price is for, by its use (`PRICE_USES` in core), or `other` for one only the club knows of. */
 export const priceUseLabel = lookup({
   card: m.bk_price_use_card,
+  cardIssuance: m.bk_price_use_card_issuance,
   course: m.bk_price_use_course,
   outing: m.bk_price_use_outing,
+  parking: m.bk_price_use_parking,
   rental: m.bk_price_use_rental,
   reimbursement: m.bk_price_use_reimbursement,
   other: m.bk_price_use_other,
@@ -256,6 +282,16 @@ const summaries = new Map<string, (values: Helpers) => string>(
     member_refund: ({ text, money, options }: Helpers) =>
       m.bk_summary_member_refund(
         { party: text("party"), amount: money("movedCents"), reason: text("reason") },
+        options,
+      ),
+    outing_grant_adjustment: ({ text, money, options }: Helpers) =>
+      m.bk_summary_outing_grant_adjustment(
+        { party: text("party"), amount: money("chargedCents"), reason: text("reason") },
+        options,
+      ),
+    issue_federation_card: ({ text, options }: Helpers) =>
+      m.bk_summary_issue_federation_card(
+        { party: text("party"), federation: text("federation"), number: text("externalCardNumber") },
         options,
       ),
     card_payout: ({ money, date, options }: Helpers) =>
