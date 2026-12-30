@@ -351,37 +351,41 @@ export function createBookkeepingService(deps: {
       }
       if (rule.rule === "grant_removal_bounds") {
         const partyId = String(input[rule.party]);
-        const courseId = rule.course && typeof input[rule.course] === "string" ? String(input[rule.course]) : null;
         const rows = (input[rule.removals] as RecipeInput[] | undefined) ?? [];
+        if (rows.length === 0) continue;
         const balances = (await catalog.outingBalances([partyId]))[partyId] ?? [];
         for (const row of rows) {
           const bucket = String(row.bucket);
-          const enrollmentId = typeof row.enrollmentId === "string" && row.enrollmentId ? row.enrollmentId : null;
-          const revokeUnused = Number(row.revokeUnusedCount ?? 0);
+          const enrollmentId = row.enrollmentId || null;
+          const courseId = row.course || (rule.course && input[rule.course]) || null;
+          const revokeUnused = Number(row.revokeUnusedCount ?? row.count ?? 0);
           const convertUsed = Number(row.convertUsedCount ?? 0);
           const entry = balances.find((candidate) => candidate.bucket === bucket);
           if (!entry) throw new ValidationError(`No outing credits found in bucket "${bucket}"`);
-          const matchingGrants = enrollmentId
-            ? entry.grants.filter((g) => g.enrollmentId === enrollmentId)
-            : courseId
-              ? entry.grants.filter((g) => g.courseId === courseId)
-              : entry.grants;
-          const availableRemaining =
-            enrollmentId || courseId
-              ? matchingGrants.reduce((sumCents, g) => sumCents + g.remaining, 0)
-              : entry.remaining;
-          const availableUsed =
-            enrollmentId || courseId ? matchingGrants.reduce((sumCents, g) => sumCents + g.used, 0) : entry.used;
-          if (revokeUnused > availableRemaining) {
-            throw new ValidationError(
-              `Only ${availableRemaining} unused "${bucket}" outings remain, cannot revoke ${revokeUnused}`,
-            );
-          }
-          if (convertUsed > availableUsed) {
-            throw new ValidationError(
-              `Only ${availableUsed} used "${bucket}" outings exist, cannot convert ${convertUsed}`,
-            );
-          }
+          const grants = entry.grants.filter((grant) =>
+            enrollmentId ? grant.enrollmentId === enrollmentId : !courseId || grant.courseId === courseId,
+          );
+          // Takes them off the balance just read, so the next row naming the same credits finds what is left.
+          const take = (kind: "remaining" | "used", count: number) => {
+            const inGrants = sum(grants.map((grant) => grant[kind]));
+            const available = enrollmentId || courseId ? Math.min(entry[kind], inGrants) : entry[kind];
+            if (count > available) {
+              throw new ValidationError(
+                kind === "remaining"
+                  ? `Only ${available} unused "${bucket}" outings remain, cannot revoke ${count}`
+                  : `Only ${available} used "${bucket}" outings exist, cannot convert ${count}`,
+              );
+            }
+            entry[kind] -= count;
+            let rest = count;
+            for (const grant of grants) {
+              const taken = Math.min(rest, grant[kind]);
+              grant[kind] -= taken;
+              rest -= taken;
+            }
+          };
+          take("remaining", revokeUnused);
+          take("used", convertUsed);
         }
         continue;
       }

@@ -503,6 +503,7 @@ export const RECIPES: readonly Recipe[] = [
       { effect: "cancel_enrollment", enrollmentId: "enrollmentId", party: "party", when: "cancelEnrollment" },
       { effect: "credit_revocations", party: "party", revocations: "creditRevocations" },
     ],
+    rules: [{ rule: "grant_removal_bounds", party: "party", removals: "creditRevocations" }],
   }),
 
   // Removes unused outing credits (e.g. patente switch to motor-only) and converts used ones to a charge.

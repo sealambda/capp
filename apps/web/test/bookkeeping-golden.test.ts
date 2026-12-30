@@ -1141,16 +1141,28 @@ describe("golden scenarios", () => {
       amountCents: 45_000,
       method: "bank_transfer",
     });
-    const refund = await actors.post("member_refund", {
-      party: anna,
-      date: "2027-07-10",
-      incomeAccountCode: "4020",
-      amountCents: 20_000,
-      course,
-      creditRevocations: [{ bucket: "nytec", count: 4, course }],
-      refundNow: false,
-      reason: "Ritiro parziale corso",
-    });
+    const refundOf = (creditRevocations: { bucket: string; count: number; course?: string }[]) =>
+      actors.post("member_refund", {
+        party: anna,
+        date: "2027-07-10",
+        incomeAccountCode: "4020",
+        amountCents: 20_000,
+        course,
+        creditRevocations,
+        refundNow: false,
+        reason: "Ritiro parziale corso",
+      });
+    // Never more than the 4 there are, in one row or spread over two.
+    for (const tooMany of [
+      [{ bucket: "nytec", count: 5 }],
+      [
+        { bucket: "nytec", count: 3, course },
+        { bucket: "nytec", count: 2 },
+      ],
+    ]) {
+      await expect(refundOf(tooMany)).rejects.toMatchObject({ status: 400 });
+    }
+    const refund = await refundOf([{ bucket: "nytec", count: 4, course }]);
     expect(await postings(refund.id)).toEqual([
       ["4020", 20_000],
       ["1200", -20_000],
