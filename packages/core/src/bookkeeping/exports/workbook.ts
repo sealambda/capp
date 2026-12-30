@@ -8,6 +8,7 @@ import type { Sheet } from "./xlsx.ts";
 
 export const WORKBOOK_SHEETS = [
   "Rendiconto_Cassa",
+  "Prima_Nota_Cassa",
   "Conto_Economico",
   "Stato_Patrimoniale",
   "Bilancio_Verifica",
@@ -44,6 +45,57 @@ export function rendicontoSheet(report: { inflows: RendicontoRow[]; outflows: Re
       { header: "Totale", kind: "money" },
     ],
     rows: [...report.inflows.map(row("Entrate", 1)), ...report.outflows.map(row("Uscite", -1))],
+    totals: TOTAL,
+  };
+}
+
+export interface CashMovementLine {
+  entryDate: string;
+  entry: string;
+  accountCode: string;
+  accountName: string;
+  narration: string;
+  party: string | null;
+  externalRef: string | null;
+  fiscalNature: string;
+  amountCents: number;
+}
+
+/** Chronological cash/bank/POS movements (Prima Nota) with running balance. */
+export function cashLedgerSheet(openingLiquidCents: number, lines: CashMovementLine[]): Sheet {
+  let balance = openingLiquidCents;
+  const rows = lines.map((line) => {
+    balance += line.amountCents;
+    return [
+      line.entryDate,
+      line.entry,
+      line.accountCode,
+      line.accountName,
+      line.narration,
+      line.party,
+      line.externalRef,
+      line.fiscalNature === "institutional" ? "Istituzionale" : line.fiscalNature === "commercial" ? "Commerciale" : "",
+      line.amountCents > 0 ? line.amountCents : null,
+      line.amountCents < 0 ? -line.amountCents : null,
+      balance,
+    ];
+  });
+  return {
+    name: "Prima_Nota_Cassa",
+    columns: [
+      { header: "Data", kind: "date", width: 12 },
+      { header: "Registrazione", kind: "text", width: 14 },
+      { header: "Conto", kind: "text", width: 10 },
+      { header: "Descrizione conto", kind: "text", width: 24 },
+      { header: "Operazione", kind: "text", width: 46 },
+      { header: "Controparte", kind: "text", width: 26 },
+      { header: "Riferimento", kind: "text", width: 16 },
+      { header: "Natura", kind: "text", width: 14 },
+      { header: "Entrata", kind: "money" },
+      { header: "Uscita", kind: "money" },
+      { header: "Saldo progressivo", kind: "money" },
+    ],
+    rows,
     totals: TOTAL,
   };
 }

@@ -13,6 +13,8 @@ import {
 import { toBeancount } from "./exports/beancount.ts";
 import {
   balanceSheetSheet,
+  type CashMovementLine,
+  cashLedgerSheet,
   incomeStatementSheet,
   type JournalLine,
   journalSheet,
@@ -293,6 +295,29 @@ export function createBooksService(deps: {
       }
       const builders: Record<WorkbookSheet, () => Promise<Sheet | null>> = {
         Rendiconto_Cassa: async () => rendicontoSheet(await deps.reports.rendiconto(year)),
+        Prima_Nota_Cassa: async () => {
+          const [{ accountById, accounts, name }, opening, movements] = await Promise.all([
+            labels(),
+            repo.sumPostings({ before: from }),
+            repo.listCashMovements(from, to),
+          ]);
+          const liquid = new Set(accounts.filter((account) => account.isLiquid).map((account) => account.id));
+          const openingLiquidCents = opening
+            .filter((row) => liquid.has(row.accountId))
+            .reduce((total, row) => total + row.sumCents, 0);
+          const lines: CashMovementLine[] = movements.map((row) => ({
+            entryDate: row.entryDate,
+            entry: `${row.fiscalYear}/${row.entryNumber}`,
+            accountCode: accountById.get(row.accountId)?.code ?? "",
+            accountName: accountById.get(row.accountId)?.name ?? "",
+            narration: deps.describe(parseJson<OperationSummary>(row.summaryJson)),
+            party: name(row.partyId),
+            externalRef: row.externalRef,
+            fiscalNature: row.fiscalNature,
+            amountCents: row.amountCents,
+          }));
+          return cashLedgerSheet(openingLiquidCents, lines);
+        },
         Conto_Economico: async () => incomeStatementSheet(await incomeStatement({ year })),
         Stato_Patrimoniale: async () => balanceSheetSheet(await balanceSheet({ year })),
         Bilancio_Verifica: async () => trialBalanceSheet(await trialBalance({ year })),

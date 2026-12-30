@@ -782,6 +782,37 @@ export function createBookkeepingRepo(db: Db, organizationId: string) {
         )
         .orderBy(bkOpenItems.itemDate, bkOpenItems.id),
 
+    /** Chronological postings on liquid accounts (cash, bank, POS) for the Prima Nota cash export. */
+    listCashMovements: (from: string, to: string) =>
+      db
+        .select({
+          id: bkPostings.id,
+          entryDate: bkJournalEntries.entryDate,
+          fiscalYear: bkJournalEntries.fiscalYear,
+          entryNumber: bkJournalEntries.entryNumber,
+          operationId: bkJournalEntries.sourceOperationId,
+          summaryJson: bkOperations.summaryJson,
+          accountId: bkPostings.accountId,
+          amountCents: bkPostings.amountCents,
+          partyId: bkPostings.partyId,
+          fiscalNature: bkPostings.fiscalNature,
+          externalRef: bkPostings.externalRef,
+        })
+        .from(bkPostings)
+        .innerJoin(bkJournalEntries, eq(bkJournalEntries.id, bkPostings.journalEntryId))
+        .innerJoin(bkOperations, eq(bkOperations.id, bkJournalEntries.sourceOperationId))
+        .innerJoin(bkAccounts, eq(bkAccounts.id, bkPostings.accountId))
+        .where(
+          and(
+            tenant(bkPostings),
+            eq(bkJournalEntries.status, "posted"),
+            eq(bkAccounts.isLiquid, true),
+            gte(bkJournalEntries.entryDate, from),
+            lte(bkJournalEntries.entryDate, to),
+          ),
+        )
+        .orderBy(bkJournalEntries.entryDate, bkJournalEntries.entryNumber, bkPostings.id),
+
     /** Active allocations with the open item each one settles. */
     listAllocations: (filter: { from?: string; to?: string; partyId?: string; settlementOperationId?: string }) =>
       db

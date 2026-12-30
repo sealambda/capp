@@ -260,6 +260,25 @@ export interface BookkeepingRepo {
   }): Promise<OpenItemView[]>;
   /** Open items as they stood at the end of `asOf`, with what was allocated by then. */
   listOpenItemsAsOf(asOf: string): Promise<OpenItemView[]>;
+  /** Chronological postings on liquid accounts for the Prima Nota cash export. */
+  listCashMovements(
+    from: string,
+    to: string,
+  ): Promise<
+    {
+      id: string;
+      entryDate: string;
+      fiscalYear: number;
+      entryNumber: number;
+      operationId: string;
+      summaryJson: string;
+      accountId: string;
+      amountCents: number;
+      partyId: string | null;
+      fiscalNature: string;
+      externalRef: string | null;
+    }[]
+  >;
   /** Active allocations, with the open item each one settles. */
   listAllocations(filter: {
     from?: string;

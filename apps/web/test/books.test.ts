@@ -273,6 +273,7 @@ describe("the exports", () => {
     const book = readXlsx(new Uint8Array(await body.arrayBuffer()));
     expect(book.names).toEqual([
       "Rendiconto_Cassa",
+      "Prima_Nota_Cassa",
       "Conto_Economico",
       "Stato_Patrimoniale",
       "Bilancio_Verifica",
