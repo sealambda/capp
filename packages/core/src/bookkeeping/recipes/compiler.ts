@@ -169,6 +169,7 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
       const rows = (input[spec.revocations] as RecipeInput[] | undefined) ?? [];
       return rows.map((row) => ({
         type: "outing_credit_adjustment",
+        kind: "revoke",
         partyId: String(input[spec.party]),
         courseId: typeof row.course === "string" && row.course ? row.course : null,
         enrollmentId: typeof row.enrollmentId === "string" && row.enrollmentId ? row.enrollmentId : null,
@@ -179,16 +180,24 @@ export function compileOperation(recipe: Recipe, input: RecipeInput, context: Co
     if (spec.effect === "grant_removals") {
       const rows = (input[spec.removals] as RecipeInput[] | undefined) ?? [];
       const courseId = spec.course && typeof input[spec.course] === "string" ? String(input[spec.course]) : null;
-      return rows
-        .filter((row) => Number(row.revokeUnusedCount) > 0)
-        .map((row) => ({
-          type: "outing_credit_adjustment",
-          partyId: String(input[spec.party]),
-          courseId,
-          enrollmentId: typeof row.enrollmentId === "string" && row.enrollmentId ? row.enrollmentId : null,
-          bucket: String(row.bucket),
-          count: Number(row.revokeUnusedCount),
-        }));
+      return rows.flatMap((row) =>
+        (
+          [
+            ["revoke", Number(row.revokeUnusedCount)],
+            ["charge", Number(row.convertUsedCount)],
+          ] as const
+        )
+          .filter(([, count]) => count > 0)
+          .map(([kind, count]) => ({
+            type: "outing_credit_adjustment" as const,
+            kind,
+            partyId: String(input[spec.party]),
+            courseId,
+            enrollmentId: typeof row.enrollmentId === "string" && row.enrollmentId ? row.enrollmentId : null,
+            bucket: String(row.bucket),
+            count,
+          })),
+      );
     }
     const rows = (input[spec.participants] as RecipeInput[] | undefined) ?? [];
     const activityType =

@@ -40,6 +40,7 @@ type Effect =
     }
   | {
       type: "outing_credit_adjustment";
+      kind: "revoke" | "charge";
       partyId: string;
       courseId: string | null;
       enrollmentId: string | null;
@@ -141,8 +142,8 @@ export function effectStatements(
             enrollmentId: effect.enrollmentId,
             bucket: effect.bucket,
             unitValueCents: null,
-            kind: "revoke",
-            quantity: -effect.count,
+            kind: effect.kind,
+            quantity: effect.kind === "revoke" ? -effect.count : effect.count,
           }),
         );
       }

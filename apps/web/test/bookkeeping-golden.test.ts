@@ -1111,8 +1111,24 @@ describe("golden scenarios", () => {
       ["4030", -5000],
     ]);
     expect(await left()).toBe(0);
+    // A used outing is charged once; voiding the switch makes it a used one again.
+    const chargeUsed = () =>
+      actors.post("outing_grant_adjustment", {
+        party: elena,
+        date: "2027-05-07",
+        course,
+        removals: [{ bucket: "nytec", revokeUnusedCount: 0, convertUsedCount: 1, unitValueCents: 5000 }],
+        reason: "Cambio a patente solo motore",
+      });
+    await expect(chargeUsed()).rejects.toMatchObject({ status: 400 });
     await voidOperation(switched.id);
     expect(await left()).toBe(4);
+    const charged = await chargeUsed();
+    expect((await buckets())[0]).toMatchObject({ bucket: "nytec", granted: 4, used: 0, revoked: 1, remaining: 3 });
+    expect(await left()).toBe(4);
+    await expect(chargeUsed()).rejects.toMatchObject({ status: 400 });
+    await voidOperation(charged.id);
+    expect((await buckets())[0]).toMatchObject({ used: 1, revoked: 0, remaining: 3 });
 
     await voidOperation(used.id);
     expect(await left()).toBe(5);

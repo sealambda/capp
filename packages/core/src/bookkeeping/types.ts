@@ -226,6 +226,8 @@ export type DomainEffect =
     }
   | {
       type: "outing_credit_adjustment";
+      /** Unused ones taken back, or used ones charged for instead. */
+      kind: "revoke" | "charge";
       partyId: string;
       courseId: string | null;
       enrollmentId: string | null;

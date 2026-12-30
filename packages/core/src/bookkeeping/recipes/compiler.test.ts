@@ -1094,6 +1094,7 @@ test("outing_grant_adjustment: revoking only unused credits emits zero postings 
   expect(compiled.effects).toEqual([
     {
       type: "outing_credit_adjustment",
+      kind: "revoke",
       partyId: "pty_anna",
       courseId: "crs_patente",
       enrollmentId: null,
@@ -1124,6 +1125,7 @@ test("member_refund: supports optional course dimension, enrollment cancellation
     { type: "cancel_enrollment", enrollmentId: "enr_1", partyId: "pty_anna" },
     {
       type: "outing_credit_adjustment",
+      kind: "revoke",
       partyId: "pty_anna",
       courseId: "crs_patente",
       enrollmentId: "enr_1",

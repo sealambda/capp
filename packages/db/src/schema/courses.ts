@@ -105,8 +105,11 @@ export const crsOutingCredits = sqliteTable(
     bucket: text("bucket").notNull().default("generic"),
     /** Optional face value in cents per outing when converting used credits to a monetary charge. */
     unitValueCents: integer("unit_value_cents"),
-    /** `grant`: added by course purchase; `use`: taken by an outing; `revoke`: removed by refund or switch. */
-    kind: text("kind", { enum: ["grant", "use", "revoke"] })
+    /**
+     * `grant`: added by course purchase; `use`: taken by an outing; `revoke`: removed by refund or switch.
+     * `charge`: used ones charged for instead; they are counted here, but were already gone from what is left.
+     */
+    kind: text("kind", { enum: ["grant", "use", "revoke", "charge"] })
       .notNull()
       .default("grant"),
     quantity: integer("quantity").notNull(),

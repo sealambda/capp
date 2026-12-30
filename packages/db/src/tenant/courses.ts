@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import type { Db } from "../index.ts";
 import { crsCourses, crsCourseTemplates, crsEnrollments, crsOutingCredits, dirParties } from "../schema.ts";
 
@@ -381,6 +381,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
             eq(crsOutingCredits.organizationId, organizationId),
             inArray(crsOutingCredits.partyId, partyIds),
             eq(crsOutingCredits.status, "active"),
+            ne(crsOutingCredits.kind, "charge"),
           ),
         )
         .groupBy(crsOutingCredits.partyId);
@@ -460,7 +461,7 @@ export function createCoursesRepo(db: Db, organizationId: string) {
           state = { bucket: row.bucket, granted: 0, used: 0, revoked: 0, remaining: 0, grants: [] };
           partyBuckets.set(row.bucket, state);
         }
-        state.remaining += row.quantity;
+        if (row.kind !== "charge") state.remaining += row.quantity;
         if (row.kind === "grant") {
           state.granted += row.quantity;
           state.grants.push({
@@ -473,19 +474,22 @@ export function createCoursesRepo(db: Db, organizationId: string) {
             remaining: row.quantity,
             unitValueCents: row.unitValueCents,
           });
-        } else if (row.kind === "revoke") {
-          const amount = -row.quantity;
+        } else if (row.kind === "revoke" || row.kind === "charge") {
+          // Charged ones were used: they move from there. One whose outing was voided since is not used any more.
+          const from = row.kind === "revoke" ? "remaining" : "used";
+          const amount = row.kind === "revoke" ? -row.quantity : Math.min(row.quantity, state.used);
           state.revoked += amount;
+          if (row.kind === "charge") state.used -= amount;
           let left = amount;
           const exact = state.grants.filter(
             (g) =>
               (row.enrollmentId ? g.enrollmentId === row.enrollmentId : !row.courseId || g.courseId === row.courseId) &&
-              g.remaining > 0,
+              g[from] > 0,
           );
           for (const g of exact.length > 0 ? exact : state.grants) {
-            const take = Math.min(left, g.remaining);
+            const take = Math.min(left, g[from]);
             g.revoked += take;
-            g.remaining -= take;
+            g[from] -= take;
             left -= take;
             if (left === 0) break;
           }
