@@ -26,9 +26,14 @@
     {
       "binding": "DB",
       "database_name": "capp-db",
-      "database_id": "a1d11d39-530e-4822-ac7d-660f490818e5",
+      "database_id": "7f57bbf7-6991-4232-b5f7-84e1c289b6e9",
       "migrations_dir": "../../packages/db/migrations",
       "jurisdiction": "eu"
+    },
+    {
+      "binding": "capp_db",
+      "database_name": "capp-db",
+      "database_id": "7f57bbf7-6991-4232-b5f7-84e1c289b6e9"
     }
   ],
   "r2_buckets": [
