@@ -18,7 +18,7 @@ const outingGrantOutput = z.object({
   faceValueCents: z.number().int().nullable(),
 });
 
-const outingBucketBalanceOutput = z.object({
+export const outingBucketBalanceOutput = z.object({
   bucket: z.string(),
   granted: z.number().int(),
   used: z.number().int(),

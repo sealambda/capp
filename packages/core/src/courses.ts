@@ -176,15 +176,7 @@ export const courseParticipantInput = z.object({
   priceCents: optionalCents,
 });
 
-export const instantiateCourseInput = z.object({
-  templateId: optionalCode,
-  code: z.string().trim().min(1).max(32),
-  name: z.string().trim().min(1).max(120),
-  kind: z.enum(["course", "project"]).default("course"),
-  beneficiaryPartyId: optionalCode,
-  startDate: z.iso.date().nullable().default(null),
-  defaultPriceCode: optionalCode,
-  defaultPriceCents: optionalCents,
+export const instantiateCourseInput = courseInput.omit({ id: true, active: true }).extend({
   participants: z
     .array(courseParticipantInput)
     .max(50)
