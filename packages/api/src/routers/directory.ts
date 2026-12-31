@@ -12,6 +12,7 @@ import {
 } from "@capp/core";
 import { z } from "zod";
 import { orgInput, orgProcedure } from "../procedures.ts";
+import { outingBucketBalanceOutput } from "./courses.ts";
 import { download, downloadOutput } from "./download.ts";
 import { createServices } from "./services.ts";
 
@@ -70,6 +71,21 @@ const medicalCertSummaryOutput = z.object({
   status: z.enum(["valid", "expiring_soon", "expired", "pending_review", "rejected", "missing"]),
   expiresOn: z.string().nullable(),
   latestCertId: z.string().nullable(),
+});
+
+const complianceOutput = z.object({
+  id: z.string(),
+  partyId: z.string(),
+  seasonYear: z.number().int(),
+  rasdRegistered: z.boolean(),
+  rasdRegisteredAt: z.number().nullable(),
+  collaborationAgreementStatus: z.enum(["missing", "pending_signature", "signed"]),
+  collaborationAgreementSignedAt: z.number().nullable(),
+  trainingCardStatus: z.enum(["not_due", "to_issue", "issued"]),
+  trainingCardMembershipId: z.string().nullable(),
+  compensationDeclarationStatus: z.enum(["missing", "received"]),
+  notes: z.string().nullable(),
+  updatedAt: z.number(),
 });
 
 const membershipStatusOutput = z.enum(["pending_payment", "active", "voided"]);
@@ -246,27 +262,7 @@ export const directoryRouter = {
         ),
         /** Outings a course already paid for, and not used yet. */
         outingsLeft: z.number().int(),
-        outingBalances: z.array(
-          z.object({
-            bucket: z.string(),
-            granted: z.number().int(),
-            used: z.number().int(),
-            revoked: z.number().int(),
-            remaining: z.number().int(),
-            grants: z.array(
-              z.object({
-                courseId: z.string().nullable(),
-                courseName: z.string().nullable(),
-                enrollmentId: z.string().nullable(),
-                granted: z.number().int(),
-                used: z.number().int(),
-                revoked: z.number().int(),
-                remaining: z.number().int(),
-                unitValueCents: z.number().int().nullable(),
-              }),
-            ),
-          }),
-        ),
+        outingBalances: z.array(outingBucketBalanceOutput),
         access,
         /** Who else acts for them in the personal area. */
         grants: z.array(
@@ -343,45 +339,14 @@ export const directoryRouter = {
   getInstructorCompliance: directory
     .route({ method: "GET", path: "/orgs/{orgSlug}/directory/parties/{id}/compliance/{seasonYear}", tags })
     .input(partyRef.extend({ seasonYear: z.coerce.number().int().min(2000).max(2100) }))
-    .output(
-      z.object({
-        id: z.string().nullable(),
-        partyId: z.string(),
-        seasonYear: z.number().int(),
-        rasdRegistered: z.boolean(),
-        rasdRegisteredAt: z.number().nullable(),
-        collaborationAgreementStatus: z.enum(["missing", "pending_signature", "signed"]),
-        collaborationAgreementSignedAt: z.number().nullable(),
-        trainingCardStatus: z.enum(["not_due", "to_issue", "issued"]),
-        trainingCardMembershipId: z.string().nullable(),
-        compensationDeclarationStatus: z.enum(["missing", "received"]),
-        notes: z.string().nullable(),
-        updatedAt: z.number().nullable(),
-      }),
-    )
+    // No id or update time until the first save.
+    .output(complianceOutput.extend({ id: z.string().nullable(), updatedAt: z.number().nullable() }))
     .handler(({ context, input }) => context.directory.getInstructorCompliance(input.id, input.seasonYear)),
 
   listInstructorCompliance: directory
     .route({ method: "GET", path: "/orgs/{orgSlug}/directory/instructor-compliance", tags })
     .input(orgInput.extend({ seasonYear: z.coerce.number().int().min(2000).max(2100) }))
-    .output(
-      z.array(
-        z.object({
-          id: z.string(),
-          partyId: z.string(),
-          seasonYear: z.number().int(),
-          rasdRegistered: z.boolean(),
-          rasdRegisteredAt: z.number().nullable(),
-          collaborationAgreementStatus: z.enum(["missing", "pending_signature", "signed"]),
-          collaborationAgreementSignedAt: z.number().nullable(),
-          trainingCardStatus: z.enum(["not_due", "to_issue", "issued"]),
-          trainingCardMembershipId: z.string().nullable(),
-          compensationDeclarationStatus: z.enum(["missing", "received"]),
-          notes: z.string().nullable(),
-          updatedAt: z.number(),
-        }),
-      ),
-    )
+    .output(z.array(complianceOutput))
     .handler(({ context, input }) => context.directory.listInstructorCompliance(input.seasonYear)),
 
   updateInstructorCompliance: directory
@@ -397,22 +362,7 @@ export const directoryRouter = {
         notes: z.string().trim().max(1000).nullable().default(null),
       }),
     )
-    .output(
-      z.object({
-        id: z.string(),
-        partyId: z.string(),
-        seasonYear: z.number().int(),
-        rasdRegistered: z.boolean(),
-        rasdRegisteredAt: z.number().nullable(),
-        collaborationAgreementStatus: z.enum(["missing", "pending_signature", "signed"]),
-        collaborationAgreementSignedAt: z.number().nullable(),
-        trainingCardStatus: z.enum(["not_due", "to_issue", "issued"]),
-        trainingCardMembershipId: z.string().nullable(),
-        compensationDeclarationStatus: z.enum(["missing", "received"]),
-        notes: z.string().nullable(),
-        updatedAt: z.number(),
-      }),
-    )
+    .output(complianceOutput)
     .handler(({ context, input: { orgSlug: _, id: partyId, ...payload } }) =>
       context.directory.updateInstructorCompliance({ partyId, ...payload }),
     ),
