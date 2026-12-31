@@ -151,6 +151,9 @@ type Option = { value: string; label: string; hint?: string | undefined };
 /** A chip whose label can be a sentence (a price's name): it wraps instead of running off a phone screen. */
 export const chip = "h-auto min-h-7 max-w-full whitespace-normal py-1 text-start";
 
+// Base UI swaps an empty toggle value for a generated id, so an option with value "" needs a stand-in.
+const EMPTY = "(empty)";
+
 /** One tap instead of a dropdown, for the short lists (boats, payment methods, card types). */
 export function Chips({
   label,
@@ -176,12 +179,17 @@ export function Chips({
         variant="outline"
         className="w-full flex-wrap"
         disabled={disabled}
-        value={value === undefined ? [] : [value]}
+        value={value === undefined ? [] : [value || EMPTY]}
         // Tapping the chosen one again reports it again: the caller decides whether that clears it.
-        onValueChange={([next = value]) => next !== undefined && onChange(next)}
+        onValueChange={([next = value]) => next !== undefined && onChange(next === EMPTY ? "" : next)}
       >
         {options.map((option) => (
-          <ToggleGroupItem key={option.value} value={option.value} className={chip} aria-invalid={invalid || undefined}>
+          <ToggleGroupItem
+            key={option.value}
+            value={option.value || EMPTY}
+            className={chip}
+            aria-invalid={invalid || undefined}
+          >
             {option.label}
             {option.hint && <span className="font-normal text-muted-foreground">{option.hint}</span>}
           </ToggleGroupItem>
