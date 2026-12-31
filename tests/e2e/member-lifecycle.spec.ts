@@ -98,6 +98,7 @@ test("join request, approval, combined €500 transfer, and federation card regi
     await page.getByRole("tab", { name: "Federation cards" }).click();
     const item = main.getByRole("listitem").filter({ hasText: fullName });
     await expect(item).toBeVisible();
+    await item.getByRole("combobox", { name: "Federation card tier" }).selectOption("EMISSIONE-UISP-SOCIO-2026");
     await item.getByPlaceholder("Card number").fill(`UISP-E2E-${suffix}`);
     await item.getByRole("button", { name: "Save card ID" }).click();
     await expect(item).toHaveCount(0);
@@ -164,11 +165,10 @@ test("the Patente in two halves: the first charged from the roster, its outings 
       if (idx === 0) await row.getByRole("button", { name: partyOption(name) }).click();
       else await row.getByRole("button", { name: `Add “${name}”` }).click();
     }
-    // Proposed to whoever has outings left, and to nobody else.
-    const included = page.getByRole("checkbox", { name: /Included in their course/ });
-    await expect(included).toHaveCount(1);
-    await expect(included).toBeChecked();
-    await expect(main.getByText("Included outings left: 4")).toBeVisible();
+    // Offered to whoever has outing credits left, and to nobody else.
+    const credit = page.getByRole("group", { name: "Use outing credit" });
+    await expect(credit).toHaveCount(1);
+    await credit.getByRole("button", { name: "nytec (4)" }).click();
     await page.getByRole("button", { name: "Record" }).click();
     await expect(main.getByText(/3 on board, 1 on an outing included in a course; €100\.00 charged/)).toBeVisible();
 
@@ -180,9 +180,10 @@ test("the Patente in two halves: the first charged from the roster, its outings 
     const solo = page.getByRole("group", { name: "On board 1" });
     await solo.getByLabel("Person").fill(memberName);
     await solo.getByRole("button", { name: partyOption(memberName) }).click();
-    await expect(solo.getByText("Included outings left: 3")).toBeVisible();
-    // Left unticked, it is paid for like any other.
-    await solo.getByRole("checkbox", { name: /Included in their course/ }).uncheck();
+    // With the credit chosen and then put back, it is paid for like any other.
+    await solo.getByRole("button", { name: "nytec (3)" }).click();
+    await solo.getByRole("button", { name: "Pay outing" }).click();
+    await expect(solo.getByRole("button", { name: "Pay outing" })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "Record" }).click();
     await expect(main.getByText(/1 on board, €150\.00 charged/)).toBeVisible();
   });
