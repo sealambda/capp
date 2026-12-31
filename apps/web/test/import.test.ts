@@ -219,7 +219,8 @@ describe("importing the club's list", () => {
 });
 
 describe("importing what is owed", () => {
-  const date = "2026-12-20";
+  // After today, as when the list is sent before the year is over.
+  const date = "2026-12-31";
   // The format we hand out, about Elena and Teo of the list above.
   const balances = balancesFromCsv(balancesCsv) as Parameters<
     AppRouterClient["memberships"]["importBalances"]
@@ -274,6 +275,15 @@ describe("importing what is owed", () => {
     expect(payables.openItems).toMatchObject([{ controlAccountCode: "2010", openCents: 8000 }]);
     const teo = await alice.bookkeeping.partyStatement({ ...acme, partyId: draft.rows[2]?.partyId ?? "" });
     expect(teo.receivables).toMatchObject({ openItems: [], unallocatedCreditCents: 5000 });
+    // The dashboard says what the lists it opens add up to: Teo's advance does not lower what the others owe.
+    const listed = async (side: "receivable" | "payable") =>
+      (await alice.directory.listParties({ ...acme, balance: side })).reduce(
+        (total, { balances: { receivableDueCents, payableDueCents } }) =>
+          total + (side === "receivable" ? receivableDueCents : payableDueCents),
+        0,
+      );
+    expect(await alice.bookkeeping.overview(acme)).toMatchObject({ receivablesCents: 147_000, payablesCents: 55_000 });
+    expect([await listed("receivable"), await listed("payable")]).toEqual([147_000, 55_000]);
 
     // The copy sent by mistake cannot be approved, nor the list sent again.
     await expect(alice.bookkeeping.approveDraft({ ...acme, id: second.operationId ?? "" })).rejects.toMatchObject({

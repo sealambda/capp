@@ -229,7 +229,7 @@ export const bookkeepingRouter = {
     .output(z.object({ appliedCents: cents }))
     .handler(({ context, input }) => context.bookkeeping.applyCredit(input)),
 
-  /** The dashboard's health strip, as of today. */
+  /** The dashboard's health strip: cash and bank as of today, and what the directory lists as owed. */
   overview: bookkeeping
     .route({ method: "GET", path: `${base}/overview`, tags })
     .input(orgInput)

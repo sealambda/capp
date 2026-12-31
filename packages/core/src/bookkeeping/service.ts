@@ -914,21 +914,35 @@ export function createBookkeepingService(deps: {
       return { appliedCents: sum(rows.map((row) => row.amountCents)) };
     },
 
-    /** The dashboard's health strip: cash, bank, what is owed to the club, as of today. */
+    /**
+     * The dashboard's health strip. Cash and bank are as of today; what is owed adds up the directory's
+     * lists, which it opens: whatever its date, and nobody's credit lowers what others owe.
+     */
     async overview() {
       authorize(actor, "bk:open_items:read", organization);
       const profile = await deps.profile.getProfile();
-      const [accounts, balances] = await Promise.all([repo.listAccounts(), repo.sumPostings({ to: today(profile) })]);
-      const codeOf = new Map(accounts.map((account) => [account.id, account.code]));
-      const of = (...codes: string[]) =>
-        sum(balances.filter((row) => codes.includes(codeOf.get(row.accountId) ?? "")).map((row) => row.sumCents));
-      const owed = new Set(accounts.filter((account) => account.subledgerKind === "ap").map((account) => account.id));
+      const [accounts, balances, partyBalances] = await Promise.all([
+        repo.listAccounts(),
+        repo.sumPostings({ to: today(profile) }),
+        repo.sumPostingsByParty(),
+      ]);
+      const accountOf = new Map(accounts.map((account) => [account.id, account]));
+      const liquid = (code: string) =>
+        balances.find((row) => accountOf.get(row.accountId)?.code === code)?.sumCents ?? 0;
+      const owed = (kind: "ar" | "ap") => {
+        const parties = new Map<string, MoneyCents>();
+        for (const { partyId, accountId, sumCents } of partyBalances) {
+          if (accountOf.get(accountId)?.subledgerKind !== kind) continue;
+          // Liabilities carry credit balances: what the organization owes reads positive.
+          parties.set(partyId, (parties.get(partyId) ?? 0) + (kind === "ar" ? sumCents : -sumCents));
+        }
+        return sum([...parties.values()].filter((cents) => cents > 0));
+      };
       return {
-        cashCents: of(ACCOUNT.cash),
-        bankCents: of(ACCOUNT.bank),
-        receivablesCents: of(ACCOUNT.receivablesInstitutional, ACCOUNT.receivablesCommercial),
-        // Liabilities carry credit balances: what the organization owes reads positive.
-        payablesCents: 0 - sum(balances.filter((row) => owed.has(row.accountId)).map((row) => row.sumCents)),
+        cashCents: liquid(ACCOUNT.cash),
+        bankCents: liquid(ACCOUNT.bank),
+        receivablesCents: owed("ar"),
+        payablesCents: owed("ap"),
       };
     },
 

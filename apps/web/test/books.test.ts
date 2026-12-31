@@ -254,16 +254,16 @@ describe("the books", () => {
   test("the dashboard's health strip: cash, bank, what is owed to us and what we owe, for officers too", async () => {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
     const upToToday = await closingByCode(today);
-    const payable = await rows<{ code: string }>(
-      "select code from bk_accounts where organization_id = 'org_acme' and subledger_kind = 'ap'",
-    );
+    const parties = await sara.directory.listParties(acme);
+    const owed = (side: "receivableDueCents" | "payableDueCents") =>
+      parties.reduce((total, { balances }) => total + Math.max(0, balances[side]), 0);
     const overview = await sara.bookkeeping.overview(acme);
     expect(overview).toEqual({
       cashCents: upToToday.get("1000") ?? 0,
       bankCents: upToToday.get("1010") ?? 0,
-      receivablesCents: (upToToday.get("1200") ?? 0) + (upToToday.get("1210") ?? 0),
-      // A liability's balance is a credit: owed money reads positive.
-      payablesCents: 0 - payable.reduce((total, { code }) => total + (upToToday.get(code) ?? 0), 0),
+      // Each opens the directory's list of who it is about, so it is what that list adds up to.
+      receivablesCents: owed("receivableDueCents"),
+      payablesCents: owed("payableDueCents"),
     });
     expect(overview.payablesCents).toBeGreaterThan(0);
     await expect(ivo.bookkeeping.overview(acme)).rejects.toMatchObject(forbidden);
